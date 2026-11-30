@@ -27,3 +27,8 @@ coverage/
 # Local-only test files (not for GitHub)
 test-prompts-complex.html
 test-prompts-complex.md
+
+# Source documents belong in a shared drive or release assets, not git (ROADMAP 1.3)
+*.pdf
+*.xlsx
+*.docx

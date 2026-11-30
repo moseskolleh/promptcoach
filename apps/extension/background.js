@@ -67,6 +67,7 @@ function loadEngine() {
 // re-score or clear.
 const HANDLERS = {
   'eco:record': (msg, sender) => (sender.tab ? writer.record(msg.entry, sender.url) : Promise.reject(new Error('not from a page'))),
+  'eco:observe': (msg, sender) => (sender.tab ? writer.observe(msg.observation, loadEngine()) : Promise.reject(new Error('not from a page'))),
   'eco:rescore': async (msg, sender) => {
     if (sender.tab) throw new Error('not from the extension');
     return writer.rescore(loadEngine());

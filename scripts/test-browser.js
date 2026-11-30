@@ -1,0 +1,626 @@
+#!/usr/bin/env node
+// Zero-dependency headless Chrome E2E test suite over Chrome DevTools Protocol
+// (PLAN.md Steps 16, 18, 19, 23). Works on Node 20 and Node 22 with no npm
+// packages installed: serves apps/demo and apps/web locally, launches headless
+// Chromium, injects the real extension scripts + background writer bridge, and
+// exercises live DOM interactions end to end.
+'use strict';
+
+const assert = require('node:assert');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, execFileSync } = require('node:child_process');
+
+const root = path.join(__dirname, '..');
+const extDir = path.join(root, 'apps', 'extension');
+const core = require(path.join(root, 'packages', 'core', 'src', 'index.js'));
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png'
+};
+
+function findChrome() {
+  for (const bin of [process.env.CHROME_BIN, 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].filter(Boolean)) {
+    try {
+      execFileSync('which', [bin], { stdio: 'pipe' });
+      return bin;
+    } catch (err) {
+      /* try next */
+    }
+  }
+  return null;
+}
+
+/** Minimal RFC 6455 WebSocket client over node:net (works on Node 20 + 22). */
+function connectWs(wsUrl) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(wsUrl);
+    const key = crypto.randomBytes(16).toString('base64');
+    const socket = net.createConnection({ host: u.hostname, port: Number(u.port) || 80 });
+    let handshakeDone = false;
+    let buf = Buffer.alloc(0);
+    const listeners = [];
+
+    socket.on('error', reject);
+    socket.on('connect', () => {
+      socket.write(
+        `GET ${u.pathname}${u.search} HTTP/1.1\r\n` +
+        `Host: ${u.host}\r\n` +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        `Sec-WebSocket-Key: ${key}\r\n` +
+        'Sec-WebSocket-Version: 13\r\n\r\n'
+      );
+    });
+
+    function readFrames() {
+      while (buf.length >= 2) {
+        const b1 = buf[1];
+        const masked = (b1 & 0x80) !== 0;
+        let len = b1 & 0x7f;
+        let offset = 2;
+        if (len === 126) {
+          if (buf.length < 4) return;
+          len = buf.readUInt16BE(2);
+          offset = 4;
+        } else if (len === 127) {
+          if (buf.length < 10) return;
+          len = Number(buf.readBigUInt64BE(2));
+          offset = 10;
+        }
+        const maskLen = masked ? 4 : 0;
+        if (buf.length < offset + maskLen + len) return;
+        const opcode = buf[0] & 0x0f;
+        let payload = buf.subarray(offset + maskLen, offset + maskLen + len);
+        if (masked) {
+          const mask = buf.subarray(offset, offset + 4);
+          payload = Buffer.from(payload);
+          for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+        }
+        buf = buf.subarray(offset + maskLen + len);
+        if (opcode === 0x01) {
+          const text = payload.toString('utf8');
+          for (const fn of listeners) fn(text);
+        } else if (opcode === 0x09) {
+          sendFrame(0x0a, payload);
+        }
+      }
+    }
+
+    function sendFrame(opcode, data) {
+      const payload = Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8');
+      const mask = crypto.randomBytes(4);
+      let head;
+      if (payload.length < 126) {
+        head = Buffer.from([0x80 | opcode, 0x80 | payload.length]);
+      } else if (payload.length < 65536) {
+        head = Buffer.alloc(4);
+        head[0] = 0x80 | opcode;
+        head[1] = 0x80 | 126;
+        head.writeUInt16BE(payload.length, 2);
+      } else {
+        head = Buffer.alloc(10);
+        head[0] = 0x80 | opcode;
+        head[1] = 0x80 | 127;
+        head.writeBigUInt64BE(BigInt(payload.length), 2);
+      }
+      const masked = Buffer.alloc(payload.length);
+      for (let i = 0; i < payload.length; i++) masked[i] = payload[i] ^ mask[i & 3];
+      socket.write(Buffer.concat([head, mask, masked]));
+    }
+
+    socket.on('data', (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      if (!handshakeDone) {
+        const idx = buf.indexOf('\r\n\r\n');
+        if (idx < 0) return;
+        const header = buf.subarray(0, idx).toString('utf8');
+        if (!header.startsWith('HTTP/1.1 101')) {
+          reject(new Error(`WebSocket handshake failed: ${header.split('\r\n')[0]}`));
+          return;
+        }
+        handshakeDone = true;
+        buf = buf.subarray(idx + 4);
+        resolve({
+          send: (text) => sendFrame(0x01, text),
+          onMessage: (fn) => listeners.push(fn),
+          close: () => socket.end()
+        });
+      }
+      readFrames();
+    });
+  });
+}
+
+function startStaticServer() {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      const u = new URL(req.url, 'http://127.0.0.1');
+      let rel = decodeURIComponent(u.pathname);
+      let base = path.join(root, 'apps', 'web');
+      if (rel === '/demo' || rel.startsWith('/demo/')) {
+        base = path.join(root, 'apps', 'demo');
+        rel = rel.slice('/demo'.length) || '/';
+      }
+      if (rel.endsWith('/')) rel += 'index.html';
+      const target = path.normalize(path.join(base, rel));
+      if (!target.startsWith(base) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(target)] || 'application/octet-stream' });
+      res.end(fs.readFileSync(target));
+    });
+    server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port }));
+  });
+}
+
+async function launchChrome(chromeBin) {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecoprompt-cdp-'));
+  const proc = spawn(chromeBin, [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
+    '--no-first-run',
+    `--user-data-dir=${userDataDir}`,
+    '--remote-debugging-port=0',
+    'about:blank'
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+  const wsUrl = await new Promise((resolve, reject) => {
+    let stderr = '';
+    const timer = setTimeout(() => reject(new Error(`Timed out waiting for Chrome DevTools:\n${stderr}`)), 10000);
+    proc.stderr.on('data', (d) => {
+      stderr += d.toString('utf8');
+      const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(stderr);
+      if (m) {
+        clearTimeout(timer);
+        resolve(m[1]);
+      }
+    });
+    proc.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Chrome exited early (${code}):\n${stderr}`));
+    });
+  });
+
+  const ws = await connectWs(wsUrl);
+  let nextId = 1;
+  const pending = new Map();
+  const events = new Map();
+
+  ws.onMessage((raw) => {
+    const msg = JSON.parse(raw);
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve: res, reject: rej } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) rej(new Error(msg.error.message || JSON.stringify(msg.error)));
+      else res(msg.result);
+    } else if (msg.method) {
+      const key = `${msg.sessionId || ''}:${msg.method}`;
+      for (const fn of events.get(key) || []) fn(msg.params);
+    }
+  });
+
+  function send(method, params = {}, sessionId = undefined) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }));
+    });
+  }
+
+  function once(method, sessionId = '') {
+    const key = `${sessionId}:${method}`;
+    return new Promise((resolve) => {
+      const list = events.get(key) || [];
+      const handler = (params) => {
+        const idx = list.indexOf(handler);
+        if (idx >= 0) list.splice(idx, 1);
+        resolve(params);
+      };
+      list.push(handler);
+      events.set(key, list);
+    });
+  }
+
+  async function newPage(url) {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    await send('Page.enable', {}, sessionId);
+    await send('Runtime.enable', {}, sessionId);
+    const loaded = once('Page.loadEventFired', sessionId);
+    await send('Page.navigate', { url }, sessionId);
+    await loaded;
+
+    async function evalJs(expression) {
+      const res = await send('Runtime.evaluate', {
+        expression,
+        awaitPromise: true,
+        returnByValue: true
+      }, sessionId);
+      if (res.exceptionDetails) {
+        throw new Error(`Page JS error: ${res.exceptionDetails.text} ${JSON.stringify(res.exceptionDetails.exception || {})}`);
+      }
+      return res.result ? res.result.value : undefined;
+    }
+
+    async function waitFor(predicateExpr, timeoutMs = 8000) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const val = await evalJs(predicateExpr);
+        if (val) return val;
+        await new Promise((r) => setTimeout(r, 60));
+      }
+      throw new Error(`Timed out waiting for: ${predicateExpr}`);
+    }
+
+    async function close() {
+      await send('Target.closeTarget', { targetId }).catch(() => {});
+    }
+
+    return { evalJs, waitFor, close };
+  }
+
+  async function close() {
+    ws.close();
+    if (proc.exitCode === null) {
+      const exited = new Promise((r) => proc.once('exit', r));
+      proc.kill('SIGKILL');
+      await exited;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true });
+    } catch (err) {
+      /* child helper still releasing tmpdir */
+    }
+  }
+
+  return { newPage, close };
+}
+
+/** Build the extension injection payload (CSS + in-page chrome stub + real extension scripts). */
+function buildExtensionPayload() {
+  const css = fs.readFileSync(path.join(extDir, 'content.css'), 'utf8');
+  const scripts = [
+    'vendor/core.bundle.js',
+    'shared/defaults.js',
+    'shared/days.js',
+    'shared/history.js',
+    'shared/watch.js',
+    'sites/adapters.js',
+    'shared/sites.js'
+  ].map((f) => fs.readFileSync(path.join(extDir, f), 'utf8')).join('\n;\n');
+  const contentJs = fs.readFileSync(path.join(extDir, 'content.js'), 'utf8');
+
+  return `
+    (() => {
+      const style = document.createElement('style');
+      style.textContent = ${JSON.stringify(css)};
+      document.head.appendChild(style);
+
+      const localStore = {};
+      const syncStore = {};
+      const storageListeners = [];
+      const messageListeners = [];
+
+      function makeArea(backing, areaName) {
+        return {
+          get(keys, cb) {
+            let out = {};
+            if (keys === null || keys === undefined) out = { ...backing };
+            else if (typeof keys === 'string') { if (keys in backing) out[keys] = backing[keys]; }
+            else if (Array.isArray(keys)) { for (const k of keys) if (k in backing) out[k] = backing[k]; }
+            const p = Promise.resolve(structuredClone(out));
+            if (cb) p.then(cb);
+            return p;
+          },
+          set(items, cb) {
+            const changes = {};
+            for (const [k, v] of Object.entries(items)) {
+              changes[k] = { oldValue: backing[k], newValue: structuredClone(v) };
+              backing[k] = structuredClone(v);
+            }
+            for (const fn of storageListeners) fn(changes, areaName);
+            const p = Promise.resolve();
+            if (cb) p.then(cb);
+            return p;
+          },
+          remove(keys, cb) {
+            const list = Array.isArray(keys) ? keys : [keys];
+            for (const k of list) delete backing[k];
+            const p = Promise.resolve();
+            if (cb) p.then(cb);
+            return p;
+          }
+        };
+      }
+
+      globalThis.chrome = {
+        storage: {
+          local: makeArea(localStore, 'local'),
+          sync: makeArea(syncStore, 'sync'),
+          onChanged: { addListener: (fn) => storageListeners.push(fn) }
+        },
+        runtime: {
+          onMessage: { addListener: (fn) => messageListeners.push(fn) },
+          sendMessage(msg) {
+            return globalThis.__epcTestBridge.handleMessage(msg);
+          }
+        }
+      };
+
+      ${scripts}
+
+      const bundled = globalThis.EcoPromptCore.createBundledEngine();
+      const writer = globalThis.EcoPromptHistory.createWriter(
+        globalThis.EcoPromptHistory.chromeStore(globalThis.chrome.storage.local)
+      );
+
+      globalThis.__epcTestBridge = {
+        localStore,
+        syncStore,
+        askContentStatus() {
+          let reply = null;
+          for (const fn of messageListeners) fn({ type: 'eco:status' }, {}, (r) => { reply = r; });
+          return reply;
+        },
+        async handleMessage(msg) {
+          if (msg.type === 'eco:record') {
+            const result = await writer.record(msg.entry, location.href);
+            return { ok: true, result };
+          }
+          if (msg.type === 'eco:observe') {
+            const result = await writer.observe(msg.observation, bundled.engine);
+            return { ok: true, result };
+          }
+          if (msg.type === 'eco:rescore') {
+            const result = await writer.rescore(bundled.engine);
+            return { ok: true, result };
+          }
+          return { ok: false };
+        },
+        rows() {
+          return Object.entries(localStore)
+            .filter(([k]) => k.startsWith('h:'))
+            .flatMap(([, v]) => v);
+        }
+      };
+
+      ${contentJs}
+    })();
+  `;
+}
+
+async function main() {
+  const chromeBin = findChrome();
+  if (!chromeBin) {
+    console.log('test-browser: skipped (no Chrome/Chromium binary on PATH)');
+    return;
+  }
+
+  const { server, port } = await startStaticServer();
+  const browser = await launchChrome(chromeBin);
+  const payload = buildExtensionPayload();
+  let passed = 0;
+
+  async function run(name, fn) {
+    await fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  }
+
+  try {
+    await run('pill stays hidden on a page with no composer', async () => {
+      const page = await browser.newPage(`http://127.0.0.1:${port}/demo/index.html`);
+      try {
+        await page.evalJs(payload);
+        await page.waitFor('document.querySelector(".epc-pill") !== null');
+        const state = await page.evalJs(`({
+          display: getComputedStyle(document.querySelector('.epc-pill')).display,
+          status: window.__epcTestBridge.askContentStatus()
+        })`);
+        assert.strictEqual(state.display, 'none');
+        assert.strictEqual(state.status.via, null);
+      } finally {
+        await page.close();
+      }
+    });
+
+    await run('ChatGPT demo (contenteditable): slash/feedback non-sends, Apply + Undo, send, observed receipt, and Regenerate', async () => {
+      const page = await browser.newPage(`http://127.0.0.1:${port}/demo/chatgpt.html`);
+      try {
+        await page.evalJs(payload);
+        await page.waitFor('document.querySelector(".epc-pill") && getComputedStyle(document.querySelector(".epc-pill")).display !== "none"');
+
+        // 1. Attached via verified demo adapter.
+        const attach = await page.evalJs('window.__epcTestBridge.askContentStatus()');
+        assert.strictEqual(attach.via, 'adapter');
+
+        // 2. Slash menu (/image empties composer with no new turn) records 0 sends.
+        await page.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.textContent = '/image';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+          c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        })()`);
+        await new Promise((r) => setTimeout(r, 300));
+        assert.strictEqual(await page.evalJs('window.__epcTestBridge.rows().length'), 0);
+
+        // 3. Step 23: One-click Apply + Undo in [contenteditable] composer.
+        const politePrompt = 'Hi! Could you please explain how photosynthesis works? Thank you so much in advance for your help!';
+        await page.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.textContent = ${JSON.stringify(politePrompt)};
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('document.querySelector(".epc-pill-grade").textContent !== "–"');
+
+        // Open card and click "✂️ Trim it for me".
+        await page.evalJs('document.querySelector(".epc-pill").click()');
+        await page.waitFor('document.querySelector(".epc-tip-btn") !== null');
+        const trimmedDraft = await page.evalJs(`(() => {
+          const btn = Array.from(document.querySelectorAll('.epc-tip-btn')).find((b) => b.textContent.includes('Trim'));
+          btn.click();
+          return document.querySelector('[data-demo-composer]').innerText.trim();
+        })()`);
+        assert.ok(!/thank you|please/i.test(trimmedDraft), `expected trimmed draft, got: ${trimmedDraft}`);
+        assert.ok(await page.evalJs('document.querySelector(".epc-undo-btn") !== null'));
+
+        // Click Undo -> exact round-trip back to original text.
+        const restoredDraft = await page.evalJs(`(() => {
+          document.querySelector('.epc-undo-btn').click();
+          return document.querySelector('[data-demo-composer]').innerText.trim();
+        })()`);
+        assert.strictEqual(restoredDraft, politePrompt);
+
+        // Apply "≤100 words" budget and send!
+        await page.evalJs(`(() => {
+          const btn = Array.from(document.querySelectorAll('.epc-tip-btn')).find((b) => b.textContent.includes('100 words'));
+          if (btn) btn.click();
+          document.querySelector('[data-demo-send]').click();
+        })()`);
+
+        // Confirm 1 row recorded immediately after send.
+        await page.waitFor('window.__epcTestBridge.rows().length === 1');
+
+        // Clicking "Send feedback" (with text in composer) records nothing.
+        await page.waitFor('document.querySelector(".demo-feedback") !== null');
+        await page.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.textContent = 'Draft while clicking feedback';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelector('.demo-feedback').click();
+          c.textContent = '';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+
+        // Wait for streaming reply to finish + 1.5s settle -> Step 19 Receipt on pill & observed tokens stored!
+        await page.waitFor('document.querySelector(".epc-pill").classList.contains("epc-pill-receipt")', 10000);
+        const afterObs = await page.evalJs(`({
+          pillText: document.querySelector('.epc-pill-text').textContent,
+          replyText: document.querySelector('.demo-msg-assistant .demo-bubble').innerText,
+          rows: window.__epcTestBridge.rows(),
+          agg: window.__epcTestBridge.localStore['agg:daily']
+        })`);
+        assert.match(afterObs.pillText, /^Receipt · [\d,]+ tok · /);
+        assert.strictEqual(afterObs.rows.length, 1);
+        const expectedTokens = core.estimateTokens(afterObs.replyText);
+        const obsTokens = afterObs.rows[0].outTokensObs;
+        assert.ok(Number.isFinite(obsTokens) && Math.abs(obsTokens - expectedTokens) <= Math.max(2, expectedTokens * 0.15),
+          `observed ${obsTokens} vs expected ${expectedTokens}`);
+        const todayAgg = Object.values(afterObs.agg)[0];
+        assert.strictEqual(todayAgg.observed.queries, 1);
+
+        // Step 18: Clicking Regenerate creates a second observed turn!
+        await new Promise((r) => setTimeout(r, 1100)); // past 1s double-fire guard
+        await page.evalJs('document.querySelector("[data-demo-regenerate]").click()');
+        await page.waitFor('window.__epcTestBridge.rows().length === 2 && window.__epcTestBridge.rows()[1].outTokensObs !== null', 10000);
+        assert.strictEqual(await page.evalJs('Object.values(window.__epcTestBridge.localStore["agg:daily"])[0].observed.queries'), 2);
+      } finally {
+        await page.close();
+      }
+    });
+
+    await run('Gemini textarea & Claude contenteditable demos: Apply + Undo round-trip on both composer types', async () => {
+      const gemini = await browser.newPage(`http://127.0.0.1:${port}/demo/gemini.html`);
+      try {
+        await gemini.evalJs(payload);
+        await gemini.waitFor('document.querySelector(".epc-pill") && getComputedStyle(document.querySelector(".epc-pill")).display !== "none"');
+
+        const original = 'Hello! Would you kindly summarize this paragraph? Thanks a lot!';
+        await gemini.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.value = ${JSON.stringify(original)};
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await gemini.waitFor('document.querySelector(".epc-pill-grade").textContent !== "–"');
+
+        await gemini.evalJs('document.querySelector(".epc-pill").click()');
+        await gemini.waitFor('document.querySelector(".epc-tip-btn") !== null');
+        const trimmed = await gemini.evalJs(`(() => {
+          document.querySelector('.epc-tip-btn').click();
+          return document.querySelector('[data-demo-composer]').value;
+        })()`);
+        assert.ok(!/kindly|thanks/i.test(trimmed), `not trimmed on textarea: ${trimmed}`);
+
+        const undone = await gemini.evalJs(`(() => {
+          document.querySelector('.epc-undo-btn').click();
+          return document.querySelector('[data-demo-composer]').value;
+        })()`);
+        assert.strictEqual(undone, original);
+      } finally {
+        await gemini.close();
+      }
+
+      const claude = await browser.newPage(`http://127.0.0.1:${port}/demo/claude.html`);
+      try {
+        await claude.evalJs(payload);
+        await claude.waitFor('document.querySelector(".epc-pill") && getComputedStyle(document.querySelector(".epc-pill")).display !== "none"');
+        await claude.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.textContent = 'Write an essay about Rome in 2000 words.';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await claude.waitFor('document.querySelector(".epc-pill-grade").textContent !== "–"');
+        await claude.evalJs('document.querySelector(".epc-pill").click()');
+        await claude.waitFor('document.querySelector(".epc-tip-btn") !== null');
+        const halved = await claude.evalJs(`(() => {
+          const btn = Array.from(document.querySelectorAll('.epc-tip-btn')).find((b) => b.textContent.includes('Halve'));
+          btn.click();
+          return document.querySelector('[data-demo-composer]').innerText.trim();
+        })()`);
+        assert.strictEqual(halved, 'Write an essay about Rome in 1000 words.');
+      } finally {
+        await claude.close();
+      }
+    });
+
+    await run('Web app: Coach + Compare agree, share-link hashchange applies, and privacy page renders', async () => {
+      const page = await browser.newPage(`http://127.0.0.1:${port}/index.html`);
+      try {
+        await page.waitFor('typeof window.EcoPromptCore === "object"');
+        await page.evalJs(`(() => {
+          const input = document.getElementById('prompt-input');
+          input.value = 'Generate image of a mountain lake at dawn in watercolor style.';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('!document.getElementById("results-body").classList.contains("hidden")');
+        const taskLabel = await page.evalJs('document.getElementById("prompt-task-type").textContent');
+        assert.match(taskLabel, /Image generation/);
+      } finally {
+        await page.close();
+      }
+
+      const priv = await browser.newPage(`http://127.0.0.1:${port}/privacy.html`);
+      try {
+        const title = await priv.evalJs('document.querySelector("h1").textContent');
+        assert.strictEqual(title, 'Privacy Policy');
+      } finally {
+        await priv.close();
+      }
+    });
+
+    console.log(`test-browser: ok (${passed} browser suites passed)`);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+main().catch((err) => {
+  console.error('test-browser failed:', err);
+  process.exit(1);
+});

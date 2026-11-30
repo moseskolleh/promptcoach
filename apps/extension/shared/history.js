@@ -113,6 +113,13 @@
       isCount(e.energyWh) && isCount(e.waterMl) && isCount(e.carbonG) &&
       GRADES.includes(e.grade);
     if (!ok) return null;
+    const flags = {
+      multiAgent: !!(isObject(e.flags) && e.flags.multiAgent),
+      thinkingOn: !!(isObject(e.flags) && e.flags.thinkingOn)
+    };
+    if (isObject(e.flags) && isCount(e.flags.thinkSeconds) && e.flags.thinkSeconds > 0) {
+      flags.thinkSeconds = Math.round(e.flags.thinkSeconds);
+    }
     const row = {
       v: 2,
       ts: e.ts,
@@ -123,12 +130,9 @@
       taskType: isToken(e.taskType) ? e.taskType : 'GENERAL',
       inTokens: e.inTokens,
       outTokensEst: e.outTokensEst,
-      outTokensObs: isCount(e.outTokensObs) ? e.outTokensObs : null,
+      outTokensObs: isCount(e.outTokensObs) ? Math.round(e.outTokensObs) : null,
       convKey: typeof e.convKey === 'string' && /^[0-9a-f]{16}$/.test(e.convKey) ? e.convKey : null,
-      flags: {
-        multiAgent: !!(isObject(e.flags) && e.flags.multiAgent),
-        thinkingOn: !!(isObject(e.flags) && e.flags.thinkingOn)
-      },
+      flags,
       region: isToken(e.region) ? e.region : 'default',
       embodied: e.embodied !== false,
       energyWh: e.energyWh,
@@ -136,6 +140,9 @@
       carbonG: e.carbonG,
       grade: e.grade
     };
+    if (row.outTokensObs !== null && isCount(e.energyWhEst)) {
+      row.energyWhEst = e.energyWhEst;
+    }
     if (isCount(e.lowWh)) {
       row.lowWh = e.lowWh;
       row.highWh = isCount(e.highWh) && e.highWh >= e.lowWh ? e.highWh : null;
@@ -167,7 +174,13 @@
   function rescoreRow(row, engine) {
     if (!row || row.v !== 2) return null;
     const impact = engine.estimateImpact(requestFor(row));
-    return impact ? figuresOf(impact) : null;
+    if (!impact) return null;
+    const figures = figuresOf(impact);
+    if (isCount(row.outTokensObs)) {
+      const estImpact = engine.estimateImpact(requestFor({ ...row, outTokensObs: null }));
+      if (estImpact) figures.energyWhEst = estImpact.energy.wh;
+    }
+    return figures;
   }
 
   /** The conversation part of a page address: origin and path, no query or fragment. */
@@ -243,6 +256,48 @@
       },
 
       /**
+       * Record the observed answer token count on an existing v2 row once the
+       * reply finishes streaming (PLAN.md Step 18). Re-prices the row at its
+       * observed tokens, retains pre-send energyWhEst, and updates agg:daily.
+       */
+      observe(obs, engine) {
+        if (!isObject(obs) || !Number.isFinite(obs.ts) || obs.ts <= 0 || !isToken(obs.host) || !isCount(obs.outTokensObs)) {
+          return Promise.reject(new Error('not an observation'));
+        }
+        return queue(async () => {
+          const date = dateOf(obs.ts);
+          const key = dayKey(date);
+          const got = await store.get([key, AGG_KEY]);
+          const rows = Array.isArray(got[key]) ? got[key] : [];
+          const idx = rows.findIndex((r) => r && r.v === 2 && r.ts === obs.ts && r.host === obs.host);
+          if (idx < 0) return null;
+          const prev = rows[idx];
+          const energyWhEst = isCount(prev.energyWhEst) ? prev.energyWhEst : prev.energyWh;
+          const flags = { ...(prev.flags || {}) };
+          if (isCount(obs.thinkSeconds) && obs.thinkSeconds > 0) {
+            flags.thinkSeconds = Math.round(obs.thinkSeconds);
+          }
+          const updated = {
+            ...prev,
+            outTokensObs: Math.round(obs.outTokensObs),
+            flags,
+            energyWhEst
+          };
+          const impact = engine ? engine.estimateImpact(requestFor(updated)) : null;
+          if (impact) {
+            const { lowWh, highWh, ...withoutRange } = updated;
+            rows[idx] = sanitize({ ...withoutRange, ...figuresOf(impact), energyWhEst });
+          } else {
+            rows[idx] = sanitize(updated);
+          }
+          const agg = isObject(got[AGG_KEY]) ? got[AGG_KEY] : {};
+          agg[date] = Core.aggregateImpacts(rows);
+          await store.set({ [key]: rows, [AGG_KEY]: agg });
+          return rows[idx];
+        });
+      },
+
+      /**
        * Move the pre-v2 'eco_history' array into day keys as v1 rows, once.
        * The marker is written with the rows, so a crash before the old key
        * is removed can't add them twice.
@@ -300,7 +355,7 @@
                 return row;
               }
               rescored += 1;
-              const { lowWh, highWh, ...rest } = row; // the new figures say whether there is a range
+              const { lowWh, highWh, energyWhEst, ...rest } = row; // the new figures say whether there is a range
               return { ...rest, ...figures };
             });
             out[key] = next;

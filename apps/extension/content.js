@@ -53,6 +53,12 @@
   let lastAnalysis = null;
   let lastImpact = null;
   let lastRecordTs = 0;
+  let lastSent = null; // { inputs, impact, ts } of the last confirmed send, for Regenerate
+  let lastReceipt = null; // Step 19 receipt from the latest observed reply
+  let receiptActive = false; // pill currently displays the receipt
+  let receiptTimer = null;
+  let undoState = null; // { text, message } from the last Step 23 Apply
+  let applyingPrompt = false;
   let pickerEl = null; // the element the picker's label was read from
 
   // --------------------------------------------------------------------------
@@ -379,6 +385,62 @@
     return row;
   }
 
+  function renderReceiptBlock(receipt) {
+    const box = document.createElement('div');
+    box.className = 'epc-receipt';
+    const head = document.createElement('p');
+    head.className = 'epc-receipt-head';
+    head.textContent = receipt.headline;
+    box.appendChild(head);
+    if (receipt.comparison) {
+      const cmp = document.createElement('p');
+      cmp.className = 'epc-receipt-sub';
+      cmp.textContent = receipt.comparison;
+      box.appendChild(cmp);
+    }
+    if (receipt.capHint) {
+      const cap = document.createElement('p');
+      cap.className = 'epc-receipt-cap';
+      cap.textContent = receipt.capHint;
+      box.appendChild(cap);
+    }
+    return box;
+  }
+
+  function applyCoachText(newText, toastPrefix) {
+    if (!inputEl) return;
+    const before = lastImpact;
+    applyingPrompt = true;
+    const res = Sites.writeComposer(inputEl, newText, adapter ? adapter.insertStrategy : 'insertText');
+    applyingPrompt = false;
+    if (!res.ok) return;
+    scheduleAnalyze.cancel();
+    analyzeDraft();
+    undoState = {
+      text: res.previous,
+      message: toastPrefix + Core.changeNote(before, lastImpact)
+    };
+    if (cardOpen) {
+      renderCard();
+      positionUi();
+    }
+  }
+
+  function undoCoachText() {
+    if (!undoState || !inputEl) return;
+    const prev = undoState.text;
+    undoState = null;
+    applyingPrompt = true;
+    Sites.writeComposer(inputEl, prev, adapter ? adapter.insertStrategy : 'insertText');
+    applyingPrompt = false;
+    scheduleAnalyze.cancel();
+    analyzeDraft();
+    if (cardOpen) {
+      renderCard();
+      positionUi();
+    }
+  }
+
   function renderCard() {
     card.textContent = '';
     if (!modelId && lastAnalysis) {
@@ -390,6 +452,9 @@
       return;
     }
     if (!lastImpact || !lastAnalysis) {
+      if (lastReceipt) {
+        card.appendChild(renderReceiptBlock(lastReceipt));
+      }
       const p = document.createElement('p');
       p.className = 'epc-card-empty';
       p.textContent = 'Start typing a prompt to see its footprint.';
@@ -421,6 +486,24 @@
       card.appendChild(est);
     }
 
+    if (undoState) {
+      const bar = document.createElement('div');
+      bar.className = 'epc-undo';
+      const msg = document.createElement('span');
+      msg.className = 'epc-undo-text';
+      msg.textContent = undoState.message;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'epc-undo-btn';
+      btn.textContent = 'Undo';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        undoCoachText();
+      });
+      bar.append(msg, btn);
+      card.appendChild(bar);
+    }
+
     const c = conv.forImpact(lastImpact);
     card.appendChild(metricRow('Energy', c.energy.primary, c.energy.secondary));
     card.appendChild(metricRow('Water', c.water.primary, c.water.secondary));
@@ -436,7 +519,20 @@
       card.appendChild(trim);
     }
 
-    for (const tip of lastAnalysis.tips.slice(0, 2)) {
+    const tipCtx = {
+      engine,
+      modelId,
+      inTokens: lastAnalysis.tokens,
+      outTokens: lastAnalysis.outputEstimate.estimated,
+      taskMultiplier: lastAnalysis.energyMultiplier,
+      effort: detectedEffort || settings.reasoningEffort,
+      thinkingOn: !!detectedEffort && detectedEffort !== 'none',
+      multiAgent: detectedMultiAgent,
+      region: settings.regionKey,
+      embodied: settings.includeEmbodied !== false
+    };
+
+    for (const tip of lastAnalysis.tips.slice(0, 3)) {
       const tipEl = document.createElement('div');
       tipEl.className = 'epc-tip';
       const t = document.createElement('span');
@@ -446,7 +542,23 @@
       d.className = 'epc-tip-desc';
       d.textContent = tip.description;
       tipEl.append(t, d);
+      const action = Core.tipAction(tip, tipCtx);
+      if (action && action.kind === 'text') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'epc-tip-btn';
+        btn.textContent = action.label;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          applyCoachText(action.apply(getDraftText(inputEl)), action.toast);
+        });
+        tipEl.appendChild(btn);
+      }
       card.appendChild(tipEl);
+    }
+
+    if (lastReceipt) {
+      card.appendChild(renderReceiptBlock(lastReceipt));
     }
   }
 
@@ -497,26 +609,78 @@
   }
 
   // --------------------------------------------------------------------------
-  // Live analysis
+  // Live analysis + Receipts (PLAN.md Steps 18–19)
   // --------------------------------------------------------------------------
+
+  const RECEIPT_PILL_MS = 8000;
+
+  function paintReceiptPill(receipt) {
+    pill.classList.add('epc-pill-receipt');
+    pillGrade.textContent = receipt.gradeText;
+    pillGrade.style.background = Core.gradeBackground(receipt);
+    pillGrade.title = receipt.gradeLabel;
+    pillText.textContent = `Receipt · ${receipt.pillText}`;
+    pillEst.hidden = !receipt.estimated;
+    pillEst.title = receipt.headline;
+  }
+
+  function clearReceiptPill() {
+    receiptActive = false;
+    if (receiptTimer) {
+      clearTimeout(receiptTimer);
+      receiptTimer = null;
+    }
+    if (pill) pill.classList.remove('epc-pill-receipt');
+  }
+
+  function showReceipt(receipt) {
+    lastReceipt = receipt;
+    if (!pill) return;
+    if (!getDraftText(inputEl).trim()) {
+      clearReceiptPill();
+      receiptActive = true;
+      paintReceiptPill(receipt);
+      positionUi();
+      receiptTimer = setTimeout(() => {
+        clearReceiptPill();
+        if (!getDraftText(inputEl).trim()) analyzeDraft();
+      }, RECEIPT_PILL_MS);
+    }
+    if (cardOpen) {
+      renderCard();
+      positionUi();
+    }
+  }
 
   // Re-priced in idle time once typing pauses, and at least every 1.2 s of
   // continuous typing (PLAN.md Step 14).
   const scheduleAnalyze = Watch.idleDebounce(() => analyzeDraft(), { delay: 300, maxWait: 1200 });
+
+  function onComposerInput() {
+    if (!applyingPrompt) undoState = null;
+    if (receiptActive && getDraftText(inputEl).trim()) clearReceiptPill();
+    scheduleAnalyze();
+  }
 
   function analyzeDraft() {
     const text = getDraftText(inputEl).trim();
     if (!text) {
       lastAnalysis = null;
       lastImpact = null;
-      pillGrade.textContent = '–';
-      pillGrade.style.background = '#64748B';
-      pillGrade.title = '';
-      pillText.textContent = 'EcoPrompt';
-      pillEst.hidden = true;
+      if (receiptActive && lastReceipt) {
+        paintReceiptPill(lastReceipt);
+      } else {
+        pill.classList.remove('epc-pill-receipt');
+        pillGrade.textContent = '–';
+        pillGrade.style.background = '#64748B';
+        pillGrade.title = '';
+        pillText.textContent = 'EcoPrompt';
+        pillEst.hidden = true;
+      }
       if (cardOpen) renderCard();
       return;
     }
+    if (receiptActive) clearReceiptPill();
     lastAnalysis = Core.analyzePrompt(text);
     if (!modelId) {
       lastImpact = null;
@@ -547,7 +711,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // Send detection + history recording
+  // Send detection, response observation + history recording
   // --------------------------------------------------------------------------
 
   /** The composer is empty, or gone: a site may re-render it on send. */
@@ -559,6 +723,74 @@
   function userTurns() {
     return adapter && adapter.userMessage ? Sites.queryAll(document, adapter.userMessage).length : null;
   }
+
+  function assistantNodes() {
+    if (adapter && adapter.assistantMessage) {
+      const own = Sites.queryAll(document, adapter.assistantMessage);
+      if (own.length) return own;
+    }
+    return Array.from(document.querySelectorAll('[data-message-author-role="assistant"], .demo-msg-assistant .demo-bubble, .demo-msg-assistant'));
+  }
+
+  function isReplyStreaming() {
+    if (adapter && adapter.stopButton && Sites.queryAll(document, adapter.stopButton).some(isVisible)) {
+      return true;
+    }
+    return !!document.querySelector('.demo-streaming');
+  }
+
+  function latestAssistantText() {
+    const nodes = assistantNodes();
+    if (!nodes.length) return '';
+    const last = nodes[nodes.length - 1];
+    const bubble = last.querySelector && last.querySelector('.demo-bubble');
+    const target = bubble || last;
+    return target.innerText || target.textContent || '';
+  }
+
+  function latestThinkSeconds() {
+    const candidates = document.querySelectorAll('[data-demo-thought], [aria-label*="Thought for" i], [class*="thought" i]');
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const secs = Sites.parseThinkSeconds(candidates[i].getAttribute('aria-label') || candidates[i].textContent || '');
+      if (secs) return secs;
+    }
+    return null;
+  }
+
+  const responseObserver = Sites.createResponseObserver({
+    assistantCount: () => assistantNodes().length,
+    latestText: latestAssistantText,
+    isStreaming: isReplyStreaming,
+    thinkSeconds: latestThinkSeconds,
+    onComplete: ({ tokens, thinkSeconds, meta }) => {
+      if (!meta || !meta.inputs) return;
+      if (settings.recordHistory !== false && siteOn()) {
+        try {
+          chrome.runtime.sendMessage({
+            type: 'eco:observe',
+            observation: { ts: meta.ts, host: location.hostname, outTokensObs: tokens, thinkSeconds }
+          }).catch(() => {});
+        } catch (err) {
+          /* extension reloaded */
+        }
+      }
+      if (!meta.inputs.modelId) return;
+      const obsInputs = { ...meta.inputs, outTokensObs: tokens };
+      const observedImpact = engine.estimateImpact(History.requestFor(obsInputs));
+      if (!observedImpact) return;
+      const cappedImpact = tokens > 240
+        ? engine.estimateImpact(History.requestFor({ ...meta.inputs, outTokensObs: 200 }))
+        : null;
+      showReceipt(Core.describeReceipt({
+        observed: observedImpact,
+        estimated: meta.impact,
+        capped: cappedImpact,
+        outTokensObs: tokens,
+        outTokensEst: meta.inputs.outTokensEst,
+        thinkSeconds
+      }));
+    }
+  });
 
   // A send is recorded only once it happened: the composer cleared and a
   // new user turn appeared (PLAN.md Step 15). Enter in a slash menu, a send
@@ -575,25 +807,36 @@
 
   /** Enter or a send button: price the draft now, record it once the send is confirmed. */
   function sendCandidate() {
-    if (settings.recordHistory === false || !siteOn()) return;
+    if (!siteOn()) return;
     // Recompute synchronously so we record the final draft, not a stale one.
     scheduleAnalyze.cancel();
     analyzeDraft();
     if (!lastImpact || !lastInputs) return;
-    sends.candidate({ inputs: lastInputs, impact: lastImpact, ts: Date.now() });
+    sends.candidate({
+      inputs: lastInputs,
+      impact: lastImpact,
+      ts: Date.now(),
+      assistantBaseline: assistantNodes().length
+    });
   }
 
-  function recordSend({ inputs, impact, ts }) {
+  function recordSend({ inputs, impact, ts, assistantBaseline, allowSameNode = false }) {
     if (ts - lastRecordTs < 1000) return; // Enter + click double-fire guard
     lastRecordTs = ts;
-    // The service worker is the only writer (PLAN.md Step 11). The row holds
-    // the send's inputs and figures, never its text.
-    const entry = History.makeEntry({ ...inputs, ts }, impact);
-    try {
-      chrome.runtime.sendMessage({ type: 'eco:record', entry }).catch(() => {});
-    } catch (err) {
-      /* the extension was reloaded: this page's script can't reach it */
+    undoState = null;
+    lastSent = { inputs, impact, ts };
+    if (settings.recordHistory !== false && siteOn()) {
+      // The service worker is the only writer (PLAN.md Step 11). The row holds
+      // the send's inputs and figures, never its text.
+      const entry = History.makeEntry({ ...inputs, ts }, impact);
+      try {
+        chrome.runtime.sendMessage({ type: 'eco:record', entry }).catch(() => {});
+      } catch (err) {
+        /* the extension was reloaded: this page's script can't reach it */
+      }
     }
+    const baseline = Number.isFinite(assistantBaseline) ? assistantBaseline : Math.max(0, assistantNodes().length - 1);
+    responseObserver.watch(baseline, { inputs, impact, ts }, { allowSameNode });
   }
 
   function onKeyDown(event) {
@@ -606,8 +849,21 @@
     const button = event.target && event.target.closest
       ? event.target.closest('button, [role="button"]')
       : null;
+    if (!button) return;
     if (Sites.isSendButton(button, adapter) && getDraftText(inputEl).trim()) {
       sendCandidate();
+      return;
+    }
+    // Regenerate / Try again creates a real second inference turn (PLAN.md Step 18).
+    if (Sites.isRegenerateButton(button) && lastSent && siteOn() && !isReplyStreaming()) {
+      const ts = Date.now();
+      recordSend({
+        inputs: { ...lastSent.inputs },
+        impact: lastSent.impact,
+        ts,
+        assistantBaseline: assistantNodes().length,
+        allowSameNode: true
+      });
     }
   }
 
@@ -634,7 +890,7 @@
       return;
     }
     if (inputEl) {
-      inputEl.removeEventListener('input', scheduleAnalyze);
+      inputEl.removeEventListener('input', onComposerInput);
       // Removed with the flag it was added with, or it stays attached and a
       // detached composer keeps recording sends (PLAN.md Step 10).
       inputEl.removeEventListener('keydown', onKeyDown, true);
@@ -646,7 +902,7 @@
     applyPillVisibility();
     observeRegions();
     if (!inputEl) return;
-    inputEl.addEventListener('input', scheduleAnalyze);
+    inputEl.addEventListener('input', onComposerInput);
     inputEl.addEventListener('keydown', onKeyDown, true);
     stopMoveWatch = Watch.watchMove(inputEl, positionOnFrame);
     analyzeDraft();

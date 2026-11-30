@@ -7,7 +7,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [gh-pages]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -32,11 +32,14 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
-      - name: Engine tests + core-bundle sync check
+      - name: Engine, property & corpus tests + core-bundle sync check
         run: npm run test:core
 
-      - name: Catalog gates (release dates, sources, deny-list, superseded_by)
+      - name: Catalog, schema & freshness gates
         run: npm run check:catalog
 
-      - name: Static checks for the apps (syntax, JSON, manifest, HTML ids, model ids)
+      - name: Static checks for the apps (syntax, JSON, manifest, HTML ids, version, privacy)
         run: npm run check
+
+      - name: Headless browser E2E tests on apps/demo + apps/web
+        run: npm run test:browser

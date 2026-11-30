@@ -1,6 +1,6 @@
 {
   "_metadata": {
-    "version": "2.0.0",
+    "version": "2.2.0",
     "schema_version": 3,
     "last_updated": "2026-10-20",
     "primary_source": "Jegham et al. (2025), How Hungry is AI? Benchmarking Energy, Water, and Carbon Footprint of LLM Inference, arXiv:2505.09598 (v6, Nov 2025 — 30 models, DEA eco-efficiency ranking)",

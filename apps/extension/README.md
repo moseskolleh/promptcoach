@@ -2,11 +2,13 @@
 
 Live environmental feedback for AI chat, in everyday units.
 
-- **On-page pill** on ChatGPT, Claude, Gemini, Copilot, Mistral, DeepSeek,
+- **On-page pill & receipts** on ChatGPT, Claude, Gemini, Copilot, Mistral, DeepSeek,
   Perplexity, Poe, Grok and Meta AI: an eco-grade letter (A–E) plus a relatable
   energy line ("3% of a phone charge") for the prompt you're drafting,
-  updating as you type. Click it for the full card: energy, water, carbon,
-  courtesy-trim savings, and the top coaching tips.
+  updating as you type. Click it for the full card with **one-click Apply + Undo**
+  (*Trim it for me*, *Add "≤100 words"*, *Halve the length*) right in the host
+  chat box. Once the reply finishes streaming, the pill flips to a **Receipt**
+  showing what the observed answer actually cost.
 - **Model detection.** The pill reads the page's model and mode pickers
   ("Opus 5.5", ChatGPT's "Extra High", Grok's "Heavy") and estimates for
   the model and effort you actually selected — the card says "(detected on
@@ -16,12 +18,12 @@ Live environmental feedback for AI chat, in everyday units.
   (DeepSeek, Perplexity) shows no estimate rather than another lab's.
 - **Popup** with three tabs: **Coach** (analyze any prompt, copy a trimmed
   version), **Compare** (up to 4 models side by side with a "switch and
-  save" banner), and **Impact** (your personal dashboard: today / week /
-  all-time totals, 7-day chart, grade streak, CSV/JSON export of every
-  recorded query).
+  save" banner), and **Impact** (today / week / all-time totals, **Estimated
+  vs. Observed** summary, 7-day chart, grade streak, CSV/JSON export, re-score).
 - **Badge** shows today's query count, colored by your day's average grade.
 - **Settings** (options page): default model, electricity region (affects
-  carbon), reasoning-effort assumption, pill on/off, embodied-carbon toggle.
+  carbon), reasoning-effort assumption, pill on/off, embodied-carbon toggle,
+  recording toggle, retention window, and paused sites.
 
 Everything runs locally; prompts never leave your machine.
 

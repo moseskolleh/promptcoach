@@ -314,6 +314,32 @@ for (const file of walk(path.join(root, 'apps'), (f) => f.endsWith('.css'))) {
 }
 
 // ---------------------------------------------------------------------------
+// 11. Single version source + store privacy policy (PLAN.md Step 17, ROADMAP 0.3 & 2.1).
+// ---------------------------------------------------------------------------
+const { versionProblems } = require('./check-catalog');
+const readmeText = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+const badgeHit = /img\.shields\.io\/badge\/version-([0-9.]+)-/.exec(readmeText);
+const versionMap = {
+  'package.json': (parsed.get(path.join(root, 'package.json')) || {}).version,
+  'packages/core/package.json': (parsed.get(path.join(root, 'packages', 'core', 'package.json')) || {}).version,
+  'models.json _metadata.version': ((parsed.get(path.join(root, 'packages', 'core', 'src', 'data', 'models.json')) || {})._metadata || {}).version,
+  'grids.json _metadata.version': ((parsed.get(path.join(root, 'packages', 'core', 'src', 'data', 'grids.json')) || {})._metadata || {}).version,
+  'equivalents.json _metadata.version': ((parsed.get(path.join(root, 'packages', 'core', 'src', 'data', 'equivalents.json')) || {})._metadata || {}).version,
+  'apps/extension/manifest.json': (manifest || {}).version,
+  'apps/extension/manifest.dev.json': (parsed.get(path.join(extDir, 'manifest.dev.json')) || {}).version,
+  'README.md version badge': badgeHit ? badgeHit[1] : null
+};
+checks += Object.keys(versionMap).length;
+for (const p of versionProblems(versionMap)) fail(p);
+
+for (const reqFile of ['PRIVACY.md', path.join('apps', 'web', 'privacy.html')]) {
+  checks++;
+  if (!fs.existsSync(path.join(root, reqFile))) {
+    fail(`missing ${reqFile} (required for browser store submission)`);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 if (problems.length) {

@@ -187,16 +187,27 @@ body {
   white-space: nowrap;
   color: var(--ink);
 }
-.demo-feedback {
+.demo-msg-actions {
   align-self: flex-start;
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.demo-feedback,
+.demo-regenerate {
   border: 0;
   background: transparent;
+  color: var(--ink);
   font-size: 14px;
   opacity: 0.55;
   cursor: pointer;
+  padding: 2px 4px;
 }
-.demo-feedback:hover, .demo-feedback:focus-visible { opacity: 1; }
+.demo-feedback:hover,
+.demo-feedback:focus-visible,
+.demo-regenerate:hover,
+.demo-regenerate:focus-visible { opacity: 1; }
 
 .demo-composer {
   flex: 1;
@@ -219,7 +230,8 @@ textarea.demo-composer::placeholder {
   color: var(--muted);
 }
 
-.demo-send {
+.demo-send,
+.demo-stop {
   flex: 0 0 auto;
   width: 36px;
   height: 36px;
@@ -232,7 +244,9 @@ textarea.demo-composer::placeholder {
   color: #fff;
   font-size: 16px;
 }
-.demo-send:hover { filter: brightness(1.1); }
+.demo-stop { font-size: 12px; }
+.demo-send[hidden], .demo-stop[hidden] { display: none; }
+.demo-send:hover, .demo-stop:hover { filter: brightness(1.1); }
 
 .demo-disclaimer {
   text-align: center;

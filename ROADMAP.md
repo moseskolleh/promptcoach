@@ -12,91 +12,42 @@ durability and trust** rather than construction.
 
 ## Where the project actually stands
 
-Verified by execution on 2026-09-15, not by reading the code.
+Verified by execution on 2026-11-30, not by reading the code.
 
 | Check | Result |
 |---|---|
-| `npm test` | ✅ **44/44 engine + analyzer tests pass** |
-| `npm run check` | ✅ 700 static checks, 22 scripts, 15 JSON files, 7 pages |
+| `npm test` | ✅ **164/164 engine, analyzer, property, corpus & contract tests pass** |
+| `npm run check` | ✅ **1,505 static checks** across 48 scripts, 24 JSON files, 10 pages + single-version & privacy gates |
+| `npm run check:catalog` | ✅ 46 catalog entries (23 current 2026 models), schema + 90d/365d freshness + citation gates |
+| `npm run test:browser` | ✅ 4 headless Chrome E2E suites pass (Apply + Undo, send confirmation, observed receipts, Regenerate, web app) |
 | Vendored-copy sync test | ✅ present and enforced in CI and on deploy |
-| CI on Node 20 and 22 | ✅ runs on every push and PR |
-| GitHub Pages deploy | ✅ web app and demo playground live |
-| Chrome extension | ⚠️ loads unpacked; **not published to any store** |
-| Mobile app | ⛔ skeleton only — every screen is a TODO |
-| Model catalog | ⚠️ 22 models, current 2026-09-24. Note the earlier "three months stale" reading was imprecise: the file was edited 2026-09-10 but added no models and never bumped `last_updated`, so the *roster* was un-refreshed while the *date field* was simply wrong. |
-| Repo weight | ⚠️ **58 MB `.git`**, ~58 MB of unreferenced binaries |
-| Governance files | ❌ no CONTRIBUTING, SECURITY, PRIVACY, CHANGELOG, CITATION |
+| CI on Node 20 and 22 | ✅ runs on `main` pushes and PRs (incl. browser E2E) |
+| GitHub Pages deploy | ✅ web app, demo playground and `/privacy.html` live |
+| Chrome/Firefox extension | ⚠️ store-ready (`PRIVACY.md` + MV3 `2.2.0`); **not yet submitted to stores**, live-site adapters await verification |
+| Mobile app | ⏸️ explicitly parked skeleton (`apps/mobile/README.md`); PWA share-target planned first (`PLAN.md` Step 38) |
+| Repo weight | ⚠️ **58 MB `.git`**, ~58 MB of unreferenced binaries in `Context/` & `docs/brand-assets/` (`.gitignore` updated to block new ones) |
+| Governance files | ⚠️ `CHANGELOG.md`, `PRIVACY.md`, `.github/dependabot.yml` shipped; `CONTRIBUTING.md`, `SECURITY.md`, `CITATION.cff` still open |
 
-The honest summary: the hard part is done and done well. What is missing is
-everything between "a good tool that works on your machine" and "a tool other
-people can find, trust, and keep using" — plus one quiet credibility problem
-(catalog staleness) that gets worse on its own every week.
+The honest summary: Stage 0 (2026 catalog), Stage 1 (Steps 10–17), and the core closed-loop coach features (Steps 18–19 observed receipts + Step 23 one-click Apply & Undo) are built and verified. What remains before broad adoption is verifying the 10 third-party site adapters in live sessions, submitting to the browser stores, and reviewing `Context/` binary files.
 
 ---
 
 ## Phase 0 — Credibility maintenance
 
 The methodology is the defensible asset. `docs/ARCHITECTURE.md` says so
-outright: *"The defensible asset is the methodology + trust."* An asset that
-decays needs a maintenance schedule, and there isn't one.
+outright: *"The defensible asset is the methodology + trust."*
 
-### 0.1 ⚠️ The model catalog is three months stale
+### 0.1 ✅ Model catalog refreshed to 2026 + 90-day CI freshness gate
 
-**File:** `packages/core/src/data/models.json`
-
-`_metadata.last_updated` is `2026-06-10`. The newest models in the catalog are
-GPT-5, Claude Sonnet 4.5 / Haiku 4.5, Gemini 2.5, Llama 4 Scout and Grok 3.
-
-The product's central claim is that *"the spread between the most and least
-efficient model on the same task exceeds 65×"* and that a user should
-right-size their model. That claim is only actionable if the model the user is
-actually typing into is **in the catalog**. When it isn't,
-`autoDetectModel` falls back to a hostname default and silently reports the
-wrong model's footprint — the failure is invisible to the user, and it is
-wrong in the direction that matters, because new frontier models are exactly
-the ones whose energy profile users cannot guess.
-
-This is not a "nice to refresh". In a field that ships a new frontier model
-every few weeks, a stale catalog is a correctness bug with a slow fuse.
-
-**Do:**
-- Audit the catalog against what the supported sites currently serve in their
-  model pickers, and add the missing entries.
-- Add a `catalog_age_days` check to `npm test` that **fails CI when
-  `last_updated` is more than 90 days old**. Make the decay visible to the
-  build rather than to a user.
-- Surface the vintage in the UI: "catalog updated June 2026" beside the
-  result, so a reader can weigh it.
-- Handle unknown models honestly — when `detectModelFromLabels` sees a picker
-  label it cannot map, say "unrecognised model, showing the {provider}
-  default" rather than presenting a confident figure.
+**Done (`PLAN.md` Steps 1–9, 17):** 23 current 2026 models with honest ranges and fetched per-fact provenance, 23 reference entries with `superseded_by` chains, `docs/CATALOG-REFRESH.md` monthly runbook, and `freshnessProblems()` in `scripts/check-catalog.js` failing CI past 90 days.
 
 ### 0.2 📄 Set and publish a review cadence
 
-`docs/METHODOLOGY.md §8` is titled "Known limitations (read before quoting
-numbers)" and is genuinely good. Add to it: who reviews the numbers, how often,
-and what triggers an out-of-cycle update (a new provider disclosure, a major
-paper revision, a new frontier model). A methodology that names its own review
-schedule is materially more fundable than one that doesn't.
+`docs/CATALOG-REFRESH.md` documents the monthly catalog runbook. Still worth adding to `docs/METHODOLOGY.md §8`: who reviews infrastructure/grid numbers and what triggers an out-of-cycle update.
 
-### 0.3 ⚠️ Fix the version drift
+### 0.3 ✅ Version drift reconciled + `CHANGELOG.md` + CI version gate
 
-Four version numbers disagree:
-
-| Location | Version |
-|---|---|
-| `package.json` (root) | 2.0.0 |
-| `packages/core/package.json` | 2.0.0 |
-| `models.json` `_metadata.version` | 2.0.0 |
-| README badge | 2.0.0 |
-| `apps/extension/manifest.json` | **2.2.0** |
-
-The extension has shipped two minor versions that nothing else records, and
-there is no `CHANGELOG.md` to explain what changed. Before a store submission
-this becomes a real problem: reviewers and users will ask what version they are
-running. Add a `CHANGELOG.md`, pick a single source of truth, and add a
-consistency check to `scripts/check-apps.js` — it already validates JSON and
-cross-references ids, so this fits its existing job.
+**Done (`PLAN.md` Step 17):** All packages, data metadata, extension manifests, and the README badge are aligned at **2.2.0**, `CHANGELOG.md` tracks every shipped step, and `scripts/check-apps.js` fails CI on any version mismatch.
 
 ---
 

@@ -61,6 +61,9 @@ const PROTECTED_SPAN_PATTERNS = [
   // Single-quoted, only when the quotes sit on word boundaries so
   // apostrophes ("don't", "user's") are never mistaken for quotes.
   /(^|[\s(,:;])'[^'\n]+'(?=[\s).,:;!?]|$)/gm,
+  // Full URLs including query strings and fragments ("?please=1#thanks"),
+  // excluding any sentence-ending punctuation right after the URL.
+  /https?:\/\/[^\s"'“”‘’<>)\]]+?(?=[.,!?;:]?(?:\s|$|[)"'”’\]]))/gi,
   // Dotted tokens — decimals, URLs, file names, version strings, dotted
   // identifiers ("3.14", "example.com/docs", "config.json", "v2.1.0",
   // "np.array"). A period counts as part of the token only when it sits
@@ -553,7 +556,7 @@ const TIME_RE = new RegExp(
   `\\bwhat(?:'s|\\s+is)\\s+the\\s+(?:current\\s+|local\\s+)?(?:time|date|day)\\b|\\bwhat\\s+time\\s+is\\s+it\\b|\\bcurrent\\s+(?:time|date)\\b|` +
   `\\b(?:today's|todays)\\s+date\\b|\\bwhat\\s+(?:day|date)\\s+is\\s+(?:it|today)\\b`, 'i');
 const TIME_PLACE_RE = new RegExp(`\\btime\\s+(?:right\\s+)?now\\s+in\\s+${PLACE}|\\btime\\s+in\\s+${PLACE}\\s*\\??\\s*$`, 'm');
-const MATH_CUE_RE = /\b(?:calculate|compute|how\s+much\s+is|convert|percentage|what\s+is\s+the\s+total|add\s+up|what\s+is|what's)\b/i;
+const MATH_CUE_RE = /\b(?:calculate|compute|how\s+much\s+is|how\s+many\s+\S+\s+(?:is|are|in)\b|convert|percentage|what\s+is\s+the\s+total|add\s+up|what\s+is|what's)\b/i;
 
 const SPECIAL_QUERY_RULES = [
   {
@@ -603,10 +606,14 @@ function detectSpecialQueryType(input) {
   const ctx = asContext(input);
   if (!ctx.text) return null;
   const scannable = ctx.masked;
+  // Decimals ("26.2 miles", "3.14 * 2") are protected spans for the trimmer,
+  // so scannable masks them; mask only quotes and code when checking math.
+  const quoteOrCode = ctx.spans.filter((s) => /^['"`“‘]/.test(ctx.scanned.slice(s.start, s.start + 1)));
+  const mathScannable = maskSpans(ctx.scanned, quoteOrCode);
   const conceptual = EXPLANATORY_CUE.test(scannable);
   for (const rule of SPECIAL_QUERY_RULES) {
     if (rule.result.type !== 'math' && conceptual) continue;
-    if (rule.test(scannable)) return rule.result;
+    if (rule.test(rule.result.type === 'math' ? mathScannable : scannable)) return rule.result;
   }
   return null;
 }
