@@ -1195,6 +1195,24 @@ class ImpactEngine {
  * (PLAN.md Step 11). Needs no catalog, so the service worker can use it
  * before any data loads.
  */
+function emptyObsBucket() {
+  return { queries: 0, outTokensEst: 0, outTokensObs: 0, energyWhEst: 0, energyWhObs: 0 };
+}
+
+function addObsBucket(dst, src) {
+  dst.queries += finiteOrZero(src.queries);
+  dst.outTokensEst += finiteOrZero(src.outTokensEst);
+  dst.outTokensObs += finiteOrZero(src.outTokensObs);
+  dst.energyWhEst += finiteOrZero(src.energyWhEst);
+  dst.energyWhObs += finiteOrZero(src.energyWhObs);
+}
+
+function addObsGroup(map, key, src) {
+  if (typeof key !== 'string' || !key) return;
+  if (!hasOwn(map, key)) map[key] = emptyObsBucket();
+  addObsBucket(map[key], src);
+}
+
 function aggregateImpacts(impacts) {
   const totals = { queries: 0, energyWh: 0, waterMl: 0, carbonG: 0 };
   // Estimates sum as ranges: lows with lows, highs with highs. A measured
@@ -1202,6 +1220,7 @@ function aggregateImpacts(impacts) {
   // total a floor. `range` appears only when some entry had one
   // (PLAN.md Step 8).
   const sum = { lowWh: 0, highWh: 0, lowMl: 0, highMl: 0, lowG: 0, highG: 0 };
+  const obs = { ...emptyObsBucket(), byHost: {}, byTask: {} };
   let anyRange = false;
   const addHigh = (wh, ml, g) => {
     if (wh === null || sum.highWh === null) {
@@ -1221,7 +1240,7 @@ function aggregateImpacts(impacts) {
     totals.waterMl += ml;
     totals.carbonG += g;
     if (!i.energy && typeof i.queries === 'number') {
-      // Earlier totals: their range ends add as they are.
+      // Earlier totals: their range ends and observed roll-ups add as they are.
       totals.queries += finiteOrZero(i.queries);
       const r = i.range && typeof i.range === 'object' && Number.isFinite(i.range.lowWh) ? i.range : null;
       if (r) anyRange = true;
@@ -1230,6 +1249,15 @@ function aggregateImpacts(impacts) {
       sum.lowG += r ? finiteOrZero(r.lowG) : g;
       if (r && r.highWh === null) addHigh(null);
       else addHigh(r ? r.highWh : wh, r ? finiteOrZero(r.highMl) : ml, r ? finiteOrZero(r.highG) : g);
+      if (i.observed && typeof i.observed === 'object' && i.observed.queries > 0) {
+        addObsBucket(obs, i.observed);
+        if (i.observed.byHost && typeof i.observed.byHost === 'object') {
+          for (const k of Object.keys(i.observed.byHost)) addObsGroup(obs.byHost, k, i.observed.byHost[k]);
+        }
+        if (i.observed.byTask && typeof i.observed.byTask === 'object') {
+          for (const k of Object.keys(i.observed.byTask)) addObsGroup(obs.byTask, k, i.observed.byTask[k]);
+        }
+      }
       continue;
     }
     totals.queries += 1;
@@ -1244,8 +1272,21 @@ function aggregateImpacts(impacts) {
     sum.lowG += g * lowShare;
     if (highShare === null) addHigh(null);
     else addHigh(r ? r.highWh : wh, ml * highShare, g * highShare);
+    if (!i.energy && typeof i.outTokensObs === 'number' && Number.isFinite(i.outTokensObs) && i.outTokensObs >= 0) {
+      const rowObs = {
+        queries: 1,
+        outTokensEst: finiteOrZero(i.outTokensEst),
+        outTokensObs: i.outTokensObs,
+        energyWhEst: Number.isFinite(i.energyWhEst) && i.energyWhEst >= 0 ? i.energyWhEst : wh,
+        energyWhObs: wh
+      };
+      addObsBucket(obs, rowObs);
+      addObsGroup(obs.byHost, i.host, rowObs);
+      addObsGroup(obs.byTask, i.taskType, rowObs);
+    }
   }
   if (anyRange) totals.range = sum;
+  if (obs.queries > 0) totals.observed = obs;
   return totals;
 }
 

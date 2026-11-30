@@ -204,11 +204,121 @@ function modelIdsIn(text) {
  */
 function gridProblems(grids) {
   const problems = [];
-  for (const [key, p] of Object.entries(grids.providers || {})) {
+  const providers = (grids && grids.providers) || {};
+  for (const [key, p] of Object.entries(providers)) {
     if (p.proxy_of !== undefined) {
       if (!p.notes) problems.push(`grids.json ${key}: a proxy must say why in its notes`);
-    } else if (!p.source) {
-      problems.push(`grids.json ${key}: needs a source, or proxy_of naming the host it borrows from`);
+      if (typeof p.proxy_of !== 'string' || !hasOwn(providers, p.proxy_of)) {
+        problems.push(`grids.json ${key}: proxy_of "${p.proxy_of}" is not in grids.json`);
+      } else if (providers[p.proxy_of].proxy_of !== undefined) {
+        problems.push(`grids.json ${key}: proxy_of "${p.proxy_of}" points at another proxy`);
+      }
+      for (const f of ['pue', 'wue_onsite_l_per_kwh', 'wue_offsite_l_per_kwh', 'cif_kgco2e_per_kwh']) {
+        if (p[f] !== undefined) problems.push(`grids.json ${key}: a proxy carries no ${f} of its own`);
+      }
+    } else {
+      if (!p.source) problems.push(`grids.json ${key}: needs a source, or proxy_of naming the host it borrows from`);
+      if (!(Number.isFinite(p.pue) && p.pue >= 1)) problems.push(`grids.json ${key}: pue must be >= 1`);
+      for (const f of ['wue_onsite_l_per_kwh', 'wue_offsite_l_per_kwh', 'cif_kgco2e_per_kwh']) {
+        if (!(Number.isFinite(p[f]) && p[f] >= 0)) problems.push(`grids.json ${key}: ${f} must be >= 0`);
+      }
+    }
+  }
+  return problems;
+}
+
+/** Schema validation for models.json, grids.json and equivalents.json (PLAN.md Step 17). */
+function schemaProblems({ models, grids, equivalents }) {
+  const problems = [];
+  if (!models || !Array.isArray(models.models) || !models.models.length) {
+    problems.push('models.json: models must be a non-empty array');
+  } else {
+    const seen = new Set();
+    for (const m of models.models) {
+      const id = m && m.model_id;
+      if (typeof id !== 'string' || !id) {
+        problems.push('models.json: every entry needs a string model_id');
+        continue;
+      }
+      if (seen.has(id)) problems.push(`${id}: duplicate model_id`);
+      seen.add(id);
+      for (const f of ['name', 'provider', 'host']) {
+        if (typeof m[f] !== 'string' || !m[f].trim()) problems.push(`${id}: missing ${f}`);
+      }
+      if (m.performance) {
+        for (const bucket of ['short', 'medium', 'long']) {
+          const b = m.performance[bucket];
+          if (!b || !(b.input_tokens > 0) || !(b.output_tokens > 0) || !(b.energy_wh_mean > 0)) {
+            problems.push(`${id}: performance.${bucket} needs positive input_tokens, output_tokens, energy_wh_mean`);
+          } else if (b.energy_wh_std !== undefined && !(Number.isFinite(b.energy_wh_std) && b.energy_wh_std >= 0)) {
+            problems.push(`${id}: performance.${bucket}.energy_wh_std must be >= 0`);
+          }
+        }
+      }
+    }
+  }
+
+  if (!grids || !grids.lifecycle || !(Number.isFinite(grids.lifecycle.embodied_factor) && grids.lifecycle.embodied_factor >= 1)) {
+    problems.push('grids.json: lifecycle.embodied_factor must be a number >= 1');
+  }
+  if (!grids || !grids.regions || !Object.keys(grids.regions).length) {
+    problems.push('grids.json: regions must be non-empty');
+  } else {
+    for (const [key, r] of Object.entries(grids.regions)) {
+      if (!r || typeof r.name !== 'string' || !r.name.trim() || !(Number.isFinite(r.cif_kgco2e_per_kwh) && r.cif_kgco2e_per_kwh >= 0)) {
+        problems.push(`grids.json region ${key}: needs a name and cif_kgco2e_per_kwh >= 0`);
+      }
+    }
+  }
+
+  if (!equivalents || !equivalents.factors || !Object.keys(equivalents.factors).length) {
+    problems.push('equivalents.json: factors must be non-empty');
+  } else {
+    for (const [key, v] of Object.entries(equivalents.factors)) {
+      if (!(Number.isFinite(v) && v > 0)) problems.push(`equivalents.json ${key}: factor must be a positive number`);
+    }
+  }
+  return problems;
+}
+
+const FULL_ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Freshness gates: models.json <= 90 days, grids.json <= 365 days (PLAN.md Step 17). */
+function freshnessProblems({ models, grids, now = Date.now(), maxCatalogDays = 90, maxGridDays = 365 }) {
+  const problems = [];
+  const checkDate = (label, raw, limitDays) => {
+    if (typeof raw !== 'string' || !FULL_ISO_DATE.test(raw)) {
+      problems.push(`${label}: _metadata.last_updated must be YYYY-MM-DD (got ${JSON.stringify(raw)})`);
+      return;
+    }
+    const ts = Date.parse(`${raw}T00:00:00Z`);
+    if (!Number.isFinite(ts)) {
+      problems.push(`${label}: _metadata.last_updated "${raw}" is not a valid date`);
+      return;
+    }
+    const days = Math.floor((now - ts) / 86400000);
+    if (days < -1) problems.push(`${label}: _metadata.last_updated "${raw}" is in the future`);
+    else if (days > limitDays) {
+      problems.push(`${label}: _metadata.last_updated "${raw}" is ${days} days old (limit: ${limitDays} days)`);
+    }
+  };
+  checkDate('models.json', models && models._metadata && models._metadata.last_updated, maxCatalogDays);
+  checkDate('grids.json', grids && grids._metadata && grids._metadata.last_updated, maxGridDays);
+  return problems;
+}
+
+/** Single version source across packages, data metadata, manifests and README (PLAN.md Step 17). */
+function versionProblems(sources) {
+  const problems = [];
+  const canonical = sources && sources['package.json'];
+  if (typeof canonical !== 'string' || !/^\d+\.\d+\.\d+$/.test(canonical)) {
+    problems.push(`package.json: version must be semver X.Y.Z (got ${JSON.stringify(canonical)})`);
+    return problems;
+  }
+  for (const [where, value] of Object.entries(sources)) {
+    if (where === 'package.json') continue;
+    if (value !== canonical) {
+      problems.push(`version mismatch: ${where} has ${JSON.stringify(value)}, expected ${canonical} (from package.json)`);
     }
   }
   return problems;
@@ -216,18 +326,22 @@ function gridProblems(grids) {
 
 module.exports = {
   CURRENT_FROM, SOURCE_STATUSES, FACTS, ESTIMATE_FACTS, FITTED_MAX_TOTAL_B, MODEL_FAMILIES,
-  catalogProblems, gridProblems, readDenyList, loadDenyList, factsOf, modelIdsIn
+  catalogProblems, gridProblems, schemaProblems, freshnessProblems, versionProblems,
+  readDenyList, loadDenyList, factsOf, modelIdsIn
 };
 
 if (require.main === module) {
   const data = JSON.parse(fs.readFileSync(path.join(root, 'packages', 'core', 'src', 'data', 'models.json'), 'utf8'));
   const grids = JSON.parse(fs.readFileSync(path.join(root, 'packages', 'core', 'src', 'data', 'grids.json'), 'utf8'));
+  const equivalents = JSON.parse(fs.readFileSync(path.join(root, 'packages', 'core', 'src', 'data', 'equivalents.json'), 'utf8'));
   const problems = [
+    ...schemaProblems({ models: data, grids, equivalents }),
+    ...freshnessProblems({ models: data, grids }),
     ...catalogProblems(data, { denyList: loadDenyList(), defaultModelId: DEFAULT_MODEL_ID }),
     ...gridProblems(grids)
   ];
   if (problems.length) {
-    console.error(`check-catalog: ${problems.length} problem(s) in models.json\n`);
+    console.error(`check-catalog: ${problems.length} problem(s) in catalog/data\n`);
     for (const p of problems) console.error(`  ✗ ${p}`);
     process.exit(1);
   }

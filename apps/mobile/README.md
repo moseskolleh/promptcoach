@@ -1,10 +1,9 @@
-# EcoPrompt Coach — Mobile App (structure)
+# EcoPrompt Coach — Mobile App (Parked Skeleton)
 
-This directory is the **planned structure** for the mobile app (iOS +
-Android), as a skeleton — screens, services, and navigation are stubbed with
-typed interfaces and TODOs, ready to be implemented. Nothing here is built
-or published yet; it documents the architecture so implementation can start
-immediately.
+> **Status: Deliberately parked (ROADMAP 3.1 / PLAN.md Step 38).**  
+> Active development focuses on the browser extension and web app first, followed by an offline-capable PWA with Android/iOS share-sheet intake (`PLAN.md` Step 38) before maintaining native store pipelines. The `@ecoprompt/core` engine integration (`src/services/engine.ts`) and settings migration (`src/services/storage.ts`) are wired and tested; UI screens remain stubs.
+
+This directory holds the Expo / React Native skeleton — screens, services, and navigation stubbed with typed interfaces.
 
 ## Stack decision
 

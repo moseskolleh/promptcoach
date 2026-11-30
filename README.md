@@ -9,7 +9,7 @@ your phone", or "driving a car 12 meters" does. Then it coaches you to
 reduce it: trim wasted tokens, cap output length, right-size the model, and
 skip the LLM entirely when a calculator or weather app does it better.
 
-![Version](https://img.shields.io/badge/version-2.0.0-green)
+![Version](https://img.shields.io/badge/version-2.2.0-green)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 [![CI](https://github.com/moseskolleh/promptcoach/actions/workflows/ci.yml/badge.svg)](https://github.com/moseskolleh/promptcoach/actions/workflows/ci.yml)
 
@@ -17,7 +17,7 @@ skip the LLM entirely when a calculator or weather app does it better.
 [**Web app**](https://moseskolleh.github.io/promptcoach/) —
 the coach, model comparison and explorer, no install needed ·
 [**Extension demo playground**](https://moseskolleh.github.io/promptcoach/demo/) —
-mock ChatGPT/Claude/Gemini chats for testing the extension
+mock ChatGPT/Claude/Gemini/Grok/Meta AI chats for testing the extension
 
 ---
 
@@ -33,22 +33,25 @@ least efficient model on the same task exceeds **65×**, and response length —
 not prompt length — is the dominant driver (r ≈ 0.9).
 
 That two-orders-of-magnitude gap is a *behavioural* lever. Nobody else puts
-it in front of the person typing the prompt, in language they feel.
+it in front of the person typing the prompt, in language they feel — and then
+measures what the streamed answer *actually* cost once it arrives.
 Full math + citations: **[docs/METHODOLOGY.md](docs/METHODOLOGY.md)**.
 
 ## What's in this monorepo
 
 | Directory | What it is |
 |---|---|
-| [`packages/core`](packages/core) | The shared engine: per-token energy model fitted from published benchmarks, water + carbon accounting with explicit boundaries, relatable-equivalents converter, prompt analyzer & coach. Zero dependencies, TypeScript typings, fully tested (`npm test`). |
-| [`apps/extension`](apps/extension) | Chrome extension (MV3): live eco-grade pill on ChatGPT/Claude/Gemini/Copilot/Mistral/DeepSeek/Perplexity/Poe/Grok/Meta AI that reads the page's model and mode pickers (ChatGPT's "Extra High" or Grok's "Heavy" costs many times "Instant" or "Fast"), popup coach + model comparison + personal impact dashboard with CSV/JSON export. |
-| [`apps/web`](apps/web) | Responsive web app (static, no build step): coach, model comparison, model explorer, prompt library, methodology digest. **[Live ↗](https://moseskolleh.github.io/promptcoach/)** |
-| [`apps/demo`](apps/demo) | Extension test playground: three mock chat interfaces (ChatGPT-, Claude-, and Gemini-style) with fake streaming replies and a real-world example-prompt bank, so anyone can test the extension without touching a real AI service. **[Live ↗](https://moseskolleh.github.io/promptcoach/demo/)** |
-| [`apps/mobile`](apps/mobile) | Mobile app **structure** (Expo/React Native skeleton): share-sheet prompt intake, dashboard, weekly recap — ready to implement. |
+| [`packages/core`](packages/core) | The shared engine: per-token energy model fitted from published benchmarks, active-parameter & tier estimators for unmeasured 2026 models, water + carbon accounting with explicit boundaries, relatable-equivalents converter, presentation layer, prompt analyzer & coach. Zero dependencies, TypeScript typings, fully tested (`npm test`). |
+| [`apps/extension`](apps/extension) | Chrome/Firefox extension (MV3): live eco-grade pill on ChatGPT/Claude/Gemini/Copilot/Mistral/DeepSeek/Perplexity/Poe/Grok/Meta AI with **one-click Apply + Undo** right in the chat box, **post-reply Receipts** measuring real streamed answer length, popup coach + model comparison + personal impact dashboard (estimated vs. observed) with CSV/JSON export. |
+| [`apps/web`](apps/web) | Responsive web app (static, no build step, works offline/`file://`): coach, model comparison, model explorer, prompt library, methodology digest, privacy policy. **[Live ↗](https://moseskolleh.github.io/promptcoach/)** |
+| [`apps/demo`](apps/demo) | Extension test playground: five mock chat interfaces (ChatGPT, Claude, Gemini, Grok, Meta AI) with fake streaming replies, stop/regenerate controls, slash menus, and an example-prompt bank. **[Live ↗](https://moseskolleh.github.io/promptcoach/demo/)** |
+| [`apps/mobile`](apps/mobile) | Mobile app **structure** (Expo/React Native skeleton, deliberately parked pending PWA share-target in Step 38). |
+| [`PRIVACY.md`](PRIVACY.md) | Client-side-only privacy policy (hosted at `/privacy.html` for store review): zero network calls, zero telemetry, prompt/reply text never stored. |
+| [`CHANGELOG.md`](CHANGELOG.md) | Step-by-step release history mapped to `PLAN.md`. |
 | [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) | Every formula, every factor, every source, every limitation. |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the pieces fit, and the product/startup roadmap. |
-| [`ROADMAP.md`](ROADMAP.md) | Everything still to be done, in dependency order — with what is verified working today. |
-| [`PLAN.md`](PLAN.md) | Build plan v4: 46 steps. First a 2026 model catalog (current models only, honest ranges, correct detection), then the closed-loop coach: observed answers, one-click actions, provable numbers, new surfaces. v3 is in `docs/legacy/`. |
+| [`ROADMAP.md`](ROADMAP.md) | Hygiene, distribution, and governance checklist with verified status. |
+| [`PLAN.md`](PLAN.md) | Build plan v4: 46 steps from the 2026 catalog to the closed-loop coach. |
 | [`docs/RESEARCH-2026.md`](docs/RESEARCH-2026.md) | The 2026 evidence audit: what was verified, what collapsed under fact-checking, and the citations that must not be shipped. |
 | [`docs/CATALOG-REFRESH.md`](docs/CATALOG-REFRESH.md) | The monthly model-catalog refresh: which pages to check, how to record sources, and what CI refuses. |
 
@@ -58,8 +61,11 @@ One engine, every surface: extension, web, and mobile all run the exact same
 ## Quick start
 
 ```bash
-# Run the engine tests + static checks of the apps (also runs in CI on every push/PR)
+# Run engine, property & corpus tests + catalog/schema/freshness/static gates
 npm test
+
+# Run headless Chrome E2E tests against apps/demo and apps/web (zero npm deps)
+npm run test:browser
 
 # Try the web app — hosted at https://moseskolleh.github.io/promptcoach/
 npx serve apps/web          # or run locally: open http://localhost:3000
@@ -67,7 +73,7 @@ npx serve apps/web          # or run locally: open http://localhost:3000
 # Load the extension
 # chrome://extensions → Developer mode → Load unpacked → apps/extension
 
-# Test the extension in the demo playground (mock ChatGPT/Claude/Gemini chats)
+# Test the extension in the demo playground
 # — hosted at https://moseskolleh.github.io/promptcoach/demo/
 npx serve apps/demo         # or run locally: open http://localhost:3000
 
@@ -108,41 +114,34 @@ What is verified working, by running it rather than by reading it:
 
 | | |
 |---|---|
-| **Engine** | ✅ v2 with the 2025/2026 evidence base: 23 current 2026 models (estimated) and 23 reference entries, **95/95 tests pass** |
-| **Static checks** | ✅ 930 checks across 30 scripts, 17 JSON files, 7 pages (`npm run check`), plus the catalog gates (`npm run check:catalog`) |
-| **CI** | ✅ Node 20 + 22 on every push and PR, including the vendored-copy sync gate |
-| **Web app + demo playground** | ✅ live on GitHub Pages, redeployed on every push to `main` |
-| **Chrome extension** | ⚠️ works when loaded unpacked — **not yet published to any store** |
-| **Mobile app** | ⛔ skeleton only; every screen is a TODO |
-| **Model catalog** | ⚠️ current as of 2026-09-24; **no 2026-generation model has a published energy figure**, so those entries are extrapolated |
+| **Engine & unit tests** | ✅ v2.2.0: 23 current 2026 models (estimated) + 23 reference entries, **164/164 tests pass** (incl. 1,200-prompt property suite & golden corpus) |
+| **Static & data gates** | ✅ **1,505 static checks** across 48 scripts, 24 JSON files, 10 pages (`npm run check`), plus schema, 90d/365d freshness, single-version & citation gates (`npm run check:catalog`) |
+| **Browser E2E** | ✅ Zero-dependency headless Chrome E2E suite (`npm run test:browser`) verifying Apply + Undo, send confirmation, observed reply receipts & Regenerate |
+| **CI** | ✅ Node 20 + 22 on `main` pushes and PRs, including bundle sync and browser E2E |
+| **Web app + demo + privacy** | ✅ Live on GitHub Pages (`/`, `/demo/`, `/privacy.html`), redeployed on every push to `main` |
+| **Chrome/Firefox extension** | ⚠️ Store-ready (`PRIVACY.md` + MV3 manifest at `2.2.0`), pending live-site selector verification (`lastVerified`) & store submission |
+| **Mobile app** | ⏸️ Parked skeleton (`apps/mobile`); PWA share-target planned first (Step 38) |
+| **Model catalog** | ✅ Current (`2026-10-20`, enforced by 90-day CI freshness gate); 2026 entries are honestly labelled ranges |
 
-Two things are worth knowing before you rely on a number:
+Three things are worth knowing before you rely on a number:
 
-- **A model the catalog does not carry now reports no match, rather than the
-  nearest older sibling.** That fallback was one-directional — it always
-  resolved to a cheaper or non-reasoning model, so the tool only ever
-  understated. Detection now fails closed and the UI shows a documented host
-  default instead of asserting a specific wrong model.
+- **A model the catalog does not carry reports no match, rather than the
+  nearest older sibling.** Detection fails closed and the UI shows a documented
+  host default (with a clear note) instead of asserting a specific wrong model.
 - **Long prompts return a lower bound, not an estimate.** The per-token fit is
   supported only to 10,000 input tokens; past 5× that the input term is held
   flat and the result carries `energy.clamped` with a provisional grade.
 - **Only open-weight models are `measured`.** Closed hosted models are
-  `benchmarked` — an infrastructure-aware estimate, not instrumentation, since
-  no third party can meter them.
+  `benchmarked` or `estimated` — never presented as direct hardware telemetry.
   [METHODOLOGY §8](docs/METHODOLOGY.md#8-known-limitations-read-before-quoting-numbers)
   is titled "read before quoting numbers" for good reason, and
   [RESEARCH-2026.md](docs/RESEARCH-2026.md) is the evidence audit behind it.
 
-> Version note: the extension manifest is at **2.2.0** while the engine,
-> the root package and this badge read 2.0.0. There is no `CHANGELOG.md` yet
-> to reconcile them — see ROADMAP task **0.3**.
-
-**Next up** — refresh the model catalog, publish the extension to the Chrome
-Web Store (needs a privacy policy first), then org dashboards, an enterprise
-API, per-tenant grid factors and verified provider integrations. The full
-breakdown, with sequencing and a risk register, is in
-[**ROADMAP.md**](ROADMAP.md). What to build after that — step by step — is in
-[**PLAN.md**](PLAN.md).
+**Next up** — verify the 10 live site adapters in authenticated sessions, submit
+the extension to Chrome Web Store & Firefox Add-ons, add multi-turn conversation
+metering (Step 20), personal output calibration (Step 21), and offline 0 Wh
+calculator/unit answers (Step 25). Full breakdown: [**ROADMAP.md**](ROADMAP.md)
+and [**PLAN.md**](PLAN.md).
 
 ## Provenance
 

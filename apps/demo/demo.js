@@ -136,6 +136,36 @@
   // Message rendering + fake streaming
   // ---------------------------------------------------------------------
 
+  let streaming = false;
+  let activeTimer = null;
+  let activeBubble = null;
+  let lastUserPrompt = '';
+
+  const stopBtn = document.createElement('button');
+  stopBtn.type = 'button';
+  stopBtn.className = 'demo-stop';
+  stopBtn.setAttribute('data-demo-stop', '');
+  stopBtn.setAttribute('aria-label', 'Stop generating');
+  stopBtn.textContent = '■';
+  stopBtn.hidden = true;
+  sendBtn.parentElement.insertBefore(stopBtn, sendBtn);
+
+  function finishStream() {
+    if (activeTimer) {
+      clearInterval(activeTimer);
+      activeTimer = null;
+    }
+    if (activeBubble) {
+      activeBubble.classList.remove('demo-streaming');
+      activeBubble = null;
+    }
+    streaming = false;
+    stopBtn.hidden = true;
+    sendBtn.hidden = false;
+  }
+
+  stopBtn.addEventListener('click', finishStream);
+
   function addMessage(role, text) {
     const row = document.createElement('div');
     row.className = `demo-msg demo-msg-${role}`;
@@ -147,6 +177,19 @@
     bubble.textContent = text;
     row.append(avatar, bubble);
     if (role === 'assistant') {
+      const actions = document.createElement('div');
+      actions.className = 'demo-msg-actions';
+      const regen = document.createElement('button');
+      regen.type = 'button';
+      regen.className = 'demo-regenerate';
+      regen.setAttribute('data-demo-regenerate', '');
+      regen.setAttribute('aria-label', 'Regenerate response');
+      regen.title = 'Regenerate response';
+      regen.textContent = '↻';
+      regen.addEventListener('click', () => {
+        if (streaming || !lastUserPrompt) return;
+        setTimeout(() => streamReply(pickResponse(lastUserPrompt)), 150);
+      });
       // Like the real sites' thumbs: labelled "send", sends nothing to the model.
       const feedback = document.createElement('button');
       feedback.type = 'button';
@@ -157,30 +200,31 @@
         feedback.textContent = '✓';
         feedback.disabled = true;
       });
-      row.appendChild(feedback);
+      actions.append(regen, feedback);
+      row.appendChild(actions);
     }
     thread.appendChild(row);
     thread.scrollTop = thread.scrollHeight;
     return bubble;
   }
 
-  let streaming = false;
-
   function streamReply(fullText, onDone) {
+    finishStream();
     streaming = true;
+    stopBtn.hidden = false;
+    sendBtn.hidden = true;
     const bubble = addMessage('assistant', '');
+    activeBubble = bubble;
     bubble.classList.add('demo-streaming');
     const tokens = fullText.split(/(\s+)/);
     let i = 0;
-    const timer = setInterval(() => {
+    activeTimer = setInterval(() => {
       // 2–3 tokens per tick reads like real streaming without dragging.
       bubble.textContent += tokens.slice(i, i + 3).join('');
       i += 3;
       thread.scrollTop = thread.scrollHeight;
       if (i >= tokens.length) {
-        clearInterval(timer);
-        bubble.classList.remove('demo-streaming');
-        streaming = false;
+        finishStream();
         if (onDone) onDone();
       }
     }, 45);
@@ -189,6 +233,7 @@
   function send() {
     const text = getText().trim();
     if (!text || streaming) return;
+    lastUserPrompt = text;
     if (greeting) greeting.remove();
     addMessage('user', text);
     // Clear one tick later so the EcoPrompt extension's own keydown/click
@@ -197,7 +242,7 @@
       setText('');
       composer.focus();
     }, 0);
-    setTimeout(() => streamReply(pickResponse(text)), 350);
+    setTimeout(() => streamReply(pickResponse(text)), 250);
   }
 
   // ---------------------------------------------------------------------

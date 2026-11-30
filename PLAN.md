@@ -1419,6 +1419,15 @@ from slash-menus, "Send feedback" or blocked sends in the demo tests.
 **Done when:** `npm test` runs unit + property + corpus tests, a Playwright
 job is green on Node 20/22, and the canary runs weekly.
 
+> **Status (2026-11-30): built (offline & demo E2E); live-site canary open.**
+> - `packages/core/test/analyzer-properties.test.js` runs 1,200 seeded prompts
+>   (caught and fixed URL query-string stripping on `?please=1`).
+> - `packages/core/test/corpus.test.js` scores every prompt in `apps/demo/examples.js`
+>   plus boundary cases with ≥95% precision/recall gates.
+> - `scripts/test-browser.js` runs zero-dependency headless Chrome E2E suites
+>   over CDP in CI on Node 20 and 22. Live-site DOM fixtures & weekly canary
+>   remain open until authenticated/live site checks run.
+
 ### Step 17 — Data contracts and freshness gates · S
 **Changed in v4:** the catalog-specific gates (release dates, source
 status, `superseded_by` chains, hard-coded model ids) moved to Step 9 and
@@ -1441,6 +1450,12 @@ land with the new catalog. This step keeps the generic ones.
 **Done when:** a malformed model entry, an out-of-date catalog, a version
 mismatch, an unknown hard-coded model id or a stale vendor file each fail CI
 with a clear message.
+
+> **Status (2026-11-30): built.** `schemaProblems()`, `freshnessProblems()` (90d
+> catalog / 365d grids), and `versionProblems()` (`2.2.0` single source) run in
+> `npm test` and are tested against broken fixtures in `contracts.test.js`. CI
+> restricts `push` to `main`, `.github/dependabot.yml` is added, and
+> `check-apps.js` verifies `PRIVACY.md` + `apps/web/privacy.html`.
 
 ---
 
@@ -1466,6 +1481,11 @@ can say what *your* answer actually cost, not what an average answer might.
 of the mock reply's true token count, and a regenerate creates a second
 entry.
 
+> **Status (2026-11-30): built.** `Sites.createResponseObserver()` in
+> `shared/sites.js`, `writer.observe()` in `shared/history.js` (`eco:observe`),
+> `parseThinkSeconds()`, and `isRegenerateButton()` are wired in `content.js`
+> and verified in `contracts.test.js` and `scripts/test-browser.js`.
+
 ### Step 19 — Receipts · M
 - When the reply finishes, the pill flips to a **receipt** for a few seconds:
   > *This answer: 1,140 tokens · 1.7 Wh · C. That's 3.3× the estimate. A
@@ -1476,6 +1496,12 @@ entry.
 
 **Done when:** every recorded turn with an observed reply shows a receipt, and
 the Impact tab separates observed from estimated energy.
+
+> **Status (2026-11-30): built.** `Core.describeReceipt()` formats receipts in
+> `present.js`, the on-page pill & card render receipts after each observed
+> answer, `Core.aggregateImpacts()` rolls up `observed` (overall, `byHost`,
+> `byTask`) into `agg:daily`, and `popup.js` renders the Estimated vs. Observed
+> card from `agg:daily` alone.
 
 ### Step 20 — Conversation meter · L
 - Track each conversation by `convKey`. Accumulated context is the sum of
@@ -1548,6 +1574,13 @@ Partner feedback ranked this concept #1 for one reason: it is actionable
 **Done when:** Apply + Undo round-trip exactly on all three demo pages and on
 the DOM fixtures of each real site. The host's own send button still works
 after Apply.
+
+> **Status (2026-11-30): built.** `Sites.writeComposer()` handles `<textarea>`
+> and `[contenteditable]` editors, `halveLengthBudget()` adds the
+> `output_budget_long` action in `present.js` for both web and extension, and
+> the on-page pill card renders one-click action buttons with an inline Undo
+> bar. Verified end-to-end across `chatgpt.html`, `claude.html`, and
+> `gemini.html` in `scripts/test-browser.js`.
 
 ### Step 24 — Budget Dial · M
 - An opt-in, per-site dial: **Off · Brief (≤100 words) · Standard (≤250) ·

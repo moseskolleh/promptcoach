@@ -503,8 +503,36 @@
     $('stat-carbon').textContent = t.carbon.primary;
     $('stat-carbon-sub').textContent = t.carbon.secondary;
 
+    renderObserved(totalsForCards.observed || allTotals.observed || null);
     renderWeekChart(agg, week);
     renderStreak(agg, week[6].start, todayTotals);
+  }
+
+  function renderObserved(obs) {
+    const card = $('observed-card');
+    if (!obs || !obs.queries) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+    const ratio = Core.formatRatio(obs.outTokensObs, obs.outTokensEst);
+    $('observed-headline').textContent = ratio
+      ? `${Core.formatCount(obs.queries)} ${obs.queries === 1 ? 'answer' : 'answers'} measured · ${ratio} estimated tokens`
+      : `${Core.formatCount(obs.queries)} ${obs.queries === 1 ? 'answer' : 'answers'} measured`;
+    $('observed-detail').textContent =
+      `Output: ${Core.formatCount(obs.outTokensObs)} observed vs ${Core.formatCount(obs.outTokensEst)} est. · ` +
+      `Energy: ${Core.formatWh(obs.energyWhObs)} vs ${Core.formatWh(obs.energyWhEst)} est.`;
+
+    const breakdown = $('observed-breakdown');
+    breakdown.textContent = '';
+    const hosts = Object.entries(obs.byHost || {}).sort((a, b) => b[1].queries - a[1].queries).slice(0, 4);
+    for (const [host, h] of hosts) {
+      const chip = document.createElement('span');
+      chip.className = 'observed-chip';
+      const r = Core.formatRatio(h.outTokensObs, h.outTokensEst);
+      chip.textContent = `${host.replace(/^www\./, '')}: ${h.queries}${r ? ` (${r})` : ''}`;
+      breakdown.appendChild(chip);
+    }
   }
 
   function renderWeekChart(agg, week) {
@@ -599,7 +627,7 @@
   function historyToCsv(history) {
     const header = ['timestamp_ms', 'datetime_iso', 'host', 'model_id', 'energy_wh', 'water_ml', 'carbon_g', 'grade',
       'low_wh', 'high_wh', 'version', 'model_source', 'effort', 'task_type', 'input_tokens', 'output_tokens_est',
-      'region', 'conversation'];
+      'region', 'conversation', 'output_tokens_obs', 'energy_wh_est', 'think_seconds'];
     const rows = history.map((e) => [
       e.ts,
       Number.isFinite(e.ts) ? new Date(e.ts).toISOString() : '',
@@ -618,7 +646,10 @@
       e.inTokens,
       e.outTokensEst,
       e.region,
-      e.convKey
+      e.convKey,
+      e.outTokensObs,
+      e.energyWhEst,
+      e.flags && e.flags.thinkSeconds
     ].map(csvCell).join(','));
     return header.join(',') + '\n' + rows.join('\n') + '\n';
   }

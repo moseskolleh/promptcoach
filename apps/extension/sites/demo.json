@@ -7,12 +7,12 @@
   ],
   "composer": "[data-demo-composer]",
   "sendButton": "[data-demo-send]",
-  "stopButton": null,
+  "stopButton": "[data-demo-stop]",
   "userMessage": ".demo-msg-user",
-  "assistantMessage": ".demo-msg-assistant",
+  "assistantMessage": ".demo-msg-assistant .demo-bubble",
   "picker": "[data-demo-models]",
   "effortToggle": null,
   "insertStrategy": "insertText",
-  "lastVerified": "2026-10-29",
-  "notes": "The mock chats in apps/demo. Checked by the Playwright demo tests, so its selectors are verified with every run."
+  "lastVerified": "2026-11-30",
+  "notes": "The mock chats in apps/demo. Checked by the headless browser demo tests, so its selectors are verified with every run."
 }

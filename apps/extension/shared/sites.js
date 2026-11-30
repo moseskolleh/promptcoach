@@ -36,6 +36,8 @@
 
   // Labelled "send" or "submit", but sends nothing to the model.
   const NOT_A_SEND = /feedback|report|share|invite|e-?mail|retry|regenerate|resend|edit/i;
+  const REGENERATE_LABEL = /\b(?:regenerate|try\s+again|retry|re-?run)\b/i;
+  const NOT_REGENERATE = /feedback|report|share|invite|e-?mail/i;
 
   /**
    * Whether a clicked button may be the send button: the adapter's, else one
@@ -52,6 +54,38 @@
       button.type === 'submit' ? 'submit' : ''
     ].filter(Boolean).join(' ').toLowerCase();
     return /send|submit/.test(label) && !NOT_A_SEND.test(label);
+  }
+
+  /**
+   * Whether a clicked button asks the model to regenerate / retry a reply
+   * (PLAN.md Step 18): a real new inference turn that uses no composer draft.
+   */
+  function isRegenerateButton(button) {
+    if (!button || typeof button.getAttribute !== 'function') return false;
+    if (button.hasAttribute && button.hasAttribute('data-demo-regenerate')) return true;
+    const text = typeof button.textContent === 'string' && button.textContent.length <= 40 ? button.textContent.trim() : '';
+    const label = [
+      button.getAttribute('aria-label'),
+      button.getAttribute('data-testid'),
+      button.getAttribute('title'),
+      text
+    ].filter(Boolean).join(' ');
+    return REGENERATE_LABEL.test(label) && !NOT_REGENERATE.test(label);
+  }
+
+  /**
+   * Extract visible reasoning duration in seconds from strings such as
+   * "Thought for 34s", "Thought for 1m 12s", or "Thought for 2 minutes"
+   * (PLAN.md Step 18). Returns a positive integer or null.
+   */
+  function parseThinkSeconds(text) {
+    if (typeof text !== 'string' || !text) return null;
+    const m = /\bthought\s+for\s+(?:(\d{1,3})\s*m(?:in(?:ute)?s?)?\s*)?(?:(\d{1,4})\s*s(?:ec(?:ond)?s?)?)?\b/i.exec(text);
+    if (!m) return null;
+    const mins = m[1] ? Number(m[1]) : 0;
+    const secs = m[2] ? Number(m[2]) : 0;
+    const total = mins * 60 + secs;
+    return Number.isFinite(total) && total > 0 ? Math.round(total) : null;
   }
 
   const defaultTimers = () => ({
@@ -125,6 +159,139 @@
   }
 
   /**
+   * Watches the assistant's streamed reply after a confirmed send or
+   * regenerate until the text settles and any stop indicator disappears,
+   * converts the final reply length to tokens, and discards the text
+   * immediately (PLAN.md Step 18).
+   */
+  function createResponseObserver({
+    assistantCount,
+    latestText,
+    isStreaming = () => false,
+    thinkSeconds = () => null,
+    estimateTokens = (t) => (root.EcoPromptCore ? root.EcoPromptCore.estimateTokens(t) : Math.ceil(t.length / 4)),
+    onComplete,
+    settleMs = 1500,
+    timeoutMs = 120000,
+    pollMs = 200,
+    timers = defaultTimers()
+  }) {
+    let active = null;
+
+    function tick() {
+      if (!active) return;
+      active.timer = null;
+      const now = timers.now();
+      const count = assistantCount();
+      const streaming = !!isStreaming();
+      const text = count > 0 ? String(latestText() || '') : '';
+
+      if (!active.engaged) {
+        const newTurn = count > active.baselineCount;
+        const inplaceChanged = active.allowSameNode && count > 0 && (streaming || (text !== active.initialText && text.trim().length > 0));
+        if (newTurn || inplaceChanged) {
+          active.engaged = true;
+          active.lastText = text;
+          active.lastChangeAt = now;
+        }
+      } else {
+        if (text !== active.lastText || streaming) {
+          active.lastText = text;
+          active.lastChangeAt = now;
+        } else if (text.trim().length > 0 && now - active.lastChangeAt >= settleMs) {
+          const tokens = Math.max(1, estimateTokens(text));
+          const thought = thinkSeconds();
+          const { meta } = active;
+          active = null;
+          onComplete({ tokens, thinkSeconds: thought, meta });
+          return;
+        }
+      }
+
+      if (now >= active.until) {
+        active = null;
+        return;
+      }
+      active.timer = timers.setTimeout(tick, pollMs);
+    }
+
+    return {
+      watch(baselineCount, meta, opts = {}) {
+        if (active && active.timer !== null) timers.clearTimeout(active.timer);
+        const now = timers.now();
+        active = {
+          baselineCount: Number.isFinite(baselineCount) ? baselineCount : 0,
+          allowSameNode: !!opts.allowSameNode,
+          initialText: opts.allowSameNode ? String(latestText() || '') : '',
+          engaged: false,
+          lastText: '',
+          lastChangeAt: now,
+          until: now + timeoutMs,
+          meta,
+          timer: null
+        };
+        active.timer = timers.setTimeout(tick, pollMs);
+      },
+      isWatching: () => active !== null,
+      cancel() {
+        if (active && active.timer !== null) timers.clearTimeout(active.timer);
+        active = null;
+      }
+    };
+  }
+
+  /**
+   * Write `text` into a host chat composer (<textarea> or [contenteditable])
+   * and dispatch input events so React / ProseMirror / Quill state stays in
+   * sync (PLAN.md Step 23). Returns { ok, previous }.
+   */
+  function writeComposer(el, text, strategy = 'insertText') {
+    if (!el) return { ok: false, previous: '' };
+    const next = String(text ?? '');
+    const doc = el.ownerDocument || root.document;
+    const win = (doc && doc.defaultView) || root;
+
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      const previous = el.value || '';
+      const proto = el.tagName === 'TEXTAREA' ? win.HTMLTextAreaElement && win.HTMLTextAreaElement.prototype : win.HTMLInputElement && win.HTMLInputElement.prototype;
+      const desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
+      if (desc && typeof desc.set === 'function') desc.set.call(el, next);
+      else el.value = next;
+      const Ev = win.InputEvent || win.Event;
+      el.dispatchEvent(new Ev('input', { bubbles: true, inputType: 'insertReplacementText', data: next }));
+      if (typeof el.focus === 'function') el.focus();
+      return { ok: true, previous };
+    }
+
+    const previous = el.innerText !== undefined ? el.innerText : (el.textContent || '');
+    if (typeof el.focus === 'function') el.focus();
+    let applied = false;
+    if (strategy !== 'value' && doc && typeof doc.createRange === 'function' && win && typeof win.getSelection === 'function') {
+      try {
+        const range = doc.createRange();
+        range.selectNodeContents(el);
+        const sel = win.getSelection();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+        if (typeof doc.execCommand === 'function') {
+          applied = !!doc.execCommand('insertText', false, next);
+        }
+      } catch (err) {
+        applied = false;
+      }
+    }
+    const current = (el.innerText !== undefined ? el.innerText : (el.textContent || '')).replace(/\r\n/g, '\n').trim();
+    if (!applied || current !== next.replace(/\r\n/g, '\n').trim()) {
+      el.textContent = next;
+      const Ev = (win && (win.InputEvent || win.Event)) || Event;
+      el.dispatchEvent(new Ev('input', { bubbles: true }));
+    }
+    return { ok: true, previous };
+  }
+
+  /**
    * The popup's line for the content script's status, or for no reply.
    * @returns {{state: 'attached'|'fallback'|'none'|'paused'|'unknown', text: string, detail: string}}
    */
@@ -160,5 +327,16 @@
     };
   }
 
-  root.EcoPromptSites = Object.freeze({ forHost, queryAll, matches, isSendButton, createSendConfirmer, statusText });
+  root.EcoPromptSites = Object.freeze({
+    forHost,
+    queryAll,
+    matches,
+    isSendButton,
+    isRegenerateButton,
+    parseThinkSeconds,
+    createSendConfirmer,
+    createResponseObserver,
+    writeComposer,
+    statusText
+  });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

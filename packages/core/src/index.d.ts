@@ -276,6 +276,19 @@ export interface Comparison {
   } | null;
 }
 
+export interface ObservedBucket {
+  queries: number;
+  outTokensEst: number;
+  outTokensObs: number;
+  energyWhEst: number;
+  energyWhObs: number;
+}
+
+export interface ObservedTotals extends ObservedBucket {
+  byHost: Record<string, ObservedBucket>;
+  byTask: Record<string, ObservedBucket>;
+}
+
 export interface Totals {
   queries: number;
   energyWh: number;
@@ -290,6 +303,8 @@ export interface Totals {
     lowMl: number; highMl: number | null;
     lowG: number; highG: number | null;
   };
+  /** Present only when at least one query carried an observed answer length (PLAN.md Steps 18–19). */
+  observed?: ObservedTotals;
 }
 
 /** Flat history record as stored by the extension and mobile app. */
@@ -654,12 +669,35 @@ export function formatG(g: number): string;
 export function formatCif(cifKgPerKwh: number): string;
 /** "12,400". */
 export function formatCount(n: number): string;
+/** "3.3×", "0.6×", "12×"; null when either side is non-positive. */
+export function formatRatio(numerator: number, denominator: number): string | null;
 /** Two formatted ends as one range, sharing their unit; a null high end is a floor ("≥ …"). */
 export function joinRange(lowText: string, highText: string | null | undefined): string;
 export function formatWhRange(lowWh: number, highWh: number | null): string;
 export const METHOD_CHIPS: Record<EstimateMethod, string>;
 
+export interface ReceiptDescription {
+  pillText: string;
+  gradeText: string;
+  gradeLow: Grade;
+  gradeHigh: Grade | null;
+  gradeLabel: string;
+  estimated: boolean;
+  whText: string;
+  headline: string;
+  comparison: string | null;
+  capHint: string | null;
+}
+
 export function describeImpact(impact: Impact): ImpactDescription;
+export function describeReceipt(input: {
+  observed: Impact;
+  estimated?: Impact | null;
+  capped?: Impact | null;
+  outTokensObs: number;
+  outTokensEst?: number | null;
+  thinkSeconds?: number | null;
+}): ReceiptDescription;
 export function savingClaim(better: Impact, worse: Impact): SavingClaim | null;
 /** "57%" or "at least 54%". */
 export function savingPercent(claim: SavingClaim): string;
@@ -694,6 +732,8 @@ export function quickGrades(engine: ImpactEngine, models: Array<{ id: string }>,
 export const SWITCH_MIN_PERCENT: number;
 /** "… Answer in ≤100 words." */
 export function withWordBudget(text: string, words?: number): string;
+/** Halve an explicit long output budget in place ("in 2000 words" → "in 1000 words"). */
+export function halveLengthBudget(text: string): string;
 /** A meaningfully greener, non-Nano model for the same query, with the saving the ranges support. */
 export function greenerModel(
   engine: ImpactEngine,

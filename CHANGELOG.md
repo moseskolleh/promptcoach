@@ -3,7 +3,26 @@
 Notable changes to EcoPrompt Coach. Newest first. The steps named here are
 the ones in [PLAN.md](PLAN.md).
 
-## Unreleased
+## 2.2.0 (2026-11-30)
+
+### One-click Apply & Undo in the chat box (PLAN.md Step 23)
+
+- **Actionable tips in the on-page pill card:** *✂️ Trim it for me*, *➕ Add "≤100 words"*, and *➗ Halve the length* (`output_budget_long`, via `halveLengthBudget()` in `present.js`) rewrite the host composer directly across both `<textarea>` and `[contenteditable]` editors (`Sites.writeComposer()`).
+- **One-click Undo:** every applied rewrite shows the energy delta and an inline *Undo* button that restores the original draft verbatim. Both the web coach and extension share the same actions from `present.js`.
+
+### Response observer & post-reply Receipts (PLAN.md Steps 18–19)
+
+- **Response observer (`createResponseObserver`):** after a confirmed send, watches the assistant reply until streaming completes (`stopButton` / `.demo-streaming` gone and 1.5 s without text mutation), counts real output tokens locally (`outTokensObs`) and visible *"Thought for …"* duration (`thinkSeconds`), and discards the reply text immediately.
+- **Regenerate / Try again:** clicking a regenerate button records a new turn and observes the regenerated reply.
+- **Post-reply Receipts (`describeReceipt`):** once the answer settles, the floating pill flips to a **Receipt** (`Receipt · N tok · …`) and the detail card compares observed vs. pre-send estimated tokens plus a *"≤150 words"* cap counterfactual on long answers.
+- **Estimated vs. Observed in the Impact tab:** `eco:observe` re-prices the stored row at `outTokensObs`, retains pre-send `energyWhEst`, and rolls up `agg:daily.observed` (overall, by host, and by task type) so the popup's Impact tab still reads `agg:daily` alone.
+
+### Product test harness, data contracts & store readiness (PLAN.md Steps 16–17, ROADMAP 0.3 & 2.1)
+
+- **Headless Chrome E2E suite (`scripts/test-browser.js`):** zero-dependency CDP test runner exercising `apps/demo` (`chatgpt.html`, `claude.html`, `gemini.html`) and `apps/web` (`index.html`, `privacy.html`) in CI on Node 20 and 22.
+- **Analyzer property tests & golden corpus:** 1,200-prompt seeded property suite (`analyzer-properties.test.js`) and labeled corpus (`corpus.test.js`) enforcing ≥95% precision/recall. Fixed two analyzer edge cases uncovered by the suite: full `http(s)://` URLs with query strings (`?please=1`) are now protected spans, and unquoted decimals (`26.2 miles`) remain visible to zero-AI math detection (`"how many km is 26.2 miles"`).
+- **Data contracts, freshness & single-version gates:** `check-catalog.js` validates schemas and enforces 90-day catalog / 365-day grid freshness; `check-apps.js` enforces version `2.2.0` across all packages, data files, manifests, and README badge.
+- **Privacy Policy:** added `PRIVACY.md` and hosted `apps/web/privacy.html` (enforced by `check-apps.js`), `.github/dependabot.yml`, single-run PR CI trigger, `.gitignore` rules for binary docs, and explicit parked status on `apps/mobile/README.md`.
 
 ### Site adapters and attach health (PLAN.md Step 15)
 

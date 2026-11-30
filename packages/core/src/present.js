@@ -325,6 +325,97 @@ function withWordBudget(text, words = 100) {
   return `${t}${/[.!?]$/.test(t) ? ' ' : '. '}${ask}`;
 }
 
+const BUDGET_WORD_NUMS = Object.freeze({
+  two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  dozen: 12, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100
+});
+const BUDGET_NUM_TOKEN = new RegExp(`\\b(\\d{1,5}|${Object.keys(BUDGET_WORD_NUMS).join('|')})\\b`, 'i');
+
+/**
+ * Halve an explicit long output budget in place ("in 2000 words" → "in 1000 words")
+ * outside protected spans (PLAN.md Step 23). Falls back to withWordBudget if no
+ * numeric budget phrase can be located.
+ */
+function halveLengthBudget(text) {
+  const full = String(text || '');
+  if (!full.trim()) return full;
+  const A = presentAnalyzer();
+  const ctx = A.createPromptContext(full);
+  const budget = A.detectOutputBudget(ctx);
+  if (!budget || !budget.phrase) return withWordBudget(full, 100);
+  const escaped = budget.phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hit = new RegExp(escaped, 'i').exec(ctx.masked);
+  if (!hit) return withWordBudget(full, 100);
+  const edge = 6000;
+  const offset = ctx.windowed && hit.index >= edge + 2
+    ? full.length - edge + (hit.index - edge - 2)
+    : hit.index;
+  const originalPhrase = full.slice(offset, offset + hit[0].length);
+  const numHit = BUDGET_NUM_TOKEN.exec(originalPhrase);
+  if (!numHit) return withWordBudget(full, 100);
+  const key = numHit[1].toLowerCase();
+  const n = BUDGET_WORD_NUMS[key] !== undefined ? BUDGET_WORD_NUMS[key] : Number(key);
+  if (!(n > 1)) return full;
+  const halved = Math.max(1, Math.round(n / 2));
+  let replaced = originalPhrase.slice(0, numHit.index) + String(halved) + originalPhrase.slice(numHit.index + numHit[0].length);
+  if (halved === 1) replaced = replaced.replace(/\b(sentence|paragraph|line|bullet|point|item|step|word|token|character|char)s\b/i, '$1');
+  return full.slice(0, offset) + replaced + full.slice(offset + hit[0].length);
+}
+
+/** A multiplier ratio for receipts and summaries: "3.3×", "0.6×", "12×". */
+function formatRatio(numerator, denominator) {
+  if (!(numerator > 0) || !(denominator > 0)) return null;
+  const r = numerator / denominator;
+  return `${r >= 9.95 ? Math.round(r) : r.toFixed(1)}×`;
+}
+
+/**
+ * A post-reply receipt (PLAN.md Step 19): what the observed answer actually
+ * cost, how that compares with the pre-send token estimate, and what a
+ * "≤150 words" cap (~200 tokens) would have cost on a long reply.
+ */
+function describeReceipt({ observed, estimated = null, capped = null, outTokensObs, outTokensEst = null, thinkSeconds = null }) {
+  const obsDesc = describeImpact(observed);
+  const tokens = Math.max(0, Math.round(Number(outTokensObs) || 0));
+  const tokensText = formatCount(tokens);
+  const thinkNote = Number.isFinite(thinkSeconds) && thinkSeconds > 0 ? ` · thought ${Math.round(thinkSeconds)}s` : '';
+  const estTokens = Number.isFinite(outTokensEst) && outTokensEst > 0
+    ? Math.round(outTokensEst)
+    : (estimated && estimated.tokens && estimated.tokens.output > 0 ? Math.round(estimated.tokens.output) : null);
+
+  let comparison = null;
+  if (estTokens && tokens > 0) {
+    const rel = Math.abs(tokens - estTokens) / estTokens;
+    if (rel <= 0.15) {
+      comparison = `Within ${Math.round(rel * 100)}% of the pre-send estimate (${formatCount(estTokens)} tokens).`;
+    } else if (tokens > estTokens) {
+      comparison = `That's ${formatRatio(tokens, estTokens)} the pre-send estimate (${formatCount(estTokens)} tokens).`;
+    } else {
+      comparison = `Shorter than estimated (${formatRatio(tokens, estTokens)} of ${formatCount(estTokens)} tokens).`;
+    }
+  }
+
+  let capHint = null;
+  if (capped && tokens > 240 && capped.energy.wh < observed.energy.wh * 0.85) {
+    const capDesc = describeImpact(capped);
+    const fig = capDesc.estimated && capDesc.rangeOnly ? capDesc.whText : `about ${capDesc.whText}`;
+    capHint = `A "≤150 words" cap would have been ${fig}.`;
+  }
+
+  return {
+    pillText: `${tokensText} tok · ${obsDesc.whText}`,
+    gradeText: obsDesc.gradeText,
+    gradeLow: obsDesc.gradeLow,
+    gradeHigh: obsDesc.gradeHigh,
+    gradeLabel: obsDesc.gradeLabel,
+    estimated: obsDesc.estimated,
+    whText: obsDesc.whText,
+    headline: `This answer: ${tokensText} ${tokens === 1 ? 'token' : 'tokens'} · ${obsDesc.whText} · grade ${obsDesc.gradeText}${thinkNote}`,
+    comparison,
+    capHint
+  };
+}
+
 /**
  * A meaningfully greener model for the same query, or null. Nano-class
  * models are left out: "switch to a 1B model" isn't credible advice for
@@ -379,6 +470,14 @@ function tipAction(tip, ctx) {
       apply: (text) => withWordBudget(text, 100)
     };
   }
+  if (tip.kind === 'output_budget_long') {
+    return {
+      kind: 'text',
+      label: '➗ Halve the length',
+      toast: '📏 Requested length halved',
+      apply: (text) => halveLengthBudget(text)
+    };
+  }
   if (tip.kind === 'model' && ctx && ctx.engine) {
     const greener = greenerModel(ctx.engine, ctx);
     if (!greener) return null;
@@ -424,10 +523,12 @@ const PresentModule = {
   formatG,
   formatCif,
   formatCount,
+  formatRatio,
   joinRange,
   formatWhRange,
   METHOD_CHIPS,
   describeImpact,
+  describeReceipt,
   savingClaim,
   savingPercent,
   savingPhrase,
@@ -438,6 +539,7 @@ const PresentModule = {
   quickGrades,
   SWITCH_MIN_PERCENT,
   withWordBudget,
+  halveLengthBudget,
   greenerModel,
   tipAction,
   changeNote

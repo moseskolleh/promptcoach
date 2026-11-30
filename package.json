@@ -1,6 +1,6 @@
 {
   "name": "ecoprompt-coach",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "private": true,
   "description": "EcoPrompt Coach — make the energy, water, and carbon cost of every AI query visible, relatable, and actionable.",
   "workspaces": [
@@ -9,6 +9,7 @@
   "scripts": {
     "test": "node --test packages/core/test/*.test.js && node scripts/check-catalog.js && node scripts/check-apps.js",
     "test:core": "node --test packages/core/test/*.test.js",
+    "test:browser": "node scripts/test-browser.js",
     "check": "node scripts/check-apps.js",
     "check:catalog": "node scripts/check-catalog.js",
     "sync": "node scripts/sync-core.js",
