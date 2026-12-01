@@ -5,6 +5,13 @@ the ones in [PLAN.md](PLAN.md).
 
 ## 2.2.0 (2026-11-30)
 
+### Set-once brevity, measured savings ledger, Halton QMC uncertainty engine, WCAG AA accessibility & PNG share cards (PLAN.md Steps 26, 28, 30, 44, 46)
+
+- **Set-once brevity (`ledger.js`, Step 26):** surfaces a guided one-line profile instruction card after 10 observed answers with direct links to ChatGPT Custom Instructions, Claude Profile Preferences, and Gemini Saved Info, then compares median observed reply length over the 10 answers before vs. 10 answers after setup.
+- **Measured-only savings ledger & weekly goals (`ledger.js`, Step 28):** counts avoided energy strictly from verified actions (`apply` with Undo reversal, `budget_dial`, `instant` `0 Wh` answers, and `brevity_setup`), reconciles identically with `totalWh` even across archived events, evaluates optional weekly budgets in everyday units (`WEEKLY_GOALS`), and exports counted `savingsWh` inside `ecoprompt-team-v1`.
+- **Deterministic QMC uncertainty engine (`distribution.js`, Step 30):** 512-point Halton sequence (`ImpactEngine.estimateDistribution`) over `estimator`, `thinking`, `utilization`, `infrastructure`, and `tokens`, returning P10 / P50 / P90 intervals and exact 100% log-variance attribution in `< 0.5 ms` (`METHODOLOGY §8.3`).
+- **WCAG AA accessibility & canvas PNG share cards (Steps 44 & 46):** upgraded `.grade-badge`, `.grade-pill`, `.sticky-grade` (`#0B1120` ink, `4.66:1–9.1:1`), and `.btn-primary` (`#047857`, `5.48:1`) contrast, distinct `GRADE_DOTS` shapes (`🟢` A vs `🟩` B), concise `#coach-live-summary` / `#compare-live-summary` polite live regions, skip link, hero carousel pause + `prefers-reduced-motion`, arrow-key radiogroup navigation, `#save-modal` Tab focus trap, `Escape` card dismissal, and zero-network 1200×630 `<canvas>` PNG recap cards (`drawRecapCard`).
+
 ### Output calibration, Budget Dial, right-sizing, unknown-model floors, offline PWA, SVG eco-labels & zero-backend Teams (PLAN.md Steps 21–22, 24, 27, 31, 38–39, 41–42, 46)
 
 - **Self-calibrating pre-send output estimates (`calibration.js`, Step 21):** clipped EWMA ($\alpha = 0.3$, outlier guard $[0.25\times, 4\times]$) over `log(observed / estimated)` per `(provider family × task type)` stored on-device (`cal:output`, zero text). Activates after 5 observed replies, respects explicit prompt budgets, surfaces *"calibrated to your last N answers"* on the pill card, and reports local median error before vs. after calibration with **Reset calibration** in the Impact tab.

@@ -125,8 +125,8 @@ code {
 }
 .btn:hover { transform: translateY(-1px); }
 .btn:active { transform: translateY(0); }
-.btn-primary { background: var(--primary); color: #fff; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35); }
-.btn-primary:hover { background: #0EA371; }
+.btn-primary { background: #047857; color: #fff; box-shadow: 0 4px 14px rgba(4, 120, 87, 0.32); }
+.btn-primary:hover { background: #065F46; }
 .btn-secondary { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
 .btn-secondary:hover { background: rgba(16, 185, 129, 0.2); }
 .btn-ghost { background: var(--surface); color: var(--ink); border-color: var(--border); }
@@ -526,7 +526,7 @@ input[type="range"]::-moz-range-thumb {
   flex-shrink: 0;
   width: 76px; height: 76px;
   border-radius: 20px;
-  color: #fff;
+  color: #0B1120;
   background: var(--grade-a);
   box-shadow: var(--shadow);
   transition: background-color 0.3s ease;
@@ -554,7 +554,7 @@ input[type="range"]::-moz-range-thumb {
   justify-content: center;
   width: 2em; height: 2em;
   border-radius: 8px;
-  color: #fff;
+  color: #0B1120;
   font-weight: 800;
 }
 .grade-pill.is-span { width: auto; min-width: 2em; padding: 0 0.45em; white-space: nowrap; }
@@ -1033,7 +1033,7 @@ input[type="range"]::-moz-range-thumb {
   width: 1.9em;
   height: 1.9em;
   border-radius: 50%;
-  color: #fff;
+  color: #0B1120;
   font-weight: 800;
 }
 .sticky-grade[data-grade="A"] { background: var(--grade-a); }
@@ -1224,4 +1224,45 @@ input[type="range"]::-moz-range-thumb {
   font-size: 0.85rem;
 }
 .team-contributors-card h3 { margin-top: 0; }
+
+/* ---------- Accessibility: skip link & carousel pause (Step 44) ---------- */
+.skip-link {
+  position: absolute;
+  left: 0.75rem;
+  top: -100px;
+  z-index: 999;
+  padding: 0.55rem 1rem;
+  border-radius: var(--radius-sm);
+  background: #047857;
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+  transition: top 0.15s ease;
+}
+.skip-link:focus { top: 0.65rem; }
+
+.demo-strip-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.demo-pause-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  font-size: 0.78rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.demo-pause-btn:hover {
+  color: var(--ink);
+  border-color: var(--primary);
+}
+
 

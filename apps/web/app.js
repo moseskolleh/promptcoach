@@ -356,26 +356,52 @@ function initDemoStrip() {
   const textEl = $('demo-fact-text');
   const emojiEl = $('demo-fact-emoji');
   const dotsEl = $('demo-dots');
+  const pauseBtn = $('demo-pause-btn');
   clearChildren(dotsEl);
   facts.forEach(() => dotsEl.appendChild(el('span')));
 
   let i = 0;
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let paused = !!reducedMotion;
+
   const show = (idx) => {
     const fact = facts[idx];
     emojiEl.textContent = fact.emoji;
     textEl.textContent = fact.text;
     Array.from(dotsEl.children).forEach((d, j) => d.classList.toggle('active', j === idx));
-    const wrap = $('demo-fact');
-    wrap.classList.remove('fact-swap');
-    void wrap.offsetWidth; // restart CSS animation
-    wrap.classList.add('fact-swap');
+    if (!reducedMotion) {
+      const wrap = $('demo-fact');
+      wrap.classList.remove('fact-swap');
+      void wrap.offsetWidth;
+      wrap.classList.add('fact-swap');
+    }
   };
+
+  const syncTimer = () => {
+    clearInterval(state.demoTimer);
+    state.demoTimer = null;
+    if (!paused) {
+      state.demoTimer = setInterval(() => {
+        i = (i + 1) % facts.length;
+        show(i);
+      }, 5500);
+    }
+    pauseBtn.setAttribute('aria-pressed', String(paused));
+    pauseBtn.setAttribute('aria-label', paused ? 'Resume example rotation' : 'Pause example rotation');
+    pauseBtn.title = paused ? 'Resume rotation' : 'Pause rotation';
+    pauseBtn.textContent = paused ? '▶' : '⏸';
+  };
+
+  if (!pauseBtn.dataset.bound) {
+    pauseBtn.dataset.bound = 'true';
+    pauseBtn.addEventListener('click', () => {
+      paused = !paused;
+      syncTimer();
+    });
+  }
+
   show(0);
-  clearInterval(state.demoTimer);
-  state.demoTimer = setInterval(() => {
-    i = (i + 1) % facts.length;
-    show(i);
-  }, 5500);
+  syncTimer();
 }
 
 /* ============================ 6. Coach ============================ */
@@ -476,7 +502,9 @@ function syncReasoningControl() {
   const field = $('reasoning-field');
   field.classList.toggle('hidden', !(model && model.isReasoning));
   $('reasoning-control').querySelectorAll('button').forEach((btn) => {
-    btn.setAttribute('aria-checked', String(btn.dataset.effort === state.reasoningEffort));
+    const checked = btn.dataset.effort === state.reasoningEffort;
+    btn.setAttribute('aria-checked', String(checked));
+    btn.tabIndex = checked ? 0 : -1;
   });
 }
 
@@ -619,6 +647,7 @@ function updateCoach() {
     bodyEl.classList.add('hidden');
     $('prompt-token-count').textContent = '0 tokens';
     $('prompt-task-type').textContent = '';
+    $('coach-live-summary').textContent = '';
     updateStickyPill();
     return;
   }
@@ -727,6 +756,8 @@ function updateCoach() {
     $('why-infra').textContent = why.infraLine;
     $('why-clamp').textContent = why.clampLine || '';
     $('why-clamp').classList.toggle('hidden', !why.clampLine);
+    $('why-distribution').textContent = why.distributionLine || '';
+    $('why-distribution').classList.toggle('hidden', !why.distributionLine);
     const srcList = $('why-sources');
     clearChildren(srcList);
     for (const s of why.sources || []) {
@@ -748,6 +779,8 @@ function updateCoach() {
 
   renderTips(analysis);
   updateStickyPill();
+  $('coach-live-summary').textContent =
+    `${impact.model.name}, grade ${desc.gradeText}, ${rel.energy.primary} (${rel.energy.secondary}).`;
 
   // Copy-trimmed button only when courtesy phrases were found.
   $('copy-trimmed-btn').classList.toggle(
@@ -964,6 +997,21 @@ function initCoach() {
     updateCoach();
     renderCompare();
   });
+  $('reasoning-control').addEventListener('keydown', (e) => {
+    const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
+    if (!keys.includes(e.key)) return;
+    e.preventDefault();
+    const btns = Array.from($('reasoning-control').querySelectorAll('button[data-effort]'));
+    const idx = btns.findIndex((b) => b.dataset.effort === state.reasoningEffort);
+    if (idx < 0 || !btns.length) return;
+    const step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
+    const next = btns[(idx + step + btns.length) % btns.length];
+    state.reasoningEffort = next.dataset.effort;
+    syncReasoningControl();
+    next.focus();
+    updateCoach();
+    renderCompare();
+  });
 
   const slider = $('output-slider');
   slider.addEventListener('input', () => {
@@ -1161,6 +1209,9 @@ function drawCompare() {
   } else {
     banner.classList.add('hidden');
   }
+  $('compare-live-summary').textContent = cmp.best
+    ? `Compared ${cmp.results.length} models: ${cmp.best.model.name} is lowest energy.`
+    : '';
 
   const wrap = $('compare-results');
   clearChildren(wrap);
@@ -1808,12 +1859,14 @@ function renderTeamRollup() {
   const dashEl = $('team-dashboard');
   const clearBtn = $('team-clear-btn');
   const csvBtn = $('team-export-csv-btn');
+  const pngBtn = $('team-export-png-btn');
 
   if (!state.teamFiles.length) {
     emptyEl.classList.remove('hidden');
     dashEl.classList.add('hidden');
     clearBtn.classList.add('hidden');
     csvBtn.classList.add('hidden');
+    pngBtn.classList.add('hidden');
     return;
   }
 
@@ -1822,6 +1875,7 @@ function renderTeamRollup() {
   dashEl.classList.remove('hidden');
   clearBtn.classList.remove('hidden');
   csvBtn.classList.remove('hidden');
+  pngBtn.classList.remove('hidden');
 
   const spanText = merged.fromDate && merged.toDate
     ? (merged.fromDate === merged.toDate ? merged.fromDate : `${merged.fromDate} → ${merged.toDate}`)
@@ -1834,8 +1888,11 @@ function renderTeamRollup() {
     ? ` · ⚠️ ${invalidHashes} file(s) had a modified content hash`
     : ' · ✓ SHA-256 content hashes verified';
   const narrative = state.conv.forTotals(merged.totals, merged.contributors === 1 ? 'across your history' : 'for your team');
+  const savingsNote = merged.savingsWh > 0
+    ? ` · 🌱 Avoided ${state.conv.energy(merged.savingsWh).primary}`
+    : '';
 
-  $('team-summary-text').textContent = `${modeLabel}${hashNote} — ${narrative.sentence}`;
+  $('team-summary-text').textContent = `${modeLabel}${hashNote}${savingsNote} — ${narrative.sentence}`;
   $('team-stat-queries').textContent = EcoPromptCore.formatCount(merged.totals.queries);
   $('team-stat-queries-sub').textContent = `${merged.activeDays} active ${merged.activeDays === 1 ? 'day' : 'days'}`;
   $('team-stat-energy').textContent = narrative.energy.primary;
@@ -1949,6 +2006,37 @@ function exportTeamCsv() {
   showToast('⬇️ Rollup CSV exported');
 }
 
+function exportTeamPng() {
+  if (!state.teamFiles.length || !EcoPromptCore.drawRecapCard) return;
+  const merged = EcoPromptCore.mergeTeamFiles(state.teamFiles);
+  const narrative = state.conv.forTotals(merged.totals, merged.contributors === 1 ? 'across your history' : 'for your team');
+  const canvas = document.createElement('canvas');
+  EcoPromptCore.drawRecapCard(canvas, {
+    title: merged.contributors === 1 ? 'Personal AI Footprint Recap' : `Team AI Footprint (${merged.contributors} members)`,
+    subtitle: narrative.sentence,
+    queries: merged.totals.queries,
+    energyPrimary: narrative.energy.primary,
+    energySecondary: narrative.energy.secondary,
+    waterPrimary: narrative.water.primary,
+    waterSecondary: narrative.water.secondary,
+    carbonPrimary: narrative.carbon.primary,
+    carbonSecondary: narrative.carbon.secondary,
+    savingsLine: merged.savingsWh > 0 ? `Avoided ${state.conv.energy(merged.savingsWh).primary} (${formatWh(merged.savingsWh)})` : ''
+  });
+  canvas.toBlob((blob) => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ecoprompt-recap-${new Date().toISOString().slice(0, 10)}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('🖼️ Recap PNG saved');
+  }, 'image/png');
+}
+
 function initTeams() {
   const dropzone = $('team-dropzone');
   const input = $('team-files-input');
@@ -1962,6 +2050,7 @@ function initTeams() {
     renderTeamRollup();
   });
   $('team-export-csv-btn').addEventListener('click', exportTeamCsv);
+  $('team-export-png-btn').addEventListener('click', exportTeamPng);
 
   for (const ev of ['dragenter', 'dragover']) {
     dropzone.addEventListener(ev, (e) => {
@@ -2001,7 +2090,7 @@ function showToast(message, action) {
   }
   toast.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove('show'), action ? 5200 : 2800);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), action ? 6500 : 3000);
 }
 
 function openSaveModal() {
@@ -2035,7 +2124,25 @@ function initModal() {
     if (e.target === $('save-modal')) closeSaveModal();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('save-modal').classList.contains('hidden')) closeSaveModal();
+    const modal = $('save-modal');
+    if (modal.classList.contains('hidden')) return;
+    if (e.key === 'Escape') {
+      closeSaveModal();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const focusable = Array.from(modal.querySelectorAll('input, button:not([disabled])'));
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
   });
 }
 

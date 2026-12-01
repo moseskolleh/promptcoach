@@ -22,6 +22,7 @@
 
   const AGG_KEY = 'agg:daily';
   const CAL_KEY = 'cal:output';
+  const LEDGER_KEY = 'ledger:savings';
   const DAY_PREFIX = 'h:';
   const SALT_KEY = 'hist:salt';
   const LEGACY_KEY = 'eco_history';
@@ -430,6 +431,28 @@
         });
       },
 
+      /** Record one measured counterfactual saving (PLAN.md Step 28). */
+      recordSaving(entry) {
+        return queue(async () => {
+          if (!Core.recordActionSaving) return null;
+          const got = await store.get([LEDGER_KEY]);
+          const next = Core.recordActionSaving(got[LEDGER_KEY], entry);
+          await store.set({ [LEDGER_KEY]: next });
+          return next;
+        });
+      },
+
+      /** Undo a specific logged saving when the user clicks Undo. */
+      undoSaving(id) {
+        return queue(async () => {
+          if (!Core.undoActionSaving) return null;
+          const got = await store.get([LEDGER_KEY]);
+          const next = Core.undoActionSaving(got[LEDGER_KEY], id);
+          await store.set({ [LEDGER_KEY]: next });
+          return next;
+        });
+      },
+
       /** Reset Step 21 personal output calibration buckets. */
       resetCalibration() {
         return queue(async () => {
@@ -437,10 +460,10 @@
         });
       },
 
-      /** Remove every row, total, and personal output calibration. */
+      /** Remove every row, total, savings ledger, and personal output calibration. */
       clear() {
         return queue(async () => {
-          await store.remove([...(await allDayKeys()), AGG_KEY, CAL_KEY]);
+          await store.remove([...(await allDayKeys()), AGG_KEY, CAL_KEY, LEDGER_KEY]);
         });
       }
     };
@@ -465,6 +488,7 @@
   root.EcoPromptHistory = Object.freeze({
     AGG_KEY,
     CAL_KEY,
+    LEDGER_KEY,
     DAY_PREFIX,
     LEGACY_KEY,
     dateOf,

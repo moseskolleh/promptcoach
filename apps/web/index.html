@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <a class="skip-link" href="#coach">Skip to Prompt Coach</a>
 
   <!-- ============================ Header ============================ -->
   <header class="site-header" id="site-header">
@@ -82,11 +83,14 @@
           <a class="btn btn-ghost btn-lg" href="https://github.com/moseskolleh/promptcoach" target="_blank" rel="noopener">Get the Chrome extension</a>
         </div>
         <div class="demo-strip" id="demo-strip" aria-label="Live example facts">
-          <div class="demo-fact" id="demo-fact" aria-live="polite">
+          <div class="demo-fact" id="demo-fact">
             <span class="demo-emoji" id="demo-fact-emoji" aria-hidden="true">⚡</span>
             <span class="demo-text" id="demo-fact-text">Computing live examples…</span>
           </div>
-          <div class="demo-dots" id="demo-dots" aria-hidden="true"></div>
+          <div class="demo-strip-controls">
+            <div class="demo-dots" id="demo-dots" aria-hidden="true"></div>
+            <button type="button" class="demo-pause-btn" id="demo-pause-btn" aria-pressed="false" aria-label="Pause example rotation" title="Pause rotation">⏸</button>
+          </div>
         </div>
       </div>
       <div class="hero-glow" aria-hidden="true"></div>
@@ -149,7 +153,8 @@
           </div>
 
           <!-- Results column -->
-          <div class="coach-results" id="coach-results" aria-live="polite">
+          <div class="coach-results" id="coach-results">
+            <p class="visually-hidden" id="coach-live-summary" aria-live="polite"></p>
             <div class="results-empty" id="results-empty">
               <p class="empty-emoji" aria-hidden="true">🔍</p>
               <p>Type a prompt to see its environmental footprint, instantly.</p>
@@ -223,6 +228,7 @@
                 <p class="why-line hidden" id="why-thinking"></p>
                 <p class="why-line" id="why-infra"></p>
                 <p class="why-line hidden" id="why-clamp"></p>
+                <p class="why-line hidden" id="why-distribution"></p>
                 <ul class="why-sources" id="why-sources"></ul>
               </details>
 
@@ -270,12 +276,13 @@
           </div>
         </div>
 
-        <div class="savings-banner hidden" id="savings-banner" aria-live="polite">
+        <div class="savings-banner hidden" id="savings-banner">
           <span class="savings-emoji" aria-hidden="true">🎉</span>
           <p id="savings-text"></p>
         </div>
 
-        <div class="compare-results" id="compare-results" aria-live="polite"></div>
+        <p class="visually-hidden" id="compare-live-summary" aria-live="polite"></p>
+        <div class="compare-results" id="compare-results"></div>
 
         <div class="card chart-card">
           <h3>Energy per query (Wh)</h3>
@@ -370,6 +377,7 @@
           <div class="team-drop-actions">
             <button type="button" class="btn btn-primary" id="team-drop-btn">⬆️ Choose JSON files</button>
             <button type="button" class="btn btn-secondary hidden" id="team-export-csv-btn">⬇️ Export report CSV</button>
+            <button type="button" class="btn btn-secondary hidden" id="team-export-png-btn">🖼️ Save recap PNG</button>
             <button type="button" class="btn btn-ghost hidden" id="team-clear-btn">Clear</button>
             <input type="file" id="team-files-input" accept=".json,application/json" multiple class="visually-hidden" aria-hidden="true" tabindex="-1">
           </div>

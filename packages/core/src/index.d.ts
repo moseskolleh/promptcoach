@@ -938,6 +938,67 @@ export function mergeTeamFiles(rawFiles: unknown[]): {
 };
 export function teamReportToCsv(merged: ReturnType<typeof mergeTeamFiles>): string;
 
+// ------------------------------------------------------------ distribution.js
+
+export const HALTON_N: number;
+export interface ImpactDistribution {
+  samples: number;
+  energy: { p10Wh: number; p50Wh: number; p90Wh: number; meanWh: number };
+  water: { p10Ml: number; p50Ml: number; p90Ml: number };
+  carbon: { p10G: number; p50G: number; p90G: number };
+  gradeSpan: string;
+  attribution: {
+    fractions: Record<'estimator' | 'thinking' | 'utilization' | 'infrastructure' | 'tokens', number>;
+    percentages: Record<'estimator' | 'thinking' | 'utilization' | 'infrastructure' | 'tokens', number>;
+    primaryDriver: 'estimator' | 'thinking' | 'utilization' | 'infrastructure' | 'tokens';
+    summary: string;
+  };
+}
+export function estimateDistribution(
+  engine: ImpactEngine,
+  params: { modelId: string; inputTokens: number; outputTokens: number; options?: ImpactOptions & { exactUsage?: boolean; calibrated?: boolean; isCode?: boolean } }
+): ImpactDistribution | null;
+
+// ------------------------------------------------------------------ ledger.js
+
+export type MeasuredActionKind = 'apply' | 'budget_dial' | 'instant' | 'brevity_setup';
+export const ALLOWED_ACTION_KINDS: readonly MeasuredActionKind[];
+export const BREVITY_INSTRUCTION_LINE: string;
+export const BREVITY_SITES: ReadonlyArray<{ id: string; name: string; url: string }>;
+export const WEEKLY_GOALS: Record<string, { id: string; label: string; limitWh: number | null }>;
+export function compareBrevityBeforeAfter(
+  rows: unknown[],
+  opts?: { brevitySetAt?: number | null; dismissed?: boolean; windowSize?: number }
+): {
+  status: 'hidden' | 'offer' | 'measuring' | 'verified';
+  observedCount: number;
+  showSetupCard: boolean;
+  pctShorter: number | null;
+  headline: string | null;
+};
+export interface SavingsLedger {
+  v: 1;
+  archivedWh: number;
+  archivedByKind: Record<MeasuredActionKind, number>;
+  events: Array<{ id: string; ts: number; kind: MeasuredActionKind; savedWh: number }>;
+}
+export function createSavingsLedger(): SavingsLedger;
+export function sanitizeSavingsLedger(raw: unknown): SavingsLedger;
+export function recordActionSaving(
+  ledger: SavingsLedger | null | undefined,
+  entry: { id?: string; ts?: number; kind: MeasuredActionKind; savedWh: number; enabled?: boolean }
+): SavingsLedger;
+export function undoActionSaving(ledger: SavingsLedger | null | undefined, id: string): SavingsLedger;
+export function summarizeSavingsLedger(
+  ledger: SavingsLedger | null | undefined,
+  opts?: { fromMs?: number | null; converters?: Converters | null; periodLabel?: string }
+): { totalWh: number; actionsCount: number; byKind: Record<MeasuredActionKind, number>; headline: string | null };
+export function evaluateWeeklyGoal(
+  weekEnergyWh: number,
+  goalKey?: string
+): { active: boolean; goalKey: string; label: string; limitWh: number | null; usedWh: number; pct: number; withinGoal: boolean; headline: string | null };
+export function drawRecapCard(canvas: unknown, opts?: Record<string, unknown>): string | null;
+
 // --------------------------------------------------------------------- entry
 
 export const data: { models: ModelsData; grids: GridsData; equivalents: EquivalentsData };

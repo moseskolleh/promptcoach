@@ -399,6 +399,14 @@ function buildExtensionPayload() {
             const result = await writer.resetCalibration();
             return { ok: true, result };
           }
+          if (msg.type === 'eco:saving') {
+            const result = await writer.recordSaving(msg.saving);
+            return { ok: true, result };
+          }
+          if (msg.type === 'eco:undoSaving') {
+            const result = await writer.undoSaving(msg.id);
+            return { ok: true, result };
+          }
           return { ok: false };
         },
         rows() {
@@ -680,12 +688,26 @@ async function main() {
         })()`);
         assert.match(floorInfo.grade, /^≥ [A-E]$/);
         assert.match(floorInfo.title, /isn't in catalog yet: showing at least/);
+
+        // Step 28 + Step 44: Savings ledger recorded budget_dial action & Escape dismisses card with aria-expanded="false"!
+        const extA11yAndLedger = await claude.evalJs(`(() => {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          const ledger = window.__epcTestBridge.localStore['ledger:savings'];
+          return {
+            cardHidden: document.querySelector('.epc-card').hidden,
+            expanded: document.querySelector('.epc-pill').getAttribute('aria-expanded'),
+            ledgerEvents: ledger ? ledger.events : []
+          };
+        })()`);
+        assert.strictEqual(extA11yAndLedger.cardHidden, true);
+        assert.strictEqual(extA11yAndLedger.expanded, 'false');
+        assert.ok(extA11yAndLedger.ledgerEvents.some((e) => e.kind === 'budget_dial' && e.savedWh > 0));
       } finally {
         await claude.close();
       }
     });
 
-    await run('Web app: Coach + PWA Share Target + SVG Eco-Labels + Zero-Backend Team Rollup + Privacy page', async () => {
+    await run('Web app: Coach + PWA Share Target + A11y + QMC Distribution + PNG Recap + SVG Eco-Labels + Team Rollup', async () => {
       // Step 38: PWA Share Target GET query params pre-fill Coach!
       const page = await browser.newPage(`http://127.0.0.1:${port}/index.html?text=How+many+km+is+26.2+miles%3F`);
       try {
@@ -694,8 +716,32 @@ async function main() {
         assert.strictEqual(sharedVal, 'How many km is 26.2 miles?');
         const instantAns = await page.evalJs('document.getElementById("instant-answer").textContent');
         assert.match(instantAns, /42\.16 km/);
-        const whyMethod = await page.evalJs('document.getElementById("why-method").textContent');
-        assert.ok(whyMethod.length > 10);
+        const whyDist = await page.evalJs('document.getElementById("why-distribution").textContent');
+        assert.match(whyDist, /QMC distribution \(P10–P90\):/);
+
+        // Step 44 + Step 46: Skip link, carousel pause toggle, arrow-key radiogroup, and <canvas> PNG recap card!
+        const a11yAndPng = await page.evalJs(`(() => {
+          const skipHref = document.querySelector('.skip-link').getAttribute('href');
+          const pauseBtn = document.getElementById('demo-pause-btn');
+          const beforePaused = pauseBtn.getAttribute('aria-pressed');
+          pauseBtn.click();
+          const afterPaused = pauseBtn.getAttribute('aria-pressed');
+          const rg = document.getElementById('reasoning-control');
+          rg.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+          const activeEffort = rg.querySelector('[aria-checked="true"]').dataset.effort;
+          const canvas = document.createElement('canvas');
+          const pngUrl = window.EcoPromptCore.drawRecapCard(canvas, {
+            title: 'E2E Recap Test',
+            queries: 12,
+            energyPrimary: '1 phone charge',
+            energySecondary: '15.0 Wh'
+          });
+          return { skipHref, beforePaused, afterPaused, activeEffort, pngPrefix: pngUrl.slice(0, 22) };
+        })()`);
+        assert.strictEqual(a11yAndPng.skipHref, '#coach');
+        assert.notStrictEqual(a11yAndPng.beforePaused, a11yAndPng.afterPaused);
+        assert.strictEqual(a11yAndPng.activeEffort, 'high');
+        assert.strictEqual(a11yAndPng.pngPrefix, 'data:image/png;base64,');
 
         await page.evalJs(`(() => {
           const input = document.getElementById('prompt-input');
@@ -717,7 +763,7 @@ async function main() {
               waterMl: 0.7,
               carbonG: 0.12,
               grade: 'A'
-            }], { exportedDate: '2026-11-30' });
+            }], { exportedDate: '2026-11-30', savingsWh: 1.5 });
             return new File([JSON.stringify(payload)], 'team-' + idx + '.json', { type: 'application/json' });
           };
           await loadTeamJsonFiles([mkFile(1), mkFile(2), mkFile(3)]);
@@ -730,6 +776,7 @@ async function main() {
         })()`);
         assert.strictEqual(rollupCheck.hiddenAt3, true);
         assert.match(rollupCheck.summaryAt3, /3 contributors/);
+        assert.match(rollupCheck.summaryAt3, /Avoided/);
         assert.strictEqual(rollupCheck.visibleAt5, true);
         assert.strictEqual(rollupCheck.rowsAt5, 5);
       } finally {

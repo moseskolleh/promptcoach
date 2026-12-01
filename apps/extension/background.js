@@ -69,6 +69,8 @@ const HANDLERS = {
   'eco:record': (msg, sender) => (sender.tab ? writer.record(msg.entry, sender.url) : Promise.reject(new Error('not from a page'))),
   'eco:observe': (msg, sender) => (sender.tab ? writer.observe(msg.observation, loadEngine()) : Promise.reject(new Error('not from a page'))),
   'eco:conversation': (msg, sender) => (sender.tab ? writer.conversationSummary(sender.url) : Promise.reject(new Error('not from a page'))),
+  'eco:saving': (msg, sender) => (sender.tab ? writer.recordSaving(msg.saving) : Promise.reject(new Error('not from a page'))),
+  'eco:undoSaving': (msg, sender) => (sender.tab ? writer.undoSaving(msg.id) : Promise.reject(new Error('not from a page'))),
   'eco:rescore': async (msg, sender) => {
     if (sender.tab) throw new Error('not from the extension');
     return writer.rescore(loadEngine());

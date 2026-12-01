@@ -3224,6 +3224,326 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = ConversionsModule;
 }
 
+// ---- distribution.js ----
+// EcoPrompt Coach Core — Deterministic QMC Uncertainty Engine (PLAN.md Step 30)
+//
+// Computes P10 / P50 / P90 energy, water, and carbon distributions plus a
+// normalized log-variance attribution across 5 independent sources of
+// inference uncertainty using 512 deterministic Halton sequence points:
+//   1. estimator      — tier/parameter estimator span or benchmark std
+//   2. thinking       — hidden chain-of-thought token prior span
+//   3. utilization    — server batching & load variance
+//   4. infrastructure — PUE / WUE / grid CIF uncertainty
+//   5. tokens         — tokenizer & pre-send output-length uncertainty
+'use strict';
+
+(function (root) {
+  const HALTON_N = 512;
+  const PRIMES = [2, 3, 5, 7, 11, 13];
+  const CACHE_LIMIT = 256;
+
+  // Acklam's rational approximation to the standard normal inverse CDF Φ⁻¹(p).
+  function normInv(p) {
+    const a1 = -39.69683028665376, a2 = 220.9460984245205, a3 = -275.9285104469687;
+    const a4 = 138.3577518672690, a5 = -30.66479806614716, a6 = 2.506628277459239;
+    const b1 = -54.47609879822406, b2 = 161.5858368580409, b3 = -155.6989798598866;
+    const b4 = 66.80131188771972, b5 = -13.28068155288572;
+    const c1 = -0.007784894002430293, c2 = -0.3223964580411365, c3 = -2.400758277161838;
+    const c4 = -2.549732539343734, c5 = 4.374664141464968, c6 = 2.938163982698783;
+    const d1 = 0.007784695709041462, d2 = 0.3224671290700398, d3 = 2.445134137142996;
+    const d4 = 3.754408661907416;
+    const pLow = 0.02425;
+    const pHigh = 1 - pLow;
+    if (p < pLow) {
+      const q = Math.sqrt(-2 * Math.log(p));
+      return (((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6) /
+        ((((d1 * q + d2) * q + d3) * q + d4) * q + 1);
+    }
+    if (p <= pHigh) {
+      const q = p - 0.5;
+      const r = q * q;
+      return (((((a1 * r + a2) * r + a3) * r + a4) * r + a5) * r + a6) * q /
+        (((((b1 * r + b2) * r + b3) * r + b4) * r + b5) * r + 1);
+    }
+    const q = Math.sqrt(-2 * Math.log(1 - p));
+    return -(((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6) /
+      ((((d1 * q + d2) * q + d3) * q + d4) * q + 1);
+  }
+
+  function halton(index, base) {
+    let result = 0;
+    let f = 1 / base;
+    let i = index;
+    while (i > 0) {
+      result += f * (i % base);
+      i = Math.floor(i / base);
+      f /= base;
+    }
+    return result;
+  }
+
+  // Precompute deterministic Halton uniforms U[dim][i] and standard normals Z[dim][i] once.
+  const HALTON_U = PRIMES.map((base) => {
+    const arr = new Float64Array(HALTON_N);
+    for (let i = 0; i < HALTON_N; i++) arr[i] = halton(i + 1, base);
+    return arr;
+  });
+  const HALTON_Z = HALTON_U.map((uArr) => {
+    const zArr = new Float64Array(HALTON_N);
+    for (let i = 0; i < HALTON_N; i++) zArr[i] = normInv(uArr[i]);
+    return zArr;
+  });
+
+  const DRIVER_MESSAGES = Object.freeze({
+    estimator: 'Most of this uncertainty comes from unmeasured model architecture and tier spread.',
+    thinking: 'Most of this uncertainty is how many hidden reasoning tokens the model spends.',
+    utilization: "Most of this uncertainty is how busy the provider's servers were (batch size & load).",
+    infrastructure: 'Most of this uncertainty comes from data-center cooling, PUE, and grid carbon mix.',
+    tokens: 'Most of this uncertainty is how long the generated reply will be before you send.'
+  });
+
+  const distCache = new Map();
+
+  function bucketToken(n) {
+    const x = Math.max(0, Math.round(Number(n) || 0));
+    if (x <= 32) return x;
+    if (x <= 500) return Math.round(x / 5) * 5;
+    if (x <= 5000) return Math.round(x / 25) * 25;
+    return Math.round(x / 100) * 100;
+  }
+
+  function varianceOf(arr) {
+    let sum = 0;
+    for (let i = 0; i < arr.length; i++) sum += arr[i];
+    const mean = sum / arr.length;
+    let sq = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const d = arr[i] - mean;
+      sq += d * d;
+    }
+    return sq / arr.length;
+  }
+
+  function quantileSorted(sorted, q) {
+    const pos = (sorted.length - 1) * q;
+    const lo = Math.floor(pos);
+    const hi = Math.ceil(pos);
+    if (lo === hi) return sorted[lo];
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+  }
+
+  function roundSharesTo100(weights) {
+    const keys = Object.keys(weights);
+    const raw = keys.map((k) => ({ key: k, exact: weights[k] * 100 }));
+    const floored = raw.map((r) => ({ ...r, int: Math.floor(r.exact), rem: r.exact - Math.floor(r.exact) }));
+    let remainder = 100 - floored.reduce((acc, r) => acc + r.int, 0);
+    floored.sort((a, b) => b.rem - a.rem);
+    for (let i = 0; i < remainder; i++) {
+      floored[i % floored.length].int += 1;
+    }
+    const out = {};
+    for (const r of floored) out[r.key] = r.int;
+    return out;
+  }
+
+  /**
+   * Run a 512-point deterministic Halton QMC simulation around `estimateImpact`.
+   * Cached per `(modelId × bucketed tokens × options)` so calls take << 2 ms.
+   */
+  function estimateDistribution(engine, params = {}) {
+    if (!engine || typeof engine.estimateImpact !== 'function') return null;
+    const opts = params.options || {};
+    const inTok = bucketToken(params.inputTokens);
+    const outTok = bucketToken(params.outputTokens);
+    const cacheKey = [
+      params.modelId || '',
+      inTok,
+      outTok,
+      opts.reasoningEffort || '',
+      opts.thinkingOn ? 1 : 0,
+      opts.multiAgent ? 1 : 0,
+      opts.floorOnly ? 1 : 0,
+      opts.regionKey || '',
+      opts.includeEmbodied === false ? 0 : 1,
+      opts.taskMultiplier || 1,
+      opts.exactUsage ? 1 : 0,
+      opts.calibrated ? 1 : 0,
+      opts.isCode ? 1 : 0
+    ].join('|');
+
+    if (distCache.has(cacheKey)) {
+      return distCache.get(cacheKey);
+    }
+
+    const base = engine.estimateImpact({
+      modelId: params.modelId,
+      inputTokens: params.inputTokens,
+      outputTokens: params.outputTokens,
+      options: opts
+    });
+    if (!base) return null;
+
+    // 1. Estimator / benchmark spread (log-centered at 0 so median factor = 1.0)
+    let sigmaEstimator = 0.14;
+    let sigmaThinking = 0;
+    let baseCenterWh = base.energy.wh;
+
+    if (base.estimate && base.energy.range) {
+      const lowWh = Math.max(1e-6, base.energy.range.lowWh);
+      const highWh = base.energy.range.highWh !== null
+        ? Math.max(lowWh * 1.05, base.energy.range.highWh)
+        : lowWh * 4.0;
+      baseCenterWh = Math.sqrt(lowWh * highWh);
+      const totalHalfLog = 0.5 * Math.log(highWh / lowWh);
+      const think = base.estimate.thinkingTokens;
+      if (think && think.highTokens > 0) {
+        const visOut = Math.max(1, Number(params.outputTokens) || 1);
+        const thinkRatio = Math.log(1 + think.highTokens / visOut);
+        const share = Math.min(0.82, Math.max(0.25, thinkRatio / (thinkRatio + 1.1)));
+        sigmaThinking = (totalHalfLog * Math.sqrt(share)) / 1.28155;
+        sigmaEstimator = (totalHalfLog * Math.sqrt(1 - share)) / 1.28155;
+      } else {
+        sigmaEstimator = Math.max(0.08, totalHalfLog / 1.28155);
+      }
+    } else if (base.energy.confidence) {
+      const minWh = Math.max(1e-6, base.energy.confidence.minWh);
+      const maxWh = Math.max(minWh * 1.02, base.energy.confidence.maxWh);
+      sigmaEstimator = Math.max(0.05, Math.log(maxWh / minWh) / (2 * 1.64485));
+    }
+
+    // 2. Batching / utilization (median 1.0; narrower at measured benchmark points when exactUsage is true)
+    const sigmaUtil = opts.exactUsage ? 0.12 : 0.28;
+
+    // 3. Infrastructure PUE / WUE / CIF uncertainty
+    const sigmaInfra = base.factors && base.factors.hostProxyOf ? 0.14 : 0.08;
+
+    // 4. Tokenization & pre-send output-length error
+    const inSigma = opts.exactUsage ? 0 : (opts.isCode ? 0.14 : 0.09);
+    const outSigma = opts.exactUsage ? 0 : (opts.calibrated ? 0.14 : 0.30);
+    const outShare = base.energy.wh > 0
+      ? Math.min(0.95, Math.max(0.15, (base.energy.breakdown.outputWh || 0) / base.energy.wh))
+      : 0.7;
+    const sigmaTokens = Math.sqrt(
+      Math.pow((1 - outShare) * inSigma, 2) + Math.pow(outShare * outSigma, 2)
+    );
+
+    const logEst = new Float64Array(HALTON_N);
+    const logThink = new Float64Array(HALTON_N);
+    const logUtil = new Float64Array(HALTON_N);
+    const logInfra = new Float64Array(HALTON_N);
+    const logTok = new Float64Array(HALTON_N);
+    const samplesWh = new Float64Array(HALTON_N);
+
+    const z0 = HALTON_Z[0];
+    const z1 = HALTON_Z[1];
+    const z2 = HALTON_Z[2];
+    const z3 = HALTON_Z[3];
+    const z4 = HALTON_Z[4];
+
+    for (let i = 0; i < HALTON_N; i++) {
+      const e0 = z0[i] * sigmaEstimator;
+      const e1 = z1[i] * sigmaThinking;
+      const e2 = z2[i] * sigmaUtil;
+      const e3 = z3[i] * sigmaInfra;
+      const e4 = z4[i] * sigmaTokens;
+      logEst[i] = e0;
+      logThink[i] = e1;
+      logUtil[i] = e2;
+      logInfra[i] = e3;
+      logTok[i] = e4;
+      samplesWh[i] = baseCenterWh * Math.exp(e0 + e1 + e2 + e3 + e4);
+    }
+
+    const sortedWh = Float64Array.from(samplesWh).sort();
+    const p10Wh = quantileSorted(sortedWh, 0.10);
+    const p50Wh = quantileSorted(sortedWh, 0.50);
+    const p90Wh = quantileSorted(sortedWh, 0.90);
+    let sumWh = 0;
+    for (let i = 0; i < HALTON_N; i++) sumWh += samplesWh[i];
+    const meanWh = sumWh / HALTON_N;
+
+    const waterPerWh = base.energy.wh > 0 ? base.water.ml / base.energy.wh : 0;
+    const carbonPerWh = base.energy.wh > 0 ? base.carbon.grams / base.energy.wh : 0;
+
+    const rawVars = {
+      estimator: varianceOf(logEst),
+      thinking: varianceOf(logThink),
+      utilization: varianceOf(logUtil),
+      infrastructure: varianceOf(logInfra),
+      tokens: varianceOf(logTok)
+    };
+    const totalVar = Object.values(rawVars).reduce((a, b) => a + b, 0) || 1;
+    const fractions = {};
+    for (const [k, v] of Object.entries(rawVars)) {
+      fractions[k] = v / totalVar;
+    }
+    const percentages = roundSharesTo100(fractions);
+
+    let topDriver = 'utilization';
+    let topVal = -1;
+    for (const [k, v] of Object.entries(fractions)) {
+      if (v > topVal) {
+        topVal = v;
+        topDriver = k;
+      }
+    }
+
+    const lowGrade = engine.gradeFor(p10Wh).grade;
+    const highGrade = engine.gradeFor(p90Wh).grade;
+    const gradeSpan = lowGrade === highGrade ? lowGrade : `${lowGrade}–${highGrade}`;
+
+    const result = {
+      samples: HALTON_N,
+      energy: { p10Wh, p50Wh, p90Wh, meanWh },
+      water: {
+        p10Ml: p10Wh * waterPerWh,
+        p50Ml: p50Wh * waterPerWh,
+        p90Ml: p90Wh * waterPerWh
+      },
+      carbon: {
+        p10G: p10Wh * carbonPerWh,
+        p50G: p50Wh * carbonPerWh,
+        p90G: p90Wh * carbonPerWh
+      },
+      gradeSpan,
+      attribution: {
+        fractions,
+        percentages,
+        primaryDriver: topDriver,
+        summary: DRIVER_MESSAGES[topDriver]
+      }
+    };
+
+    if (distCache.size >= CACHE_LIMIT) {
+      const oldest = distCache.keys().next().value;
+      distCache.delete(oldest);
+    }
+    distCache.set(cacheKey, result);
+    return result;
+  }
+
+  const DistributionModule = {
+    HALTON_N,
+    estimateDistribution
+  };
+
+  // Attach convenience method directly onto ImpactEngine.prototype when loaded.
+  const CoreRef = (root && root.EcoPromptCore) || (typeof require === 'function' ? require('./calculator') : null);
+  if (CoreRef && CoreRef.ImpactEngine && !CoreRef.ImpactEngine.prototype.estimateDistribution) {
+    CoreRef.ImpactEngine.prototype.estimateDistribution = function (params) {
+      return estimateDistribution(this, params);
+    };
+  }
+
+  if (root) {
+    root.EcoPromptCore = root.EcoPromptCore || {};
+    Object.assign(root.EcoPromptCore, DistributionModule);
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = DistributionModule;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
 // ---- instant.js ----
 // EcoPrompt Coach Core — Instant Zero-AI Answers (PLAN.md Step 25)
 //
@@ -3758,6 +4078,273 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
+// ---- ledger.js ----
+// EcoPrompt Coach Core — Set-Once Brevity & Measured Savings Ledger
+// (PLAN.md Steps 26 & 28)
+//
+// Counts energy/water/carbon savings STRICTLY from measured user actions:
+//   • 'apply'         — one-click coach action applied in composer (minus Undo)
+//   • 'budget_dial'   — opt-in Budget Dial cap applied on send
+//   • 'instant'       — 0 Wh local instant answer used instead of an LLM call
+//   • 'brevity_setup' — measured post-setup drop from Set-Once Brevity
+//
+// Never credits assumed behavior. Every logged counterfactual reconciles
+// identically with `totalWh`.
+'use strict';
+
+(function (root) {
+  const ALLOWED_ACTION_KINDS = Object.freeze(['apply', 'budget_dial', 'instant', 'brevity_setup']);
+  const LEDGER_MAX_EVENTS = 500;
+
+  const BREVITY_INSTRUCTION_LINE =
+    'Be concise and direct by default; skip filler and preamble unless asked for detail.';
+
+  const BREVITY_SITES = Object.freeze([
+    Object.freeze({
+      id: 'chatgpt',
+      name: 'ChatGPT Custom Instructions',
+      url: 'https://chatgpt.com/#settings/Personalization'
+    }),
+    Object.freeze({
+      id: 'claude',
+      name: 'Claude Profile Preferences',
+      url: 'https://claude.ai/settings/profile'
+    }),
+    Object.freeze({
+      id: 'gemini',
+      name: 'Gemini Saved Info',
+      url: 'https://gemini.google.com/saved-info'
+    })
+  ]);
+
+  const WEEKLY_GOALS = Object.freeze({
+    off: Object.freeze({ id: 'off', label: 'No weekly goal', limitWh: null }),
+    '5_phones': Object.freeze({ id: '5_phones', label: '≤ 5 phone charges / week (75 Wh)', limitWh: 75 }),
+    '1_kettle': Object.freeze({ id: '1_kettle', label: '≤ 1 kettle boil / week (110 Wh)', limitWh: 110 }),
+    '10_phones': Object.freeze({ id: '10_phones', label: '≤ 10 phone charges / week (150 Wh)', limitWh: 150 }),
+    '2_kettles': Object.freeze({ id: '2_kettles', label: '≤ 2 kettle boils / week (220 Wh)', limitWh: 220 })
+  });
+
+  function isPosFinite(x) {
+    return typeof x === 'number' && Number.isFinite(x) && x > 0;
+  }
+
+  function isNonNegFinite(x) {
+    return typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  }
+
+  function median(nums) {
+    if (!nums.length) return 0;
+    const sorted = nums.slice().sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
+  /**
+   * Step 26: Set-Once Brevity card state & before/after receipt verification.
+   * Compares median observed output over `windowSize` (10) answers before
+   * `brevitySetAt` vs. `windowSize` answers after.
+   */
+  function compareBrevityBeforeAfter(rows, { brevitySetAt = null, dismissed = false, windowSize = 10 } = {}) {
+    const observed = (Array.isArray(rows) ? rows : [])
+      .filter((r) => r && Number.isFinite(r.ts) && isPosFinite(r.outTokensObs))
+      .slice()
+      .sort((a, b) => a.ts - b.ts);
+
+    if (!brevitySetAt) {
+      if (dismissed || observed.length < windowSize) {
+        return {
+          status: 'hidden',
+          observedCount: observed.length,
+          showSetupCard: false,
+          pctShorter: null,
+          headline: null
+        };
+      }
+      return {
+        status: 'offer',
+        observedCount: observed.length,
+        showSetupCard: true,
+        pctShorter: null,
+        headline: 'Add one line to your chat profile to shorten every future reply automatically.'
+      };
+    }
+
+    const before = observed.filter((r) => r.ts < brevitySetAt).slice(-windowSize);
+    const after = observed.filter((r) => r.ts >= brevitySetAt).slice(0, windowSize);
+    if (before.length < windowSize || after.length < windowSize) {
+      return {
+        status: 'measuring',
+        observedCount: observed.length,
+        beforeCount: before.length,
+        afterCount: after.length,
+        showSetupCard: false,
+        pctShorter: null,
+        headline: `Measuring your brevity rule (${after.length}/${windowSize} post-setup answers observed).`
+      };
+    }
+
+    const medianBefore = median(before.map((r) => r.outTokensObs));
+    const medianAfter = median(after.map((r) => r.outTokensObs));
+    const pctShorter = medianBefore > 0
+      ? Math.round((1 - medianAfter / medianBefore) * 100)
+      : 0;
+
+    return {
+      status: 'verified',
+      observedCount: observed.length,
+      medianBefore: Math.round(medianBefore),
+      medianAfter: Math.round(medianAfter),
+      pctShorter,
+      showSetupCard: false,
+      headline: pctShorter > 0
+        ? `Your answers got ${pctShorter}% shorter since you set this (${Math.round(medianBefore)} → ${Math.round(medianAfter)} median tokens).`
+        : `Post-setup median reply length: ${Math.round(medianAfter)} tokens (was ${Math.round(medianBefore)}).`
+    };
+  }
+
+  function createSavingsLedger() {
+    return {
+      v: 1,
+      archivedWh: 0,
+      archivedByKind: { apply: 0, budget_dial: 0, instant: 0, brevity_setup: 0 },
+      events: []
+    };
+  }
+
+  function sanitizeSavingsLedger(raw) {
+    if (!raw || typeof raw !== 'object' || raw.v !== 1) return createSavingsLedger();
+    const archivedByKind = { apply: 0, budget_dial: 0, instant: 0, brevity_setup: 0 };
+    if (raw.archivedByKind && typeof raw.archivedByKind === 'object') {
+      for (const k of ALLOWED_ACTION_KINDS) {
+        if (isNonNegFinite(raw.archivedByKind[k])) archivedByKind[k] = raw.archivedByKind[k];
+      }
+    }
+    const archivedWh = Object.values(archivedByKind).reduce((a, b) => a + b, 0);
+    const events = Array.isArray(raw.events)
+      ? raw.events
+          .filter((e) => e && typeof e === 'object' && ALLOWED_ACTION_KINDS.includes(e.kind) && isPosFinite(e.savedWh) && Number.isFinite(e.ts))
+          .map((e) => ({
+            id: typeof e.id === 'string' && /^[\w-]{1,48}$/.test(e.id) ? e.id : `sv_${Math.round(e.ts)}`,
+            ts: Math.round(e.ts),
+            kind: e.kind,
+            savedWh: e.savedWh
+          }))
+      : [];
+    return { v: 1, archivedWh, archivedByKind, events };
+  }
+
+  /**
+   * Record one measured counterfactual saving. When `enabled === false`, returns
+   * the ledger unchanged so turning recording/actions off stops ledger growth.
+   */
+  function recordActionSaving(ledger, { id, ts = Date.now(), kind, savedWh, enabled = true } = {}) {
+    const clean = sanitizeSavingsLedger(ledger);
+    if (!enabled || !ALLOWED_ACTION_KINDS.includes(kind) || !isPosFinite(savedWh)) {
+      return clean;
+    }
+    const entryId = typeof id === 'string' && /^[\w-]{1,48}$/.test(id)
+      ? id
+      : `sv_${Math.round(ts)}_${clean.events.length + 1}`;
+    const allEvents = [...clean.events, { id: entryId, ts: Math.round(ts), kind, savedWh }];
+    const archivedByKind = { ...clean.archivedByKind };
+    while (allEvents.length > LEDGER_MAX_EVENTS) {
+      const oldest = allEvents.shift();
+      archivedByKind[oldest.kind] += oldest.savedWh;
+    }
+    const archivedWh = Object.values(archivedByKind).reduce((a, b) => a + b, 0);
+    return {
+      v: 1,
+      archivedWh,
+      archivedByKind,
+      events: allEvents
+    };
+  }
+
+  /** Remove a specific logged action saving (e.g. when the user clicks Undo). */
+  function undoActionSaving(ledger, id) {
+    const clean = sanitizeSavingsLedger(ledger);
+    if (!id) return clean;
+    return {
+      ...clean,
+      events: clean.events.filter((e) => e.id !== id)
+    };
+  }
+
+  function summarizeSavingsLedger(ledger, { fromMs = null, converters = null, periodLabel = 'all time' } = {}) {
+    const clean = sanitizeSavingsLedger(ledger);
+    const byKind = {
+      apply: fromMs === null ? clean.archivedByKind.apply : 0,
+      budget_dial: fromMs === null ? clean.archivedByKind.budget_dial : 0,
+      instant: fromMs === null ? clean.archivedByKind.instant : 0,
+      brevity_setup: fromMs === null ? clean.archivedByKind.brevity_setup : 0
+    };
+    let count = 0;
+    for (const e of clean.events) {
+      if (fromMs !== null && e.ts < fromMs) continue;
+      byKind[e.kind] += e.savedWh;
+      count += 1;
+    }
+    const totalWh = Object.values(byKind).reduce((a, b) => a + b, 0);
+    const rel = converters && typeof converters.energy === 'function' && totalWh > 0
+      ? converters.energy(totalWh)
+      : null;
+    const headline = totalWh > 0
+      ? (rel ? `You've avoided ${rel.primary} (${rel.secondary}) ${periodLabel}.` : `You've avoided ${totalWh.toFixed(2)} Wh ${periodLabel}.`)
+      : null;
+    return {
+      totalWh,
+      actionsCount: count,
+      byKind,
+      headline
+    };
+  }
+
+  function evaluateWeeklyGoal(weekEnergyWh, goalKey = 'off') {
+    const goal = WEEKLY_GOALS[goalKey] || WEEKLY_GOALS.off;
+    if (!goal.limitWh) {
+      return { active: false, goalKey: 'off', label: goal.label, limitWh: null, usedWh: weekEnergyWh || 0, pct: 0, withinGoal: true, headline: null };
+    }
+    const usedWh = Math.max(0, Number(weekEnergyWh) || 0);
+    const pct = Math.round((usedWh / goal.limitWh) * 100);
+    const withinGoal = usedWh <= goal.limitWh;
+    return {
+      active: true,
+      goalKey: goal.id,
+      label: goal.label,
+      limitWh: goal.limitWh,
+      usedWh,
+      pct,
+      withinGoal,
+      headline: withinGoal
+        ? `${pct}% of your weekly budget used (${goal.label})`
+        : `${pct}% of your weekly budget (${goal.label} exceeded)`
+    };
+  }
+
+  const LedgerModule = {
+    ALLOWED_ACTION_KINDS,
+    BREVITY_INSTRUCTION_LINE,
+    BREVITY_SITES,
+    WEEKLY_GOALS,
+    compareBrevityBeforeAfter,
+    createSavingsLedger,
+    sanitizeSavingsLedger,
+    recordActionSaving,
+    undoActionSaving,
+    summarizeSavingsLedger,
+    evaluateWeeklyGoal
+  };
+
+  if (root) {
+    root.EcoPromptCore = root.EcoPromptCore || {};
+    Object.assign(root.EcoPromptCore, LedgerModule);
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = LedgerModule;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
 // ---- present.js ----
 // EcoPrompt Coach Core — Presentation (PLAN.md Step 13)
 //
@@ -3792,8 +4379,8 @@ const GRADE_COLORS = Object.freeze({
   E: '#EF4444'
 });
 
-/** Each grade as a dot, for places that hold text only (a <select>). */
-const GRADE_DOTS = Object.freeze({ A: '🟢', B: '🟢', C: '🟡', D: '🟠', E: '🔴' });
+/** Each grade as a distinct shape/dot, so A and B differ without colour alone (PLAN.md Step 44). */
+const GRADE_DOTS = Object.freeze({ A: '🟢', B: '🟩', C: '🟡', D: '🟠', E: '🔴' });
 
 function gradeColor(grade) {
   return GRADE_COLORS[grade] || null;
@@ -4379,6 +4966,24 @@ function explainImpact(impact, engine = null) {
     }];
   }
 
+  let distributionLine = null;
+  if (engine && typeof engine.estimateDistribution === 'function' && impact.tokens) {
+    const dist = engine.estimateDistribution({
+      modelId: impact.model.id,
+      inputTokens: impact.tokens.input,
+      outputTokens: impact.tokens.output,
+      options: {
+        reasoningEffort: f.reasoningEffort,
+        includeEmbodied: f.embodiedFactor > 1
+      }
+    });
+    if (dist) {
+      distributionLine =
+        `QMC distribution (P10–P90): ${formatWhRange(dist.energy.p10Wh, dist.energy.p90Wh)} (median ${formatWh(dist.energy.p50Wh)}, grade ${dist.gradeSpan}). ` +
+        dist.attribution.summary;
+    }
+  }
+
   return {
     figureText: desc.whText,
     gradeText: desc.gradeText,
@@ -4387,6 +4992,7 @@ function explainImpact(impact, engine = null) {
     thinkingLine,
     infraLine,
     clampLine,
+    distributionLine,
     noteReason: desc.noteReason,
     sources
   };
@@ -4526,6 +5132,91 @@ function rightSizeSuggestion(ctx) {
   };
 }
 
+/**
+ * Render a 1200x630 recap share card onto a 2D `<canvas>` and return its PNG
+ * data URL (PLAN.md Step 46). Zero network requests, zero external fonts.
+ */
+function drawRecapCard(canvas, {
+  title = 'Weekly AI Footprint Recap',
+  subtitle = '',
+  queries = 0,
+  energyPrimary = '',
+  energySecondary = '',
+  waterPrimary = '',
+  waterSecondary = '',
+  carbonPrimary = '',
+  carbonSecondary = '',
+  savingsLine = ''
+} = {}) {
+  if (!canvas || typeof canvas.getContext !== 'function') return null;
+  canvas.width = 1200;
+  canvas.height = 630;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#0B1120';
+  ctx.fillRect(0, 0, 1200, 630);
+
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(24, 24, 1152, 582);
+
+  ctx.fillStyle = '#10B981';
+  ctx.fillRect(56, 56, 14, 14);
+  ctx.font = '700 20px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText('ECOPROMPT COACH · LOCAL IMPACT RECAP', 82, 70);
+
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '800 40px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText(String(title).slice(0, 52), 56, 132);
+
+  if (subtitle) {
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '500 22px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(String(subtitle).slice(0, 88), 56, 172);
+  }
+
+  const cards = [
+    { label: 'QUERIES', p: formatCount(queries), s: 'tracked locally', accent: '#10B981' },
+    { label: 'ENERGY', p: energyPrimary || '0 Wh', s: energySecondary || '', accent: '#F59E0B' },
+    { label: 'WATER', p: waterPrimary || '0 mL', s: waterSecondary || '', accent: '#38BDF8' },
+    { label: 'CARBON', p: carbonPrimary || '0 g CO₂e', s: carbonSecondary || '', accent: '#A78BFA' }
+  ];
+
+  cards.forEach((c, idx) => {
+    const x = 56 + idx * 276;
+    const y = 216;
+    const w = 258;
+    const h = 230;
+    ctx.fillStyle = '#111C33';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = c.accent;
+    ctx.fillRect(x, y, w, 6);
+    ctx.font = '700 16px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(c.label, x + 20, y + 40);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '800 24px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(String(c.p).slice(0, 22), x + 20, y + 104);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '500 18px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(String(c.s).slice(0, 26), x + 20, y + 148);
+  });
+
+  if (savingsLine) {
+    ctx.fillStyle = '#064E3B';
+    ctx.fillRect(56, 474, 1088, 54);
+    ctx.fillStyle = '#A7F3D0';
+    ctx.font = '700 21px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(`🌱 ${String(savingsLine).slice(0, 86)}`, 76, 509);
+  }
+
+  ctx.fillStyle = '#64748B';
+  ctx.font = '500 17px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText('100% client-side · zero prompt text stored · moseskolleh.github.io/promptcoach', 56, 574);
+
+  return typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/png') : null;
+}
+
 const PresentModule = {
   GRADE_COLORS,
   GRADE_DOTS,
@@ -4550,6 +5241,7 @@ const PresentModule = {
   BUDGET_DIAL_MODES,
   applyBudgetDial,
   rightSizeSuggestion,
+  drawRecapCard,
   savingClaim,
   savingPercent,
   savingPhrase,
@@ -4947,6 +5639,7 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     const exportedDate = DATE_RE.test(opts.exportedDate || '') ? opts.exportedDate : localDate(Date.now());
+    const savingsWh = isCount(opts.savingsWh) ? opts.savingsWh : 0;
     const base = {
       schema: TEAM_SCHEMA,
       v: 1,
@@ -4954,6 +5647,7 @@ if (typeof module !== 'undefined' && module.exports) {
       fromDate: dates[0] || null,
       toDate: dates[dates.length - 1] || null,
       activeDays: dates.length,
+      savingsWh,
       totals,
       byGrade,
       byFamily,
@@ -5053,6 +5747,7 @@ if (typeof module !== 'undefined' && module.exports) {
       fromDate: DATE_RE.test(raw.fromDate || '') ? raw.fromDate : (dates[0] || null),
       toDate: DATE_RE.test(raw.toDate || '') ? raw.toDate : (dates[dates.length - 1] || null),
       activeDays: dates.length,
+      savingsWh: isCount(raw.savingsWh) ? raw.savingsWh : 0,
       totals,
       byGrade: cleanGrade,
       byFamily: cleanFamily,
@@ -5076,8 +5771,10 @@ if (typeof module !== 'undefined' && module.exports) {
     const byGrade = { A: 0, B: 0, C: 0, D: 0, E: 0 };
     const byFamily = {};
     const dayBuckets = {};
+    let savingsWh = 0;
 
     for (const f of files) {
+      savingsWh += Number(f.savingsWh) || 0;
       for (const g of GRADES) byGrade[g] += f.byGrade[g] || 0;
       for (const [fam, v] of Object.entries(f.byFamily)) {
         if (!byFamily[fam]) byFamily[fam] = { queries: 0, energyWh: 0, waterMl: 0, carbonG: 0 };
@@ -5115,6 +5812,7 @@ if (typeof module !== 'undefined' && module.exports) {
       fromDate: dates[0] || null,
       toDate: dates[dates.length - 1] || null,
       activeDays: dates.length,
+      savingsWh,
       totals,
       byGrade,
       byFamily,

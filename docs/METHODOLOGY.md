@@ -664,6 +664,10 @@ $$r_t = \operatorname{clip}\!\left(\ln\frac{T_{\text{obs},t}}{T_{\text{est},t}},
 
 When a chat page's model picker names a version newer than the shipped catalog (for example `Opus 5.6`, `GPT-7`, or `Gemini 5`), `detectModelFromLabels()` fails closed (`modelId: null`, `unknownGeneration: true`) and attaches `floorModelId` — the newest catalog model of that same provider line. Calling `estimateImpact(..., { floorOnly: true })` evaluates that predecessor's low bound and sets `highWh: null` (`"at least …"`, `"≥"` eco-grade), reusing the lower-bound semantics of `energy.clamped` rather than inventing a point estimate seeded from an older generation.
 
+### 8.3 Deterministic QMC uncertainty engine (`distribution.js`, Step 30)
+
+`ImpactEngine.estimateDistribution()` runs a deterministic 512-point Halton sequence over five orthogonal log-space uncertainty dimensions (`estimator`, `thinking`, `utilization`, `infrastructure`, `tokens`), returning P10 / P50 / P90 intervals and a first-order log-variance attribution ($\sum_k w_k = 100\%$) cached per `(modelId × token bucket)` (`< 0.5 ms`).
+
 ---
 
 ## 8a. The aggregation boundary (`ecoprompt-team-v1`, Steps 41–42)
@@ -675,6 +679,7 @@ Team sustainability reporting normally requires a backend server and central dat
 | `schema`, `v` | `'ecoprompt-team-v1'`, `1` | Schema identifier and version |
 | `exportedDate`, `fromDate`, `toDate` | `'YYYY-MM-DD' \| null` | Calendar-day strings only — **never** sub-day timestamps |
 | `activeDays` | integer | Count of distinct calendar days with recorded queries |
+| `savingsWh` | number | Counted energy avoided from measured actions (`ledger.js`) |
 | `totals` | `{ queries, energyWh, waterMl, carbonG, range?, observed? }` | Summed impact totals and observed-token accuracy sums (without per-host URLs) |
 | `byGrade` | `{ A, B, C, D, E }` | Integer query counts per eco-grade |
 | `byFamily` | `Record<family, { queries, energyWh, waterMl, carbonG }>` | Totals grouped by normalized provider family (`openai`, `anthropic`, `google`, etc.) |
