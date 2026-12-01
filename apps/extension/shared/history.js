@@ -21,6 +21,8 @@
   const Core = root.EcoPromptCore;
 
   const AGG_KEY = 'agg:daily';
+  const CAL_KEY = 'cal:output';
+  const LEDGER_KEY = 'ledger:savings';
   const DAY_PREFIX = 'h:';
   const SALT_KEY = 'hist:salt';
   const LEGACY_KEY = 'eco_history';
@@ -73,6 +75,7 @@
       effort: inputs.effort,
       thinkingOn: !!flags.thinkingOn,
       multiAgent: !!flags.multiAgent,
+      floorOnly: !!flags.floorOnly,
       region: inputs.region,
       embodied: inputs.embodied
     });
@@ -117,6 +120,15 @@
       multiAgent: !!(isObject(e.flags) && e.flags.multiAgent),
       thinkingOn: !!(isObject(e.flags) && e.flags.thinkingOn)
     };
+    if (isObject(e.flags) && e.flags.floorOnly === true) {
+      flags.floorOnly = true;
+    }
+    if (isObject(e.flags) && typeof e.flags.budgetDial === 'string' && /^(?:brief|standard|detailed)$/.test(e.flags.budgetDial)) {
+      flags.budgetDial = e.flags.budgetDial;
+    }
+    if (isObject(e.flags) && isCount(e.flags.outTokensRawEst) && e.flags.outTokensRawEst > 0) {
+      flags.outTokensRawEst = Math.round(e.flags.outTokensRawEst);
+    }
     if (isObject(e.flags) && isCount(e.flags.thinkSeconds) && e.flags.thinkSeconds > 0) {
       flags.thinkSeconds = Math.round(e.flags.thinkSeconds);
     }
@@ -267,7 +279,7 @@
         return queue(async () => {
           const date = dateOf(obs.ts);
           const key = dayKey(date);
-          const got = await store.get([key, AGG_KEY]);
+          const got = await store.get([key, AGG_KEY, CAL_KEY]);
           const rows = Array.isArray(got[key]) ? got[key] : [];
           const idx = rows.findIndex((r) => r && r.v === 2 && r.ts === obs.ts && r.host === obs.host);
           if (idx < 0) return null;
@@ -292,7 +304,19 @@
           }
           const agg = isObject(got[AGG_KEY]) ? got[AGG_KEY] : {};
           agg[date] = Core.aggregateImpacts(rows);
-          await store.set({ [key]: rows, [AGG_KEY]: agg });
+          const outPayload = { [key]: rows, [AGG_KEY]: agg };
+          if (Core.recordCalibrationSample && !(flags && flags.budgetDial)) {
+            const rawEst = isCount(flags && flags.outTokensRawEst) && flags.outTokensRawEst > 0
+              ? flags.outTokensRawEst
+              : prev.outTokensEst;
+            outPayload[CAL_KEY] = Core.recordCalibrationSample(got[CAL_KEY], {
+              host: prev.host,
+              taskType: prev.taskType,
+              outTokensEst: rawEst,
+              outTokensObs: obs.outTokensObs
+            });
+          }
+          await store.set(outPayload);
           return rows[idx];
         });
       },
@@ -407,10 +431,39 @@
         });
       },
 
-      /** Remove every row and total. */
+      /** Record one measured counterfactual saving (PLAN.md Step 28). */
+      recordSaving(entry) {
+        return queue(async () => {
+          if (!Core.recordActionSaving) return null;
+          const got = await store.get([LEDGER_KEY]);
+          const next = Core.recordActionSaving(got[LEDGER_KEY], entry);
+          await store.set({ [LEDGER_KEY]: next });
+          return next;
+        });
+      },
+
+      /** Undo a specific logged saving when the user clicks Undo. */
+      undoSaving(id) {
+        return queue(async () => {
+          if (!Core.undoActionSaving) return null;
+          const got = await store.get([LEDGER_KEY]);
+          const next = Core.undoActionSaving(got[LEDGER_KEY], id);
+          await store.set({ [LEDGER_KEY]: next });
+          return next;
+        });
+      },
+
+      /** Reset Step 21 personal output calibration buckets. */
+      resetCalibration() {
+        return queue(async () => {
+          await store.remove([CAL_KEY]);
+        });
+      },
+
+      /** Remove every row, total, savings ledger, and personal output calibration. */
       clear() {
         return queue(async () => {
-          await store.remove([...(await allDayKeys()), AGG_KEY]);
+          await store.remove([...(await allDayKeys()), AGG_KEY, CAL_KEY, LEDGER_KEY]);
         });
       }
     };
@@ -434,6 +487,8 @@
 
   root.EcoPromptHistory = Object.freeze({
     AGG_KEY,
+    CAL_KEY,
+    LEDGER_KEY,
     DAY_PREFIX,
     LEGACY_KEY,
     dateOf,

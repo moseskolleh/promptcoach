@@ -452,3 +452,68 @@
   color: var(--epc-green);
   text-decoration: underline;
 }
+
+.epc-cal-note {
+  margin: 0;
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--epc-green);
+}
+
+.epc-rightsize {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--epc-green-soft);
+  border: 1px solid var(--epc-border);
+  border-left: 3px solid var(--epc-green);
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--epc-ink);
+}
+
+.epc-dial {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--epc-divider);
+}
+
+.epc-dial-label {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--epc-muted);
+}
+
+.epc-dial-btns {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.epc-dial-btn {
+  padding: 3px 8px;
+  border: 1px solid var(--epc-border);
+  border-radius: 999px;
+  background: var(--epc-well);
+  color: var(--epc-muted);
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.epc-dial-btn:hover {
+  border-color: var(--epc-green);
+  color: var(--epc-ink);
+}
+
+.epc-dial-btn.is-active {
+  background: var(--epc-green);
+  border-color: var(--epc-green);
+  color: var(--epc-green-on);
+  font-weight: 600;
+}

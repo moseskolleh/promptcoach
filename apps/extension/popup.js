@@ -284,6 +284,27 @@
     $('carbon-primary').textContent = c.carbon.primary;
     $('carbon-secondary').textContent = c.carbon.secondary;
 
+    const rightSize = Core.rightSizeSuggestion
+      ? Core.rightSizeSuggestion({
+        engine: state.engine,
+        ...popupInputs({
+          modelId: $('model-select').value,
+          inTokens: analysis.tokens,
+          outTokens: analysis.outputEstimate.estimated,
+          taskTypeRaw: analysis.taskTypeRaw,
+          taskMultiplier: analysis.energyMultiplier
+        })
+      })
+      : null;
+    const rsEl = $('coach-rightsize');
+    if (rightSize) {
+      rsEl.classList.remove('hidden');
+      rsEl.textContent = rightSize.headline;
+    } else {
+      rsEl.classList.add('hidden');
+      rsEl.textContent = '';
+    }
+
     const why = Core.explainImpact ? Core.explainImpact(impact, state.engine) : null;
     if (why) {
       $('coach-why').classList.remove('hidden');
@@ -294,6 +315,8 @@
       $('why-infra').textContent = why.infraLine;
       $('why-clamp').textContent = why.clampLine || '';
       $('why-clamp').classList.toggle('hidden', !why.clampLine);
+      $('why-distribution').textContent = why.distributionLine || '';
+      $('why-distribution').classList.toggle('hidden', !why.distributionLine);
       const srcList = $('why-sources');
       srcList.textContent = '';
       for (const s of why.sources || []) {
@@ -565,17 +588,28 @@
   // Impact tab
   // --------------------------------------------------------------------------
 
+  let lastImpactRecap = null;
+
   function loadDailyTotals() {
     return new Promise((resolve) => {
-      chrome.storage.local.get(History.AGG_KEY, (data) => {
+      chrome.storage.local.get([History.AGG_KEY, History.CAL_KEY, History.LEDGER_KEY], (data) => {
         const agg = data && data[History.AGG_KEY];
-        resolve(agg && typeof agg === 'object' ? agg : {});
+        const cal = data && data[History.CAL_KEY];
+        const ledger = data && data[History.LEDGER_KEY];
+        resolve({
+          agg: agg && typeof agg === 'object' ? agg : {},
+          cal: cal && typeof cal === 'object' ? cal : null,
+          ledger: ledger && typeof ledger === 'object' ? ledger : null
+        });
       });
     });
   }
 
   async function renderImpact() {
-    const agg = await loadDailyTotals();
+    const [{ agg, cal, ledger }, rows] = await Promise.all([
+      loadDailyTotals(),
+      History.allRows(History.chromeStore(chrome.storage.local))
+    ]);
     const empty = $('impact-empty');
     const dash = $('impact-dashboard');
 
@@ -617,9 +651,95 @@
     $('stat-carbon').textContent = t.carbon.primary;
     $('stat-carbon-sub').textContent = t.carbon.secondary;
 
+    const savings = renderSavingsAndGoal(ledger, weekTotals.energyWh);
+    renderBrevityCard(rows);
     renderObserved(totalsForCards.observed || allTotals.observed || null);
+    renderCalibration(cal);
     renderWeekChart(agg, week);
     renderStreak(agg, week[6].start, todayTotals);
+
+    lastImpactRecap = {
+      title: `My AI Footprint (${periodLabel})`,
+      subtitle: t.sentence,
+      queries: totalsForCards.queries,
+      energyPrimary: t.energy.primary,
+      energySecondary: t.energy.secondary,
+      waterPrimary: t.water.primary,
+      waterSecondary: t.water.secondary,
+      carbonPrimary: t.carbon.primary,
+      carbonSecondary: t.carbon.secondary,
+      savingsLine: (savings && savings.headline) || ''
+    };
+  }
+
+  function renderSavingsAndGoal(ledgerRaw, weekEnergyWh) {
+    const summary = Core.summarizeSavingsLedger
+      ? Core.summarizeSavingsLedger(ledgerRaw, { converters: state.conv, periodLabel: 'overall' })
+      : null;
+    const sCard = $('savings-card');
+    if (summary && summary.totalWh > 0 && summary.headline) {
+      sCard.classList.remove('hidden');
+      $('savings-headline').textContent = summary.headline;
+    } else {
+      sCard.classList.add('hidden');
+    }
+
+    const goalStatus = Core.evaluateWeeklyGoal
+      ? Core.evaluateWeeklyGoal(weekEnergyWh, state.settings.weeklyGoal || 'off')
+      : null;
+    const gHead = $('goal-headline');
+    if (goalStatus && goalStatus.active && goalStatus.headline) {
+      gHead.classList.remove('hidden');
+      gHead.textContent = goalStatus.headline;
+    } else {
+      gHead.classList.add('hidden');
+    }
+    return summary;
+  }
+
+  function renderBrevityCard(rows) {
+    const card = $('brevity-card');
+    if (!Core.compareBrevityBeforeAfter) {
+      card.classList.add('hidden');
+      return;
+    }
+    const cmp = Core.compareBrevityBeforeAfter(rows, {
+      brevitySetAt: state.settings.brevitySetAt || null,
+      dismissed: !!state.settings.brevityDismissed
+    });
+    if (cmp.status === 'hidden' || !cmp.headline) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+    $('brevity-headline').textContent = cmp.headline;
+    $('brevity-actions').classList.toggle('hidden', !cmp.showSetupCard);
+    const linksWrap = $('brevity-links');
+    linksWrap.textContent = '';
+    linksWrap.classList.toggle('hidden', !cmp.showSetupCard);
+    if (cmp.showSetupCard && Array.isArray(Core.BREVITY_SITES)) {
+      for (const site of Core.BREVITY_SITES) {
+        const a = document.createElement('a');
+        a.className = 'observed-chip';
+        a.href = site.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = `${site.name} ↗`;
+        linksWrap.appendChild(a);
+      }
+    }
+  }
+
+  function renderCalibration(calRaw) {
+    const card = $('calibration-card');
+    const acc = Core.calibrationAccuracy ? Core.calibrationAccuracy(calRaw) : null;
+    if (!acc || !acc.headline) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+    $('calibration-headline').textContent = acc.headline;
+    $('reset-calibration-btn').classList.toggle('hidden', !acc.totalSamples);
   }
 
   function renderObserved(obs) {
@@ -774,6 +894,14 @@
     const date = new Date().toISOString().slice(0, 10);
     if (format === 'csv') {
       downloadBlob(new Blob([historyToCsv(history)], { type: 'text/csv' }), `ecoprompt-history-${date}.csv`);
+    } else if (format === 'team') {
+      const { ledger } = await loadDailyTotals();
+      const summary = Core.summarizeSavingsLedger ? Core.summarizeSavingsLedger(ledger) : null;
+      const teamFile = Core.buildTeamFile(history, {
+        exportedDate: date,
+        savingsWh: summary ? summary.totalWh : 0
+      });
+      downloadBlob(new Blob([JSON.stringify(teamFile, null, 2)], { type: 'application/json' }), `ecoprompt-team-${date}.json`);
     } else {
       const payload = {
         exported_at: new Date().toISOString(),
@@ -783,6 +911,17 @@
       };
       downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `ecoprompt-history-${date}.json`);
     }
+  }
+
+  function saveRecapPng() {
+    if (!lastImpactRecap || !Core.drawRecapCard) return;
+    const canvas = document.createElement('canvas');
+    Core.drawRecapCard(canvas, lastImpactRecap);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const date = new Date().toISOString().slice(0, 10);
+      downloadBlob(blob, `ecoprompt-recap-${date}.png`);
+    }, 'image/png');
   }
 
   // --------------------------------------------------------------------------
@@ -953,7 +1092,49 @@
 
     $('reset-btn').addEventListener('click', onResetClick);
     $('rescore-btn').addEventListener('click', onRescoreClick);
+    $('reset-calibration-btn').addEventListener('click', () => {
+      askWorker('eco:resetCalibration').then(renderImpact, () => {});
+    });
+
+    const goalSelect = $('goal-select');
+    goalSelect.textContent = '';
+    for (const g of Object.values(Core.WEEKLY_GOALS || {})) {
+      const opt = document.createElement('option');
+      opt.value = g.id;
+      opt.textContent = g.label;
+      goalSelect.appendChild(opt);
+    }
+    goalSelect.value = settings.weeklyGoal || 'off';
+    goalSelect.addEventListener('change', () => {
+      const weeklyGoal = goalSelect.value || 'off';
+      state.settings = { ...state.settings, weeklyGoal };
+      chrome.storage.sync.get('eco_settings', (data) => {
+        chrome.storage.sync.set({ eco_settings: { ...((data && data.eco_settings) || {}), weeklyGoal } }, renderImpact);
+      });
+    });
+
+    $('brevity-copy-btn').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(Core.BREVITY_INSTRUCTION_LINE || '');
+      } catch (_e) {
+        /* clipboard unavailable */
+      }
+      const brevitySetAt = Date.now();
+      state.settings = { ...state.settings, brevitySetAt };
+      chrome.storage.sync.get('eco_settings', (data) => {
+        chrome.storage.sync.set({ eco_settings: { ...((data && data.eco_settings) || {}), brevitySetAt } }, renderImpact);
+      });
+    });
+    $('brevity-dismiss-btn').addEventListener('click', () => {
+      state.settings = { ...state.settings, brevityDismissed: true };
+      chrome.storage.sync.get('eco_settings', (data) => {
+        chrome.storage.sync.set({ eco_settings: { ...((data && data.eco_settings) || {}), brevityDismissed: true } }, renderImpact);
+      });
+    });
+
     initSiteSwitch();
+    $('save-recap-png-btn').addEventListener('click', saveRecapPng);
+    $('export-team-btn').addEventListener('click', () => exportHistory('team'));
     $('export-csv-btn').addEventListener('click', () => exportHistory('csv'));
     $('export-json-btn').addEventListener('click', () => exportHistory('json'));
     $('settings-link').addEventListener('click', (e) => {

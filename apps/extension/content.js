@@ -39,7 +39,11 @@
   let detectedEffort = null; // an effort or mode read off the page
   let lastInputs = null; // what the current draft is priced from
   let detectedMultiAgent = false; // several agents at once (Grok Heavy)
+  let detectedFloorOnly = false; // Step 31: newer generation past catalog -> lower-bound floor
+  let newerLabel = null;
   let catalogIds = []; // every catalog id, for detection's fail-closed check
+  let calibrationState = Core.createCalibrationState ? Core.createCalibrationState() : { v: 1, buckets: {} };
+  let lastCalibrationLabel = null;
 
   let inputEl = null; // the chat prompt input we're attached to
   let inputVia = null; // 'adapter' | 'generic': how it was found
@@ -78,6 +82,15 @@
     });
   }
 
+  function loadCalibration() {
+    return new Promise((resolve) => {
+      chrome.storage.local.get(History.CAL_KEY, (data) => {
+        const raw = data && data[History.CAL_KEY];
+        resolve(Core.sanitizeCalibrationState ? Core.sanitizeCalibrationState(raw) : { v: 1, buckets: {} });
+      });
+    });
+  }
+
   /** Read prior turns + context tokens for this thread's salted convKey. */
   function refreshConversation() {
     if (!chrome.runtime || !chrome.runtime.sendMessage || !siteOn()) return;
@@ -102,8 +115,8 @@
   // label — ChatGPT's "Extra High" is many times its "Instant"), then the
   // host's default model, shown as assumed, then a demo page's
   // <meta name="ecoprompt-model"> hint, then the user's settings. A label
-  // from a generation newer than the catalog keeps the site default and says
-  // so; it never reads as an older model of its line.
+  // from a generation newer than the catalog shows a lower-bound floor from
+  // the newest catalog sibling in that line (PLAN.md Step 31).
   // --------------------------------------------------------------------------
 
   // Tried in order: elements that *say* they are the model picker first,
@@ -198,6 +211,19 @@
     const site = Core.hostDefault(location.hostname);
     let candidate = hit && hit.modelId && engine.getModel(hit.modelId) ? hit.modelId : null;
     let source = candidate ? (hit.source === 'mode' ? 'mode' : 'picker') : null;
+    let floorOnly = false;
+    let nextNewerLabel = null;
+
+    if (hit && hit.unknownGeneration) {
+      const floorCandidate = hit.floorModelId && engine.getModel(hit.floorModelId) ? hit.floorModelId : site.modelId;
+      if (floorCandidate && engine.getModel(floorCandidate)) {
+        candidate = floorCandidate;
+        source = 'newer';
+        floorOnly = true;
+        nextNewerLabel = hit.matchedText || null;
+      }
+    }
+
     if (!candidate && site.known) {
       // A supported site: its documented default, shown as an assumption.
       // Its models may not be in the catalog yet (DeepSeek V4): then nothing.
@@ -216,17 +242,17 @@
         source = 'default';
       }
     }
-    // The page names a model the catalog doesn't have yet: say so over
-    // whichever default stands in for it.
-    if (hit && hit.unknownGeneration && candidate) source = 'newer';
     const effort = hit ? hit.effort : null;
     const multiAgent = hit ? hit.multiAgent : false;
     const changed = candidate !== modelId || source !== modelSource ||
-      effort !== detectedEffort || multiAgent !== detectedMultiAgent;
+      effort !== detectedEffort || multiAgent !== detectedMultiAgent ||
+      floorOnly !== detectedFloorOnly || nextNewerLabel !== newerLabel;
     modelId = candidate;
     modelSource = source;
     detectedEffort = effort;
     detectedMultiAgent = multiAgent;
+    detectedFloorOnly = floorOnly;
+    newerLabel = nextNewerLabel;
     return changed;
   }
 
@@ -236,7 +262,7 @@
     mode: ' (mode detected on page)',
     host: ' (assumed: site default)',
     routed: ' (router: model not visible, showing site default)',
-    newer: ' (newer model on page, not in catalog yet: showing site default)'
+    newer: ' (newer model on page, not in catalog yet: showing lower-bound floor)'
   };
 
   // How the card names an effort read off the page.
@@ -261,6 +287,22 @@
    */
   function sendInputs(analysis, attachments = 0) {
     const attachTokens = Math.max(0, attachments) * Sites.ATTACHMENT_TOKENS_FLOOR;
+    const outEst = Core.applyOutputCalibration
+      ? Core.applyOutputCalibration(analysis.outputEstimate, calibrationState, {
+          host: location.hostname,
+          family: pageModelFamily(),
+          taskType: analysis.taskTypeRaw,
+          explicitBudget: !!analysis.outputBudget
+        })
+      : analysis.outputEstimate;
+    lastCalibrationLabel = outEst && outEst.calibrated ? outEst.calibrated.label : null;
+    const flags = {
+      multiAgent: detectedMultiAgent,
+      // A thinking mode read off the page means thinking is on.
+      thinkingOn: !!detectedEffort && detectedEffort !== 'none'
+    };
+    if (detectedFloorOnly) flags.floorOnly = true;
+    if (outEst && outEst.uncalibrated) flags.outTokensRawEst = outEst.uncalibrated;
     return {
       host: location.hostname,
       modelId,
@@ -269,12 +311,8 @@
       effort: detectedEffort || settings.reasoningEffort,
       taskType: analysis.taskTypeRaw,
       inTokens: analysis.tokens + attachTokens,
-      outTokensEst: analysis.outputEstimate.estimated,
-      flags: {
-        multiAgent: detectedMultiAgent,
-        // A thinking mode read off the page means thinking is on.
-        thinkingOn: !!detectedEffort && detectedEffort !== 'none'
-      },
+      outTokensEst: outEst.estimated,
+      flags,
       region: settings.regionKey,
       embodied: settings.includeEmbodied !== false
     };
@@ -365,6 +403,26 @@
   // Floating pill + detail card (all textContent, .epc- namespaced)
   // --------------------------------------------------------------------------
 
+  let savingSeq = 0;
+
+  function sendSaving(saving) {
+    if (settings.recordHistory === false || !siteOn()) return;
+    try {
+      chrome.runtime.sendMessage({ type: 'eco:saving', saving }).catch(() => {});
+    } catch (err) {
+      /* service worker unavailable */
+    }
+  }
+
+  function sendUndoSaving(id) {
+    if (!id) return;
+    try {
+      chrome.runtime.sendMessage({ type: 'eco:undoSaving', id }).catch(() => {});
+    } catch (err) {
+      /* service worker unavailable */
+    }
+  }
+
   function detectHostTheme() {
     const root = document.documentElement;
     const body = document.body;
@@ -448,6 +506,8 @@
     pillGrade.textContent = 'A';
     pillText = document.createElement('span');
     pillText.className = 'epc-pill-text';
+    pillText.setAttribute('aria-live', 'polite');
+    pillText.setAttribute('aria-atomic', 'true');
     pillText.textContent = 'EcoPrompt';
     pillEst = document.createElement('span');
     pillEst.className = 'epc-pill-est';
@@ -462,7 +522,18 @@
 
     card = document.createElement('div');
     card.className = 'epc-card';
+    card.setAttribute('role', 'region');
+    card.setAttribute('aria-label', 'EcoPrompt Coach details');
     card.hidden = true;
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && cardOpen) {
+        cardOpen = false;
+        card.hidden = true;
+        pill.setAttribute('aria-expanded', 'false');
+        pill.focus();
+      }
+    });
 
     document.documentElement.appendChild(pill);
     document.documentElement.appendChild(card);
@@ -508,7 +579,7 @@
     return box;
   }
 
-  function applyCoachText(newText, toastPrefix) {
+  function applyCoachText(newText, toastPrefix, savingKind = 'apply') {
     if (!inputEl) return;
     const before = lastImpact;
     applyingPrompt = true;
@@ -517,8 +588,17 @@
     if (!res.ok) return;
     scheduleAnalyze.cancel();
     analyzeDraft();
+    let savingId = null;
+    const savedWh = savingKind === 'instant'
+      ? (before && before.energy ? before.energy.wh : 0)
+      : (before && lastImpact ? before.energy.wh - lastImpact.energy.wh : 0);
+    if (savedWh > 0) {
+      savingId = `sv_${Date.now()}_${++savingSeq}`;
+      sendSaving({ id: savingId, ts: Date.now(), kind: savingKind, savedWh });
+    }
     undoState = {
       text: res.previous,
+      savingId,
       message: toastPrefix + Core.changeNote(before, lastImpact)
     };
     if (cardOpen) {
@@ -530,7 +610,9 @@
   function undoCoachText() {
     if (!undoState || !inputEl) return;
     const prev = undoState.text;
+    const savingId = undoState.savingId;
     undoState = null;
+    if (savingId) sendUndoSaving(savingId);
     applyingPrompt = true;
     Sites.writeComposer(inputEl, prev, adapter ? adapter.insertStrategy : 'insertText');
     applyingPrompt = false;
@@ -560,7 +642,7 @@
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(instant.answer).catch(() => {});
       }
-      applyCoachText('', `⚡ Copied "${instant.answer}" — saved 100%`);
+      applyCoachText('', `⚡ Copied "${instant.answer}" — saved 100%`, 'instant');
     });
     box.append(head, sub, btn);
     return box;
@@ -598,7 +680,7 @@
     const summary = document.createElement('summary');
     summary.textContent = 'Why this number?';
     details.appendChild(summary);
-    for (const line of [why.modelLine, why.methodLine, why.thinkingLine, why.infraLine, why.clampLine]) {
+    for (const line of [why.modelLine, why.methodLine, why.thinkingLine, why.infraLine, why.clampLine, why.distributionLine]) {
       if (!line) continue;
       const p = document.createElement('p');
       p.className = 'epc-why-line';
@@ -626,6 +708,52 @@
     }
     details.addEventListener('toggle', () => positionOnFrame());
     return details;
+  }
+
+  function setSiteBudgetDial(mode) {
+    const host = location.hostname.toLowerCase().replace(/^www\./, '');
+    const nextDials = { ...(settings.budgetDials || {}), [host]: mode };
+    settings = { ...settings, budgetDials: nextDials };
+    try {
+      chrome.storage.sync.get('eco_settings', (data) => {
+        chrome.storage.sync.set({
+          eco_settings: { ...((data && data.eco_settings) || {}), budgetDials: nextDials }
+        });
+      });
+    } catch (err) {
+      /* storage unavailable */
+    }
+    if (cardOpen) {
+      renderCard();
+      positionUi();
+    }
+  }
+
+  function renderBudgetDialRow() {
+    if (!Core.BUDGET_DIAL_MODES) return null;
+    const active = globalThis.EcoPromptSettings.budgetDialFor(settings, location.hostname);
+    const wrap = document.createElement('div');
+    wrap.className = 'epc-dial';
+    const label = document.createElement('span');
+    label.className = 'epc-dial-label';
+    label.textContent = 'Budget Dial';
+    label.title = 'Automatically append a visible word cap on send when the prompt has none';
+    const group = document.createElement('div');
+    group.className = 'epc-dial-btns';
+    for (const [id, meta] of Object.entries(Core.BUDGET_DIAL_MODES)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'epc-dial-btn' + (active === id ? ' is-active' : '');
+      btn.dataset.dial = id;
+      btn.textContent = id === 'off' ? 'Off' : `≤${meta.words}w`;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setSiteBudgetDial(id);
+      });
+      group.appendChild(btn);
+    }
+    wrap.append(label, group);
+    return wrap;
   }
 
   function renderCard() {
@@ -670,6 +798,8 @@
       p.className = 'epc-card-empty';
       p.textContent = 'Start typing a prompt to see its footprint.';
       card.appendChild(p);
+      const dialEmpty = renderBudgetDialRow();
+      if (dialEmpty) card.appendChild(dialEmpty);
       return;
     }
 
@@ -687,8 +817,11 @@
       ? ` · ${EFFORT_NOTES[detectedEffort] || detectedEffort}${detectedMultiAgent ? ', several agents' : ''}`
       : '';
     const totalTokens = lastInputs ? lastInputs.inTokens : lastAnalysis.tokens;
+    const srcNote = modelSource === 'newer'
+      ? ` (${newerLabel || 'newer model'} isn't in catalog yet: showing at least ${lastImpact.model.name}'s low end)`
+      : (SOURCE_NOTES[modelSource] || '');
     title.textContent =
-      `${lastImpact.model.name}${SOURCE_NOTES[modelSource] || ''}${effortNote} · ${Core.formatCount(totalTokens)} tokens`;
+      `${lastImpact.model.name}${srcNote}${effortNote} · ${Core.formatCount(totalTokens)} tokens`;
     head.append(grade, title, makeCardActions());
     card.appendChild(head);
 
@@ -702,6 +835,13 @@
       est.textContent = desc.chipText;
       est.title = desc.noteReason;
       card.appendChild(est);
+    }
+
+    if (lastCalibrationLabel) {
+      const cal = document.createElement('p');
+      cal.className = 'epc-cal-note';
+      cal.textContent = `🎯 Expected answer length ${lastCalibrationLabel}`;
+      card.appendChild(cal);
     }
 
     if (attachmentCount > 0) {
@@ -746,6 +886,29 @@
       if (turnDesc) card.appendChild(renderTurnBlock(turnDesc));
     }
 
+    const tipCtx = {
+      engine,
+      modelId,
+      inTokens: totalTokens,
+      outTokens: lastInputs ? lastInputs.outTokensEst : lastAnalysis.outputEstimate.estimated,
+      taskTypeRaw: lastAnalysis.taskTypeRaw,
+      taskMultiplier: lastAnalysis.energyMultiplier,
+      effort: detectedEffort || settings.reasoningEffort,
+      thinkingOn: !!detectedEffort && detectedEffort !== 'none',
+      multiAgent: detectedMultiAgent,
+      floorOnly: detectedFloorOnly,
+      region: settings.regionKey,
+      embodied: settings.includeEmbodied !== false
+    };
+
+    const rightSize = Core.rightSizeSuggestion ? Core.rightSizeSuggestion(tipCtx) : null;
+    if (rightSize) {
+      const rs = document.createElement('p');
+      rs.className = 'epc-rightsize';
+      rs.textContent = `⚖️ ${rightSize.headline}`;
+      card.appendChild(rs);
+    }
+
     const saved = lastAnalysis.politeWords.totalTokensSaved;
     if (saved > 0) {
       const trim = document.createElement('p');
@@ -755,19 +918,6 @@
         `(${lastAnalysis.politeWords.found.length} found).`;
       card.appendChild(trim);
     }
-
-    const tipCtx = {
-      engine,
-      modelId,
-      inTokens: totalTokens,
-      outTokens: lastAnalysis.outputEstimate.estimated,
-      taskMultiplier: lastAnalysis.energyMultiplier,
-      effort: detectedEffort || settings.reasoningEffort,
-      thinkingOn: !!detectedEffort && detectedEffort !== 'none',
-      multiAgent: detectedMultiAgent,
-      region: settings.regionKey,
-      embodied: settings.includeEmbodied !== false
-    };
 
     for (const tip of lastAnalysis.tips.slice(0, 3)) {
       const tipEl = document.createElement('div');
@@ -794,6 +944,9 @@
       }
       card.appendChild(tipEl);
     }
+
+    const dialRow = renderBudgetDialRow();
+    if (dialRow) card.appendChild(dialRow);
 
     if (lastReceipt) {
       card.appendChild(renderReceiptBlock(lastReceipt));
@@ -1103,22 +1256,46 @@
     }
   });
 
-  /** Enter or a send button: price the draft now, record it once the send is confirmed. */
+  /** Enter or a send button: apply opt-in Budget Dial visibly, price the draft, and record once confirmed. */
   function sendCandidate() {
     if (!siteOn()) return;
+    let dialApplied = null;
+    let preDialWh = null;
+    if (inputEl && Core.applyBudgetDial && !isReplyStreaming()) {
+      const dialMode = globalThis.EcoPromptSettings.budgetDialFor(settings, location.hostname);
+      if (dialMode !== 'off') {
+        scheduleAnalyze.cancel();
+        analyzeDraft();
+        preDialWh = lastImpact ? lastImpact.energy.wh : null;
+        const dialed = Core.applyBudgetDial(getDraftText(inputEl), dialMode);
+        if (dialed.applied) {
+          applyingPrompt = true;
+          Sites.writeComposer(inputEl, dialed.text, adapter ? adapter.insertStrategy : 'insertText');
+          applyingPrompt = false;
+          dialApplied = dialMode;
+        }
+      }
+    }
     // Recompute synchronously so we record the final draft, not a stale one.
     scheduleAnalyze.cancel();
     analyzeDraft();
     if (!lastImpact || !lastInputs) return;
+    const dialSavedWh = dialApplied && preDialWh !== null && preDialWh > lastImpact.energy.wh
+      ? preDialWh - lastImpact.energy.wh
+      : 0;
+    const inputs = dialApplied
+      ? { ...lastInputs, flags: { ...(lastInputs.flags || {}), budgetDial: dialApplied } }
+      : lastInputs;
     sends.candidate({
-      inputs: lastInputs,
+      inputs,
       impact: lastImpact,
       ts: Date.now(),
+      dialSavedWh,
       assistantBaseline: assistantNodes().length
     });
   }
 
-  function recordSend({ inputs, impact, ts, assistantBaseline, allowSameNode = false }) {
+  function recordSend({ inputs, impact, ts, dialSavedWh = 0, assistantBaseline, allowSameNode = false }) {
     if (ts - lastRecordTs < 1000) return; // Enter + click double-fire guard
     lastRecordTs = ts;
     undoState = null;
@@ -1134,6 +1311,9 @@
         chrome.runtime.sendMessage({ type: 'eco:record', entry }).catch(() => {});
       } catch (err) {
         /* the extension was reloaded: this page's script can't reach it */
+      }
+      if (dialSavedWh > 0) {
+        sendSaving({ id: `sv_dial_${ts}`, ts, kind: 'budget_dial', savedWh: dialSavedWh });
       }
     }
     const baseline = Number.isFinite(assistantBaseline) ? assistantBaseline : Math.max(0, assistantNodes().length - 1);
@@ -1370,7 +1550,9 @@
     // The bundle carries the data and its precomputed coefficients: no
     // fetch, no fitting at start-up (PLAN.md Step 13).
     ({ engine, converters: conv } = Core.createBundledEngine());
-    settings = globalThis.EcoPromptSettings.resolve(await loadSettings(), engine);
+    const [saved, cal] = await Promise.all([loadSettings(), loadCalibration()]);
+    settings = globalThis.EcoPromptSettings.resolve(saved, engine);
+    calibrationState = cal;
     catalogIds = engine.listModels({ includeReference: true }).map((m) => m.id);
     resolveModel();
     refreshConversation();
@@ -1389,7 +1571,7 @@
       });
     }
 
-    // Live settings updates from the options page.
+    // Live settings + calibration updates.
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === 'sync' && changes.eco_settings) {
         settings = globalThis.EcoPromptSettings.resolve(changes.eco_settings.newValue, engine);
@@ -1398,6 +1580,10 @@
         resolveModel();
         applyPillVisibility();
         analyzeDraft();
+      }
+      if (area === 'local' && changes[History.CAL_KEY] && Core.sanitizeCalibrationState) {
+        calibrationState = Core.sanitizeCalibrationState(changes[History.CAL_KEY].newValue);
+        if (inputEl) analyzeDraft();
       }
     });
 
@@ -1413,13 +1599,6 @@
     }
     window.addEventListener('resize', positionOnFrame);
     document.addEventListener('click', onDocumentClick, true);
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && cardOpen) {
-        cardOpen = false;
-        card.hidden = true;
-        pill.setAttribute('aria-expanded', 'false');
-      }
-    });
     document.addEventListener('focusin', () => scheduleScan());
   }
 
