@@ -6,8 +6,18 @@
   <meta name="description" content="EcoPrompt Coach — know what your AI queries really cost the planet, in units you actually understand. Energy, water and carbon estimates built on peer-reviewed 2025 research.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#10B981">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="EcoPrompt Coach">
+  <meta property="og:title" content="EcoPrompt Coach — Know what your AI really costs the planet">
+  <meta property="og:description" content="Turn AI watt-hours into phone charges, kettle boils, and car meters — 100% local, offline-ready, and grounded in peer-reviewed research.">
+  <meta property="og:url" content="https://moseskolleh.github.io/promptcoach/">
+  <meta property="og:image" content="https://moseskolleh.github.io/promptcoach/favicon.svg">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="EcoPrompt Coach — Know what your AI really costs the planet">
+  <meta name="twitter:description" content="Turn AI watt-hours into phone charges, kettle boils, and car meters — 100% local, offline-ready, and grounded in peer-reviewed research.">
   <title>EcoPrompt Coach — Know what your AI really costs the planet</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -24,6 +34,7 @@
         <a href="#compare">Compare</a>
         <a href="#models">Models</a>
         <a href="#library">Library</a>
+        <a href="#teams">Teams</a>
         <a href="#methodology">Methodology</a>
       </div>
       <div class="header-actions">
@@ -203,6 +214,8 @@
                 </ul>
               </div>
 
+              <p class="card-soft rightsize-banner hidden" id="web-rightsize"></p>
+
               <details class="why-drawer card-soft" id="why-drawer">
                 <summary>🔬 Why this number?</summary>
                 <p class="why-line" id="why-model"></p>
@@ -343,8 +356,89 @@
       </div>
     </section>
 
-    <!-- ============================ 6. Methodology ============================ -->
-    <section class="section" id="methodology" aria-labelledby="methodology-title">
+    <!-- ============================ 6. Teams & Personal History ============================ -->
+    <section class="section" id="teams" aria-labelledby="teams-title">
+      <div class="section-inner">
+        <header class="section-head">
+          <h2 id="teams-title">👥 Team &amp; Personal Rollup</h2>
+          <p class="section-sub">Drop in 1+ <strong>Export team file</strong> summaries (or your own extension JSON export) to view totals, trends, and a sustainability-report CSV — 100% in your browser with zero server and zero data custody.</p>
+        </header>
+
+        <div class="card team-dropzone" id="team-dropzone">
+          <p class="team-drop-title">📂 Drop <code>ecoprompt-team-*.json</code> or history JSON files here</p>
+          <p class="team-drop-sub">Team files carry calendar-day totals only — no prompt text, no URLs, and per-member rows stay hidden below 5 contributors.</p>
+          <div class="team-drop-actions">
+            <button type="button" class="btn btn-primary" id="team-drop-btn">⬆️ Choose JSON files</button>
+            <button type="button" class="btn btn-secondary hidden" id="team-export-csv-btn">⬇️ Export report CSV</button>
+            <button type="button" class="btn btn-ghost hidden" id="team-clear-btn">Clear</button>
+            <input type="file" id="team-files-input" accept=".json,application/json" multiple class="visually-hidden" aria-hidden="true" tabindex="-1">
+          </div>
+        </div>
+
+        <p class="explorer-note" id="team-empty">No files loaded yet. In the browser extension, open the <strong>Impact</strong> tab and click <strong>Export team file</strong>.</p>
+
+        <div class="team-dashboard hidden" id="team-dashboard">
+          <p class="card-soft team-summary-banner" id="team-summary-text"></p>
+
+          <div class="metric-cards team-stat-cards">
+            <div class="metric-card">
+              <div class="metric-head"><span class="metric-emoji" aria-hidden="true">📊</span><span class="metric-name">Queries</span></div>
+              <p class="metric-primary" id="team-stat-queries"></p>
+              <p class="metric-secondary" id="team-stat-queries-sub"></p>
+            </div>
+            <div class="metric-card metric-energy">
+              <div class="metric-head"><span class="metric-emoji" aria-hidden="true">⚡</span><span class="metric-name">Energy</span></div>
+              <p class="metric-primary" id="team-stat-energy"></p>
+              <p class="metric-secondary" id="team-stat-energy-sub"></p>
+            </div>
+            <div class="metric-card metric-water">
+              <div class="metric-head"><span class="metric-emoji" aria-hidden="true">💧</span><span class="metric-name">Water</span></div>
+              <p class="metric-primary" id="team-stat-water"></p>
+              <p class="metric-secondary" id="team-stat-water-sub"></p>
+            </div>
+            <div class="metric-card metric-carbon">
+              <div class="metric-head"><span class="metric-emoji" aria-hidden="true">🌍</span><span class="metric-name">Carbon</span></div>
+              <p class="metric-primary" id="team-stat-carbon"></p>
+              <p class="metric-secondary" id="team-stat-carbon-sub"></p>
+            </div>
+          </div>
+
+          <div class="team-split">
+            <div class="card">
+              <h3>Eco-grade distribution</h3>
+              <div class="team-grade-bars" id="team-grade-bars"></div>
+            </div>
+            <div class="card">
+              <h3>By provider family</h3>
+              <ul class="team-family-list" id="team-family-list"></ul>
+            </div>
+          </div>
+
+          <div class="card team-contributors-card">
+            <h3>Contributor privacy boundary</h3>
+            <p class="explorer-note" id="team-contributors-note"></p>
+            <div class="table-scroll hidden" id="team-contributors-wrap">
+              <table class="compare-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Contributor</th>
+                    <th scope="col">Queries</th>
+                    <th scope="col">Active days</th>
+                    <th scope="col">Energy</th>
+                    <th scope="col">Water</th>
+                    <th scope="col">Carbon</th>
+                  </tr>
+                </thead>
+                <tbody id="team-contributors-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ 7. Methodology ============================ -->
+    <section class="section section-alt" id="methodology" aria-labelledby="methodology-title">
       <div class="section-inner methodology">
         <header class="section-head">
           <h2 id="methodology-title">🔬 Methodology</h2>

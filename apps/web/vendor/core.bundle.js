@@ -982,15 +982,18 @@ class ImpactEngine {
       // Thinking switched off (effort none) leaves a plain answer: a point.
       const rangeOnly = highTokens > 0;
       range = { lowWh: lowWh * taskMult, highWh: highWh * taskMult, rangeOnly, floor: false };
-      if (options.multiAgent === true) {
-        // Several agents answer at once and nobody documents how many: one
-        // agent's low end is all that is known, so the figure is a floor
-        // (PLAN.md Step 3).
+      if (options.multiAgent === true || options.floorOnly === true) {
+        // Several agents or an unknown newer generation: the catalog's low end
+        // is all that is known, so the figure is a floor (PLAN.md Steps 3 & 31).
         range = { lowWh: range.lowWh, highWh: null, rangeOnly: true, floor: true };
         energyWh = range.lowWh;
       } else if (rangeOnly) {
         energyWh = Math.sqrt(range.lowWh * range.highWh);
       }
+    } else if (options.floorOnly === true) {
+      const refLow = Math.max(0.001, energyWh * Math.max(0.2, 1 - relStd * 2));
+      range = { lowWh: refLow, highWh: null, rangeOnly: true, floor: true };
+      energyWh = refLow;
     }
     const energyKwh = energyWh / 1000;
     const scale = (value, wh) => (energyWh > 0 ? (value * wh) / energyWh : 0);
@@ -1494,11 +1497,11 @@ const FAMILY_MODES = {
 // Opus 5.6, Gemini 5, Grok 5, DeepSeek V5, Muse 2 (PLAN.md Step 6).
 const MODEL_LINES = [
   { family: 'openai', line: 'gpt', labels: [/\b(?:gpt|chatgpt)[\s-]?(\d+(?:\.\d+)?)(?![\d.])/gi], id: /^gpt-(\d+(?:\.\d+)?)(?=-|$)/ },
-  { family: 'anthropic', line: 'claude', labels: [/\bclaude[\s-]*(\d+(?:\.\d+)?)(?![\d.])/gi], id: claudeVersion(null) },
   { family: 'anthropic', line: 'opus', labels: lineLabels('opus'), id: claudeVersion('opus') },
   { family: 'anthropic', line: 'sonnet', labels: lineLabels('sonnet'), id: claudeVersion('sonnet') },
   { family: 'anthropic', line: 'haiku', labels: lineLabels('haiku'), id: claudeVersion('haiku') },
   { family: 'anthropic', line: 'fable', labels: lineLabels('fable'), id: claudeVersion('fable') },
+  { family: 'anthropic', line: 'claude', labels: [/\bclaude[\s-]*(\d+(?:\.\d+)?)(?![\d.])/gi], id: claudeVersion(null) },
   {
     family: 'google',
     line: 'gemini',
@@ -1561,25 +1564,33 @@ function patternIds() {
   return ids;
 }
 
-/** The newest version of each model line among the given catalog ids. */
+/** The newest version and catalog id of each model line among the given catalog ids. */
 function newestVersions(modelIds) {
   const newest = {};
+  const newestId = {};
   for (const line of MODEL_LINES) {
     for (const id of modelIds) {
       const m = line.id.exec(id);
       if (!m) continue;
       const v = parseVersion(m[1]);
-      if (!newest[line.line] || compareVersions(v, newest[line.line]) > 0) newest[line.line] = v;
+      const cmp = newest[line.line] ? compareVersions(v, newest[line.line]) : 1;
+      // On bare 'claude' version ties (5.5), prefer claude-sonnet-5-5 (the standard tier).
+      const preferTie = cmp === 0 && line.line === 'claude' && id.includes('sonnet');
+      if (cmp > 0 || preferTie) {
+        newest[line.line] = v;
+        newestId[line.line] = id;
+      }
     }
   }
-  return newest;
+  return { newest, newestId };
 }
 
 /**
  * The first label that names a later generation than the catalog's newest
- * in its line, or null. A line with no catalog version fails closed on any.
+ * in its line, along with the newest catalog id in that line for Step 31's
+ * lower-bound floor, or null. A line with no catalog version fails closed on any.
  */
-function laterGeneration(family, items, newest) {
+function laterGeneration(family, items, { newest, newestId }, idSet) {
   for (const line of MODEL_LINES) {
     if (line.family !== family) continue;
     for (const item of items) {
@@ -1587,7 +1598,17 @@ function laterGeneration(family, items, newest) {
         re.lastIndex = 0;
         for (const m of item.text.matchAll(re)) {
           const top = newest[line.line];
-          if (!top || compareVersions(parseVersion(m[1]), top) > 0) return item.text;
+          if (!top || compareVersions(parseVersion(m[1]), top) > 0) {
+            let floorModelId = newestId[line.line] || null;
+            if (line.line === 'gemini') {
+              if (/\bflash[\s-]*lite\b/i.test(item.text) && idSet.has('gemini-3.5-flash-lite')) {
+                floorModelId = 'gemini-3.5-flash-lite';
+              } else if (/\bflash\b/i.test(item.text) && idSet.has('gemini-3.8-flash')) {
+                floorModelId = 'gemini-3.8-flash';
+              }
+            }
+            return { text: item.text, line: line.line, floorModelId };
+          }
         }
       }
     }
@@ -1633,8 +1654,9 @@ function familyForHost(hostname) {
  * @param {string} [opts.family]  override the family (demo pages, unknown hosts)
  * @param {string[]} [opts.modelIds]  the catalog's ids, for the fail-closed
  *        check; defaults to the ids the detector itself can return
- * @returns {{modelId:string|null, effort:string|null, multiAgent:boolean,
- *            matchedText:string, source:string, unknownGeneration?:boolean}|null}
+ * @returns {{modelId:string|null, floorModelId?:string|null, line?:string,
+ *            effort:string|null, multiAgent:boolean, matchedText:string,
+ *            source:string, unknownGeneration?:boolean}|null}
  *          modelId null with an effort means a mode with no model of its own
  *          (claude.ai's "Extra high"); the caller pairs it with the site
  *          default. null means nothing on the page was recognised.
@@ -1651,11 +1673,20 @@ function detectModelFromLabels(hostname, labels, opts = {}) {
 
   // Fail closed first. A label naming a later generation than the catalog
   // carries must not fall through to an older, cheaper sibling or to a mode
-  // that implies one.
-  const newest = newestVersions(Array.isArray(opts.modelIds) ? opts.modelIds : patternIds());
-  const later = laterGeneration(family, items, newest);
+  // that implies one; instead it supplies floorModelId for Step 31's floor.
+  const knownIds = Array.isArray(opts.modelIds) ? opts.modelIds : patternIds();
+  const later = laterGeneration(family, items, newestVersions(knownIds), new Set(knownIds));
   if (later !== null) {
-    return { modelId: null, effort: null, multiAgent: false, matchedText: later, source: 'unknown-generation', unknownGeneration: true };
+    return {
+      modelId: null,
+      floorModelId: later.floorModelId,
+      line: later.line,
+      effort: null,
+      multiAgent: false,
+      matchedText: later.text,
+      source: 'unknown-generation',
+      unknownGeneration: true
+    };
   }
 
   let model = null;
@@ -2704,6 +2735,221 @@ if (typeof globalThis !== 'undefined') {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = AnalyzerModule;
 }
+
+// ---- calibration.js ----
+// EcoPrompt Coach Core — Self-Calibrating Output Estimates (PLAN.md Step 21)
+//
+// Pre-send output length is the widest prior in per-query estimation. Once
+// the response observer (Step 18) measures real reply lengths (`outTokensObs`),
+// this module maintains a clipped EWMA of `log(observed / estimated)` per
+// (provider family × task type), entirely on-device with zero prompt text.
+//
+// Becomes active after 5 observed samples in a bucket and tracks median
+// absolute percentage error before vs. after calibration.
+'use strict';
+
+(function (root) {
+  const CALIBRATION_MIN_SAMPLES = 5;
+  const CALIBRATION_ALPHA = 0.3;
+  const CALIBRATION_CLIP_LOG = Math.log(4); // [0.25x, 4.0x] outlier guard
+  const CALIBRATION_MAX_PAIRS = 30;
+
+  function getCore() {
+    if (root && root.EcoPromptCore) return root.EcoPromptCore;
+    return require('./calculator');
+  }
+
+  function clampNum(v, lo, hi) {
+    return Math.min(hi, Math.max(lo, v));
+  }
+
+  function isPosNum(x) {
+    return typeof x === 'number' && Number.isFinite(x) && x > 0;
+  }
+
+  function resolveBucketFamily(hostOrFamily) {
+    const raw = String(hostOrFamily || '').trim().toLowerCase();
+    if (!raw) return 'default';
+    const Core = getCore();
+    if (Core && typeof Core.familyForHost === 'function') {
+      const fam = Core.familyForHost(raw);
+      if (fam) return fam;
+    }
+    return /^[\w.-]{1,40}$/.test(raw) ? raw : 'default';
+  }
+
+  function calibrationBucketKey(hostOrFamily, taskType) {
+    const fam = resolveBucketFamily(hostOrFamily);
+    const task = typeof taskType === 'string' && /^[\w-]{1,40}$/.test(taskType) ? taskType : 'GENERAL';
+    return `${fam}|${task}`;
+  }
+
+  function createCalibrationState() {
+    return { v: 1, buckets: {} };
+  }
+
+  function sanitizeCalibrationState(raw) {
+    if (!raw || typeof raw !== 'object' || raw.v !== 1 || !raw.buckets || typeof raw.buckets !== 'object') {
+      return createCalibrationState();
+    }
+    const buckets = {};
+    for (const [key, b] of Object.entries(raw.buckets)) {
+      if (!/^[\w.-]{1,40}\|[\w-]{1,40}$/.test(key) || !b || typeof b !== 'object') continue;
+      const samples = Number.isFinite(b.samples) && b.samples > 0 ? Math.round(b.samples) : 0;
+      const ewmaLog = typeof b.ewmaLog === 'number' && Number.isFinite(b.ewmaLog)
+        ? clampNum(b.ewmaLog, -CALIBRATION_CLIP_LOG, CALIBRATION_CLIP_LOG)
+        : 0;
+      if (!samples) continue;
+      const pairs = Array.isArray(b.pairs)
+        ? b.pairs
+            .filter((p) => Array.isArray(p) && isPosNum(p[0]) && isPosNum(p[1]))
+            .slice(-CALIBRATION_MAX_PAIRS)
+            .map((p) => [Math.round(p[0]), Math.round(p[1])])
+        : [];
+      buckets[key] = { samples, ewmaLog, pairs };
+    }
+    return { v: 1, buckets };
+  }
+
+  /**
+   * Incorporate one observed answer token count alongside its pre-send raw
+   * heuristic estimate (`outTokensEst`). Returns a new sanitized state.
+   */
+  function recordCalibrationSample(state, { host, family, taskType = 'GENERAL', outTokensEst, outTokensObs } = {}) {
+    const clean = sanitizeCalibrationState(state);
+    if (!isPosNum(outTokensEst) || !isPosNum(outTokensObs)) return clean;
+    const key = calibrationBucketKey(family || host, taskType);
+    const logRatio = clampNum(Math.log(outTokensObs / outTokensEst), -CALIBRATION_CLIP_LOG, CALIBRATION_CLIP_LOG);
+    const prev = clean.buckets[key];
+    const samples = (prev ? prev.samples : 0) + 1;
+    const ewmaLog = prev
+      ? (1 - CALIBRATION_ALPHA) * prev.ewmaLog + CALIBRATION_ALPHA * logRatio
+      : logRatio;
+    const pairs = [...(prev ? prev.pairs : []), [Math.round(outTokensEst), Math.round(outTokensObs)]]
+      .slice(-CALIBRATION_MAX_PAIRS);
+    return {
+      v: 1,
+      buckets: {
+        ...clean.buckets,
+        [key]: { samples, ewmaLog, pairs }
+      }
+    };
+  }
+
+  /**
+   * Look up the personal multiplier for `(family/host × taskType)`.
+   * Active once `samples >= CALIBRATION_MIN_SAMPLES` (5).
+   */
+  function calibrationFactor(state, { host, family, taskType = 'GENERAL' } = {}) {
+    const clean = sanitizeCalibrationState(state);
+    const key = calibrationBucketKey(family || host, taskType);
+    const bucket = clean.buckets[key];
+    if (!bucket) return { active: false, factor: 1, samples: 0, key };
+    if (bucket.samples < CALIBRATION_MIN_SAMPLES) {
+      return { active: false, factor: 1, samples: bucket.samples, key };
+    }
+    const factor = clampNum(Math.exp(bucket.ewmaLog), 0.25, 4);
+    return { active: true, factor, samples: bucket.samples, key };
+  }
+
+  /**
+   * Scale an analyzer `outputEstimate` (`{ estimated, min, max }`) when the
+   * bucket is calibrated and the prompt has no explicit length budget.
+   */
+  function applyOutputCalibration(outputEstimate, state, { host, family, taskType = 'GENERAL', explicitBudget = false } = {}) {
+    if (!outputEstimate || explicitBudget) return outputEstimate;
+    const cal = calibrationFactor(state, { host, family, taskType });
+    if (!cal.active) return outputEstimate;
+    const scaleTok = (n) => Math.max(1, Math.round(n * cal.factor));
+    return {
+      ...outputEstimate,
+      uncalibrated: outputEstimate.estimated,
+      estimated: scaleTok(outputEstimate.estimated),
+      min: scaleTok(outputEstimate.min),
+      max: scaleTok(outputEstimate.max),
+      calibrated: {
+        samples: cal.samples,
+        factor: cal.factor,
+        label: `calibrated to your last ${cal.samples} answers`
+      }
+    };
+  }
+
+  function median(nums) {
+    if (!nums.length) return 0;
+    const sorted = nums.slice().sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
+  /**
+   * Local accuracy summary across active buckets: median absolute percentage
+   * error of uncalibrated heuristic vs. calibrated personal estimate.
+   */
+  function calibrationAccuracy(state) {
+    const clean = sanitizeCalibrationState(state);
+    const beforeErrs = [];
+    const afterErrs = [];
+    let totalSamples = 0;
+    let activeBuckets = 0;
+
+    for (const bucket of Object.values(clean.buckets)) {
+      totalSamples += bucket.samples;
+      if (bucket.samples < CALIBRATION_MIN_SAMPLES || !bucket.pairs.length) continue;
+      activeBuckets += 1;
+      const factor = clampNum(Math.exp(bucket.ewmaLog), 0.25, 4);
+      for (const [est, obs] of bucket.pairs) {
+        if (obs <= 0) continue;
+        beforeErrs.push(Math.abs(est - obs) / obs);
+        afterErrs.push(Math.abs(est * factor - obs) / obs);
+      }
+    }
+
+    if (!activeBuckets || !afterErrs.length) {
+      return {
+        active: false,
+        activeBuckets: 0,
+        totalSamples,
+        maeBeforePct: null,
+        maeAfterPct: null,
+        headline: totalSamples > 0
+          ? `Learning your reply lengths (${totalSamples}/${CALIBRATION_MIN_SAMPLES} observed answers to activate)`
+          : null
+      };
+    }
+
+    const maeBeforePct = Math.round(median(beforeErrs) * 100);
+    const maeAfterPct = Math.round(median(afterErrs) * 100);
+    return {
+      active: true,
+      activeBuckets,
+      totalSamples,
+      maeBeforePct,
+      maeAfterPct,
+      headline: `Calibrated to ${totalSamples} observed answers · median error ${maeBeforePct}% → ${maeAfterPct}%`
+    };
+  }
+
+  const CalibrationModule = {
+    CALIBRATION_MIN_SAMPLES,
+    CALIBRATION_ALPHA,
+    calibrationBucketKey,
+    createCalibrationState,
+    sanitizeCalibrationState,
+    recordCalibrationSample,
+    calibrationFactor,
+    applyOutputCalibration,
+    calibrationAccuracy
+  };
+
+  if (root) {
+    root.EcoPromptCore = root.EcoPromptCore || {};
+    Object.assign(root.EcoPromptCore, CalibrationModule);
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = CalibrationModule;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
 
 // ---- conversions.js ----
 // EcoPrompt Coach Core — Relatable Conversions
@@ -3778,7 +4024,7 @@ function savingPhrase(claim) {
  */
 function impactOptions(inputs = {}) {
   const tm = Number(inputs.taskMultiplier);
-  return {
+  const opts = {
     taskMultiplier: Number.isFinite(tm) && tm > 0 ? tm : 1,
     reasoningEffort: inputs.effort || undefined,
     thinkingOn: inputs.thinkingOn === true,
@@ -3786,6 +4032,8 @@ function impactOptions(inputs = {}) {
     regionKey: inputs.region && inputs.region !== 'default' ? inputs.region : undefined,
     includeEmbodied: inputs.embodied !== false
   };
+  if (inputs.floorOnly === true) opts.floorOnly = true;
+  return opts;
 }
 
 /**
@@ -4144,6 +4392,140 @@ function explainImpact(impact, engine = null) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Budget Dial (PLAN.md Step 24) + Send-Time Right-Sizing (PLAN.md Step 27)
+// ---------------------------------------------------------------------------
+
+const BUDGET_DIAL_MODES = Object.freeze({
+  off: Object.freeze({ id: 'off', label: 'Off', words: null }),
+  brief: Object.freeze({ id: 'brief', label: 'Brief (≤100w)', words: 100 }),
+  standard: Object.freeze({ id: 'standard', label: 'Standard (≤250w)', words: 250 }),
+  detailed: Object.freeze({ id: 'detailed', label: 'Detailed (≤500w)', words: 500 })
+});
+
+/**
+ * Apply the opt-in Budget Dial to a prompt before send (PLAN.md Step 24).
+ * Never double-budgets a prompt that already carries a length instruction,
+ * never modifies fenced code or translations, and skips instant 0 Wh queries.
+ */
+function applyBudgetDial(text, mode = 'off') {
+  const full = String(text || '');
+  const entry = BUDGET_DIAL_MODES[mode];
+  if (!entry || !entry.words || !full.trim() || /^\/\w*$/.test(full.trim())) {
+    return { text: full, applied: false, words: null };
+  }
+  if (/```/.test(full)) {
+    return { text: full, applied: false, words: null };
+  }
+  const A = presentAnalyzer();
+  const ctx = A.createPromptContext(full);
+  if (A.detectOutputBudget(ctx)) {
+    return { text: full, applied: false, words: null };
+  }
+  const taskInfo = A.detectTaskType(ctx);
+  if ((taskInfo && taskInfo.type) === 'TRANSLATION' || taskInfo === 'TRANSLATION') {
+    return { text: full, applied: false, words: null };
+  }
+  const rootCore = typeof globalThis !== 'undefined' && globalThis.EcoPromptCore ? globalThis.EcoPromptCore : null;
+  const instantSolver = (rootCore && rootCore.solveInstantQuery)
+    || (typeof require === 'function' ? require('./instant').solveInstantQuery : null);
+  if (typeof instantSolver === 'function' && instantSolver(full)) {
+    return { text: full, applied: false, words: null };
+  }
+  return {
+    text: withWordBudget(full, entry.words),
+    applied: true,
+    words: entry.words
+  };
+}
+
+const RIGHT_SIZE_SKIP_TASKS = new Set([
+  'CODE_GENERATION',
+  'DEBUGGING',
+  'AGENTIC_TASK',
+  'AGENTIC_WORKFLOW',
+  'IMAGE_GENERATION'
+]);
+const SMALL_MODEL_TASKS = new Set([
+  'TEXT_SUMMARIZATION',
+  'SUMMARIZATION',
+  'TRANSLATION',
+  'QUESTION_ANSWERING'
+]);
+
+/**
+ * Send-time right-size advice (PLAN.md Step 27):
+ * - Silent for code, debugging, image, and agentic workflows.
+ * - Suggests lowering effort on simple prompts when thinking can be turned down.
+ * - Suggests a smaller model on summarization / translation / Q&A (or short
+ *   general prompts) using range-honest `savingClaim` (never claiming a
+ *   percentage when estimated ranges overlap).
+ */
+function rightSizeSuggestion(ctx) {
+  if (!ctx || !ctx.engine || !ctx.modelId) return null;
+  const task = ctx.taskTypeRaw || 'GENERAL';
+  if (RIGHT_SIZE_SKIP_TASKS.has(task)) return null;
+
+  const model = ctx.engine.getModel(ctx.modelId);
+  if (!model) return null;
+  const current = ctx.engine.estimateImpact(impactRequest(ctx));
+  if (!current) return null;
+
+  const activeEffort = ctx.effort || model.defaultEffort || 'standard';
+  const highEfforts = new Set(['standard', 'high', 'xhigh', 'max']);
+
+  // 1. Effort downshift on short simple prompts when model is not locked to 'always'.
+  if (ctx.inTokens <= 80 && model.isReasoning && model.thinking !== 'always' && highEfforts.has(activeEffort)) {
+    const targetEffort = model.thinking === 'optional' ? 'none' : 'low';
+    const lighter = ctx.engine.estimateImpact(impactRequest({ ...ctx, effort: targetEffort, thinkingOn: targetEffort !== 'none' }));
+    if (lighter && lighter.energy.wh < current.energy.wh * 0.75) {
+      const claim = savingClaim(lighter, current);
+      if (claim) {
+        const targetLabel = targetEffort === 'none' ? 'Instant (no thinking)' : 'Low effort';
+        const phrase = claim.claim === 'percent'
+          ? `uses ${savingPhrase(claim)}`
+          : 'probably uses less energy (ranges overlap)';
+        return {
+          kind: 'effort',
+          targetEffort,
+          claim,
+          headline: `Thinking is at ${activeEffort} effort — ${targetLabel} ${phrase} on this short prompt.`
+        };
+      }
+    }
+  }
+
+  // 2. Model right-sizing on small-model tasks (or short general prompts) when using a frontier/large/always-thinking model.
+  const isSmallTask = SMALL_MODEL_TASKS.has(task) || (task === 'GENERAL' && ctx.inTokens <= 80);
+  if (!isSmallTask || (model.sizeClass === 'Small' && model.thinking !== 'always')) return null;
+
+  const candidates = ctx.engine.listModels().filter((m) => m.sizeClass === 'Small' && m.id !== ctx.modelId);
+  if (!candidates.length) return null;
+  const cmp = ctx.engine.compareModels({
+    modelIds: [...candidates.map((m) => m.id), ctx.modelId],
+    inputTokens: ctx.inTokens,
+    outputTokens: ctx.outTokens,
+    options: impactOptions(ctx)
+  });
+  const best = cmp.results.find((r) => r.model.id !== ctx.modelId);
+  if (!best) return null;
+  const claim = savingClaim(best, current);
+  if (!claim) return null;
+  if (claim.claim === 'percent' && claim.percentage < SWITCH_MIN_PERCENT) return null;
+
+  const taskLabel = task.toLowerCase().replace(/^text_/, '').replace(/_/g, ' ');
+  const headline = claim.claim === 'percent'
+    ? `${best.model.name} handles ${taskLabel} for ${savingPhrase(claim)}.`
+    : `${best.model.name} probably uses less energy than ${model.name} here (estimated ranges overlap).`;
+
+  return {
+    kind: 'model',
+    model: best.model,
+    claim,
+    headline
+  };
+}
+
 const PresentModule = {
   GRADE_COLORS,
   GRADE_DOTS,
@@ -4165,6 +4547,9 @@ const PresentModule = {
   describeConversationTurn,
   explainImpact,
   CARRY_OVER_SUMMARY_PROMPT,
+  BUDGET_DIAL_MODES,
+  applyBudgetDial,
+  rightSizeSuggestion,
   savingClaim,
   savingPercent,
   savingPhrase,
@@ -4375,6 +4760,432 @@ if (typeof module !== 'undefined' && module.exports) {
   }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = SdkModule;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+// ---- team.js ----
+// EcoPrompt Coach Core — Aggregate-Only Team File & Zero-Backend Rollup
+// (PLAN.md Steps 41 & 42)
+//
+// Produces and merges privacy-preserving summary files (`ecoprompt-team-v1`):
+//   • Calendar-day granularity only ('YYYY-MM-DD') — never sub-day timestamps
+//   • Totals by eco-grade, provider family, and calendar day — never per-query rows
+//   • Zero prompt text, zero URLs, zero conversation hashes
+//   • Synchronous SHA-256 content hash for integrity verification
+//   • Per-contributor breakdown hidden whenever fewer than 5 files are merged
+'use strict';
+
+(function (root) {
+  const TEAM_SCHEMA = 'ecoprompt-team-v1';
+  const TEAM_MIN_CONTRIBUTORS = 5;
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const TOKEN_RE = /^[\w.-]{1,60}$/;
+  const GRADES = ['A', 'B', 'C', 'D', 'E'];
+
+  function getCore() {
+    if (root && root.EcoPromptCore) return root.EcoPromptCore;
+    return require('./calculator');
+  }
+
+  // Pure-JS synchronous SHA-256 (FIPS 180-4) so integrity hashes work identically
+  // in Node, browser main thread, and offline file:// pages without async ceremony.
+  const SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ]);
+
+  function rotr(x, n) {
+    return (x >>> n) | (x << (32 - n));
+  }
+
+  function sha256Hex(str) {
+    const bytes = typeof TextEncoder !== 'undefined'
+      ? new TextEncoder().encode(str)
+      : Uint8Array.from(Buffer.from(str, 'utf8'));
+    const bitLenHi = Math.floor((bytes.length * 8) / 0x100000000);
+    const bitLenLo = (bytes.length * 8) >>> 0;
+    const padLen = ((bytes.length + 9 + 63) & ~63);
+    const buf = new Uint8Array(padLen);
+    buf.set(bytes);
+    buf[bytes.length] = 0x80;
+    const view = new DataView(buf.buffer);
+    view.setUint32(padLen - 8, bitLenHi, false);
+    view.setUint32(padLen - 4, bitLenLo, false);
+
+    let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    const w = new Uint32Array(64);
+
+    for (let off = 0; off < padLen; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        const ch = (e & f) ^ (~e & g);
+        const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+        const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const temp2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+    }
+
+    return [h0, h1, h2, h3, h4, h5, h6, h7]
+      .map((n) => n.toString(16).padStart(8, '0'))
+      .join('');
+  }
+
+  function localDate(ts) {
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function inferFamily(modelId, host) {
+    const id = String(modelId || '').toLowerCase();
+    if (/^(?:gpt-|o\d)/.test(id)) return 'openai';
+    if (id.startsWith('claude-')) return 'anthropic';
+    if (id.startsWith('gemini-') || id.startsWith('gemma-')) return 'google';
+    if (id.startsWith('mistral-')) return 'mistral';
+    if (id.startsWith('deepseek-')) return 'deepseek';
+    if (id.startsWith('grok-')) return 'xai';
+    if (id.startsWith('muse-') || id.startsWith('llama-')) return 'meta';
+    if (id.startsWith('kimi-')) return 'moonshot';
+    if (id.startsWith('glm-')) return 'zai';
+    if (id.startsWith('qwen')) return 'alibaba';
+    const Core = getCore();
+    const byHost = Core && typeof Core.familyForHost === 'function' ? Core.familyForHost(host) : null;
+    return byHost || 'other';
+  }
+
+  function isCount(x) {
+    return typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  }
+
+  function canonicalPayload(fileWithoutHash) {
+    const { contentHash, ...rest } = fileWithoutHash;
+    return JSON.stringify(rest);
+  }
+
+  /**
+   * Build an aggregate-only `ecoprompt-team-v1` object from history rows.
+   * Strips all per-query rows, sub-day timestamps, conversation keys, and any
+   * unknown properties.
+   */
+  function buildTeamFile(input, opts = {}) {
+    const Core = getCore();
+    const rawRows = Array.isArray(input)
+      ? input
+      : (input && Array.isArray(input.queries) ? input.queries : []);
+
+    const valid = rawRows.filter((r) => r && typeof r === 'object' && Number.isFinite(r.ts) && r.ts > 0 && isCount(r.energyWh));
+    const byGrade = { A: 0, B: 0, C: 0, D: 0, E: 0 };
+    const byFamily = {};
+    const dayGroups = {};
+
+    for (const r of valid) {
+      const date = localDate(r.ts);
+      if (opts.fromDate && date < opts.fromDate) continue;
+      if (opts.toDate && date > opts.toDate) continue;
+      (dayGroups[date] = dayGroups[date] || []).push(r);
+      if (GRADES.includes(r.grade)) byGrade[r.grade] += 1;
+      const fam = inferFamily(r.modelId, r.host);
+      if (!byFamily[fam]) byFamily[fam] = { queries: 0, energyWh: 0, waterMl: 0, carbonG: 0 };
+      byFamily[fam].queries += 1;
+      byFamily[fam].energyWh += Number(r.energyWh) || 0;
+      byFamily[fam].waterMl += Number(r.waterMl) || 0;
+      byFamily[fam].carbonG += Number(r.carbonG) || 0;
+    }
+
+    const dates = Object.keys(dayGroups).sort();
+    const filteredRows = dates.flatMap((d) => dayGroups[d]);
+    const rawTotals = Core.aggregateImpacts(filteredRows);
+
+    // Keep observed accuracy totals without leaking arbitrary host strings.
+    const totals = {
+      queries: rawTotals.queries,
+      energyWh: rawTotals.energyWh,
+      waterMl: rawTotals.waterMl,
+      carbonG: rawTotals.carbonG
+    };
+    if (rawTotals.range) totals.range = rawTotals.range;
+    if (rawTotals.observed) {
+      totals.observed = {
+        queries: rawTotals.observed.queries,
+        outTokensEst: rawTotals.observed.outTokensEst,
+        outTokensObs: rawTotals.observed.outTokensObs,
+        energyWhEst: rawTotals.observed.energyWhEst,
+        energyWhObs: rawTotals.observed.energyWhObs
+      };
+    }
+
+    const byDay = {};
+    for (const d of dates) {
+      const dayAgg = Core.aggregateImpacts(dayGroups[d]);
+      const item = {
+        queries: dayAgg.queries,
+        energyWh: dayAgg.energyWh,
+        waterMl: dayAgg.waterMl,
+        carbonG: dayAgg.carbonG
+      };
+      if (dayAgg.range) item.range = dayAgg.range;
+      byDay[d] = item;
+    }
+
+    const exportedDate = DATE_RE.test(opts.exportedDate || '') ? opts.exportedDate : localDate(Date.now());
+    const base = {
+      schema: TEAM_SCHEMA,
+      v: 1,
+      exportedDate,
+      fromDate: dates[0] || null,
+      toDate: dates[dates.length - 1] || null,
+      activeDays: dates.length,
+      totals,
+      byGrade,
+      byFamily,
+      byDay
+    };
+    return {
+      ...base,
+      contentHash: sha256Hex(canonicalPayload(base))
+    };
+  }
+
+  /**
+   * Validate and sanitize an untrusted JSON object as a team file (or convert
+   * a personal extension history export `{ queries: [...] }` on the fly).
+   * Returns null if invalid.
+   */
+  function parseTeamOrHistoryFile(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    if (Array.isArray(raw.queries)) {
+      return buildTeamFile(raw.queries);
+    }
+    if (raw.schema !== TEAM_SCHEMA || raw.v !== 1 || !raw.totals || typeof raw.totals !== 'object') {
+      return null;
+    }
+    const cleanGrade = { A: 0, B: 0, C: 0, D: 0, E: 0 };
+    if (raw.byGrade && typeof raw.byGrade === 'object') {
+      for (const g of GRADES) {
+        if (isCount(raw.byGrade[g])) cleanGrade[g] = Math.round(raw.byGrade[g]);
+      }
+    }
+    const cleanFamily = {};
+    if (raw.byFamily && typeof raw.byFamily === 'object') {
+      for (const [fam, v] of Object.entries(raw.byFamily)) {
+        if (!TOKEN_RE.test(fam) || !v || typeof v !== 'object') continue;
+        cleanFamily[fam] = {
+          queries: isCount(v.queries) ? Math.round(v.queries) : 0,
+          energyWh: isCount(v.energyWh) ? v.energyWh : 0,
+          waterMl: isCount(v.waterMl) ? v.waterMl : 0,
+          carbonG: isCount(v.carbonG) ? v.carbonG : 0
+        };
+      }
+    }
+    const cleanDay = {};
+    if (raw.byDay && typeof raw.byDay === 'object') {
+      for (const [d, v] of Object.entries(raw.byDay)) {
+        if (!DATE_RE.test(d) || !v || typeof v !== 'object') continue;
+        const item = {
+          queries: isCount(v.queries) ? Math.round(v.queries) : 0,
+          energyWh: isCount(v.energyWh) ? v.energyWh : 0,
+          waterMl: isCount(v.waterMl) ? v.waterMl : 0,
+          carbonG: isCount(v.carbonG) ? v.carbonG : 0
+        };
+        if (v.range && typeof v.range === 'object' && isCount(v.range.lowWh)) {
+          item.range = {
+            lowWh: v.range.lowWh,
+            highWh: isCount(v.range.highWh) ? v.range.highWh : null,
+            lowMl: isCount(v.range.lowMl) ? v.range.lowMl : 0,
+            highMl: isCount(v.range.highMl) ? v.range.highMl : null,
+            lowG: isCount(v.range.lowG) ? v.range.lowG : 0,
+            highG: isCount(v.range.highG) ? v.range.highG : null
+          };
+        }
+        cleanDay[d] = item;
+      }
+    }
+    const dates = Object.keys(cleanDay).sort();
+    const t = raw.totals;
+    const totals = {
+      queries: isCount(t.queries) ? Math.round(t.queries) : 0,
+      energyWh: isCount(t.energyWh) ? t.energyWh : 0,
+      waterMl: isCount(t.waterMl) ? t.waterMl : 0,
+      carbonG: isCount(t.carbonG) ? t.carbonG : 0
+    };
+    if (t.range && typeof t.range === 'object' && isCount(t.range.lowWh)) {
+      totals.range = {
+        lowWh: t.range.lowWh,
+        highWh: isCount(t.range.highWh) ? t.range.highWh : null,
+        lowMl: isCount(t.range.lowMl) ? t.range.lowMl : 0,
+        highMl: isCount(t.range.highMl) ? t.range.highMl : null,
+        lowG: isCount(t.range.lowG) ? t.range.lowG : 0,
+        highG: isCount(t.range.highG) ? t.range.highG : null
+      };
+    }
+    if (t.observed && typeof t.observed === 'object' && isCount(t.observed.queries)) {
+      totals.observed = {
+        queries: Math.round(t.observed.queries),
+        outTokensEst: isCount(t.observed.outTokensEst) ? Math.round(t.observed.outTokensEst) : 0,
+        outTokensObs: isCount(t.observed.outTokensObs) ? Math.round(t.observed.outTokensObs) : 0,
+        energyWhEst: isCount(t.observed.energyWhEst) ? t.observed.energyWhEst : 0,
+        energyWhObs: isCount(t.observed.energyWhObs) ? t.observed.energyWhObs : 0
+      };
+    }
+    const base = {
+      schema: TEAM_SCHEMA,
+      v: 1,
+      exportedDate: DATE_RE.test(raw.exportedDate || '') ? raw.exportedDate : localDate(Date.now()),
+      fromDate: DATE_RE.test(raw.fromDate || '') ? raw.fromDate : (dates[0] || null),
+      toDate: DATE_RE.test(raw.toDate || '') ? raw.toDate : (dates[dates.length - 1] || null),
+      activeDays: dates.length,
+      totals,
+      byGrade: cleanGrade,
+      byFamily: cleanFamily,
+      byDay: cleanDay
+    };
+    const expectedHash = sha256Hex(canonicalPayload(base));
+    return {
+      ...base,
+      contentHash: typeof raw.contentHash === 'string' ? raw.contentHash : expectedHash,
+      hashValid: typeof raw.contentHash === 'string' ? raw.contentHash === expectedHash : true
+    };
+  }
+
+  /**
+   * Merge N team files (or personal history exports) offline in the browser.
+   * Per-contributor rows are omitted (`null`) whenever `contributors < 5`.
+   */
+  function mergeTeamFiles(rawFiles) {
+    const Core = getCore();
+    const files = (Array.isArray(rawFiles) ? rawFiles : []).map(parseTeamOrHistoryFile).filter(Boolean);
+    const byGrade = { A: 0, B: 0, C: 0, D: 0, E: 0 };
+    const byFamily = {};
+    const dayBuckets = {};
+
+    for (const f of files) {
+      for (const g of GRADES) byGrade[g] += f.byGrade[g] || 0;
+      for (const [fam, v] of Object.entries(f.byFamily)) {
+        if (!byFamily[fam]) byFamily[fam] = { queries: 0, energyWh: 0, waterMl: 0, carbonG: 0 };
+        byFamily[fam].queries += v.queries;
+        byFamily[fam].energyWh += v.energyWh;
+        byFamily[fam].waterMl += v.waterMl;
+        byFamily[fam].carbonG += v.carbonG;
+      }
+      for (const [d, v] of Object.entries(f.byDay)) {
+        (dayBuckets[d] = dayBuckets[d] || []).push(v);
+      }
+    }
+
+    const dates = Object.keys(dayBuckets).sort();
+    const byDay = {};
+    for (const d of dates) {
+      byDay[d] = Core.aggregateImpacts(dayBuckets[d]);
+    }
+    const totals = Core.aggregateImpacts(files.map((f) => f.totals));
+
+    // Privacy threshold (PLAN.md Step 42): never expose per-person rows below 5 contributors.
+    const perContributor = files.length >= TEAM_MIN_CONTRIBUTORS
+      ? files.map((f, i) => ({
+          label: `Member ${i + 1}`,
+          queries: f.totals.queries,
+          energyWh: f.totals.energyWh,
+          waterMl: f.totals.waterMl,
+          carbonG: f.totals.carbonG,
+          activeDays: f.activeDays
+        }))
+      : null;
+
+    return {
+      contributors: files.length,
+      fromDate: dates[0] || null,
+      toDate: dates[dates.length - 1] || null,
+      activeDays: dates.length,
+      totals,
+      byGrade,
+      byFamily,
+      byDay,
+      perContributor
+    };
+  }
+
+  function csvCell(val) {
+    const s = val === undefined || val === null ? '' : String(val);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  /** Export a merged team / personal rollup as a sustainability-report CSV. */
+  function teamReportToCsv(merged) {
+    const Core = getCore();
+    const fig = Core && typeof Core.figure === 'function' ? Core.figure : (n) => String(n);
+    const lines = [
+      ['section', 'key', 'queries', 'energy_wh', 'water_ml', 'carbon_g', 'low_wh', 'high_wh'].join(',')
+    ];
+    if (!merged) return lines.join('\n') + '\n';
+    const r = merged.totals.range;
+    lines.push([
+      'summary',
+      `${merged.contributors} contributor(s)`,
+      merged.totals.queries,
+      fig(merged.totals.energyWh),
+      fig(merged.totals.waterMl),
+      fig(merged.totals.carbonG),
+      r ? fig(r.lowWh) : '',
+      r && r.highWh !== null ? fig(r.highWh) : ''
+    ].map(csvCell).join(','));
+
+    for (const g of GRADES) {
+      lines.push(['grade', g, merged.byGrade[g] || 0, '', '', '', '', ''].map(csvCell).join(','));
+    }
+    for (const [fam, v] of Object.entries(merged.byFamily).sort((a, b) => b[1].energyWh - a[1].energyWh)) {
+      lines.push(['family', fam, v.queries, fig(v.energyWh), fig(v.waterMl), fig(v.carbonG), '', ''].map(csvCell).join(','));
+    }
+    for (const [d, v] of Object.entries(merged.byDay)) {
+      const dr = v.range;
+      lines.push([
+        'day',
+        d,
+        v.queries,
+        fig(v.energyWh),
+        fig(v.waterMl),
+        fig(v.carbonG),
+        dr ? fig(dr.lowWh) : '',
+        dr && dr.highWh !== null ? fig(dr.highWh) : ''
+      ].map(csvCell).join(','));
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  const TeamModule = {
+    TEAM_SCHEMA,
+    TEAM_MIN_CONTRIBUTORS,
+    sha256Hex,
+    buildTeamFile,
+    parseTeamOrHistoryFile,
+    mergeTeamFiles,
+    teamReportToCsv
+  };
+
+  if (root) {
+    root.EcoPromptCore = root.EcoPromptCore || {};
+    Object.assign(root.EcoPromptCore, TeamModule);
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = TeamModule;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 

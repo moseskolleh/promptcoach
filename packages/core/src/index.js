@@ -10,6 +10,8 @@ const conversions = require('./conversions');
 const present = require('./present');
 const instant = require('./instant');
 const sdk = require('./sdk');
+const calibration = require('./calibration');
+const team = require('./team');
 
 const models = require('./data/models.json');
 const grids = require('./data/grids.json');
@@ -35,6 +37,8 @@ module.exports = {
   ...present,
   ...instant,
   ...sdk,
+  ...calibration,
+  ...team,
   data: { models, grids, equivalents },
   createDefaultEngine
 };

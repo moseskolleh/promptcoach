@@ -647,9 +647,41 @@ An estimated model's grade is the grade of each end of its energy range:
    first and last 6,000 characters only. Task verbs sit at the start and
    budgets ("…in 3 bullets") at the end; the middle of a long paste is
    payload. Tokens are still counted on the whole prompt, so the energy
-   estimate is unaffected. Courtesy phrases in the middle aren't counted, so
    the trimming tip can understate what *Copy trimmed* removes, never
    overstate it (PLAN.md Step 12).
+
+### 8.1 Self-calibrating pre-send output estimates (`calibration.js`, Step 21)
+
+Pre-send output length is the widest heuristic prior when no explicit length budget appears in the prompt. Once the response observer (`Step 18`) measures actual reply lengths ($T_{\text{obs}}$), EcoPrompt maintains an on-device clipped exponentially weighted moving average (EWMA) over log-ratios per $(\text{provider family} \times \text{task type})$ bucket:
+
+$$r_t = \operatorname{clip}\!\left(\ln\frac{T_{\text{obs},t}}{T_{\text{est},t}},\, -\ln 4,\, +\ln 4\right), \qquad \mu_t = (1 - \alpha)\mu_{t-1} + \alpha r_t \quad (\alpha = 0.3)$$
+
+- **Activation threshold:** a bucket stays inactive ($\text{factor} = 1$) until $n \ge 5$ observed replies have been measured, then scales unbudgeted pre-send output estimates by $e^{\mu_t} \in [0.25, 4.0]$.
+- **Explicit budgets take precedence:** prompts with an explicit word/sentence/bullet budget keep their deterministic budget token count.
+- **Zero text stored:** `cal:output` stores only `(samples, ewmaLog)` and the last 30 integer `[est, obs]` token pairs so the Impact tab can report local median absolute percentage error before vs. after calibration alongside a one-click **Reset calibration** control.
+
+### 8.2 Floors for unknown newer model generations (`floorOnly`, Step 31)
+
+When a chat page's model picker names a version newer than the shipped catalog (for example `Opus 5.6`, `GPT-7`, or `Gemini 5`), `detectModelFromLabels()` fails closed (`modelId: null`, `unknownGeneration: true`) and attaches `floorModelId` — the newest catalog model of that same provider line. Calling `estimateImpact(..., { floorOnly: true })` evaluates that predecessor's low bound and sets `highWh: null` (`"at least …"`, `"≥"` eco-grade), reusing the lower-bound semantics of `energy.clamped` rather than inventing a point estimate seeded from an older generation.
+
+---
+
+## 8a. The aggregation boundary (`ecoprompt-team-v1`, Steps 41–42)
+
+Team sustainability reporting normally requires a backend server and central data custody. EcoPrompt instead defines an offline, aggregate-only JSON summary (`schema: "ecoprompt-team-v1"`, `v: 1`) exported manually by each contributor and merged locally in the browser (`team.js`):
+
+| Field | Type | Exactly what leaves the device |
+|---|---|---|
+| `schema`, `v` | `'ecoprompt-team-v1'`, `1` | Schema identifier and version |
+| `exportedDate`, `fromDate`, `toDate` | `'YYYY-MM-DD' \| null` | Calendar-day strings only — **never** sub-day timestamps |
+| `activeDays` | integer | Count of distinct calendar days with recorded queries |
+| `totals` | `{ queries, energyWh, waterMl, carbonG, range?, observed? }` | Summed impact totals and observed-token accuracy sums (without per-host URLs) |
+| `byGrade` | `{ A, B, C, D, E }` | Integer query counts per eco-grade |
+| `byFamily` | `Record<family, { queries, energyWh, waterMl, carbonG }>` | Totals grouped by normalized provider family (`openai`, `anthropic`, `google`, etc.) |
+| `byDay` | `Record<'YYYY-MM-DD', { queries, energyWh, waterMl, carbonG, range? }>` | Calendar-day rollups only — **never** per-prompt rows |
+| `contentHash` | 64-char hex string | Synchronous FIPS 180-4 SHA-256 digest of the canonical payload above |
+
+**Hard exclusions:** no prompt or reply text, no per-query rows, no sub-day timestamps, no raw hostnames or URLs, and no `convKey` hashes can appear in `ecoprompt-team-v1`. When merging files in the web app (`mergeTeamFiles`), per-contributor rows are suppressed (`perContributor: null`) whenever fewer than **5** contributor files are loaded.
 
 ---
 

@@ -263,7 +263,7 @@ function savingPhrase(claim) {
  */
 function impactOptions(inputs = {}) {
   const tm = Number(inputs.taskMultiplier);
-  return {
+  const opts = {
     taskMultiplier: Number.isFinite(tm) && tm > 0 ? tm : 1,
     reasoningEffort: inputs.effort || undefined,
     thinkingOn: inputs.thinkingOn === true,
@@ -271,6 +271,8 @@ function impactOptions(inputs = {}) {
     regionKey: inputs.region && inputs.region !== 'default' ? inputs.region : undefined,
     includeEmbodied: inputs.embodied !== false
   };
+  if (inputs.floorOnly === true) opts.floorOnly = true;
+  return opts;
 }
 
 /**
@@ -629,6 +631,140 @@ function explainImpact(impact, engine = null) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Budget Dial (PLAN.md Step 24) + Send-Time Right-Sizing (PLAN.md Step 27)
+// ---------------------------------------------------------------------------
+
+const BUDGET_DIAL_MODES = Object.freeze({
+  off: Object.freeze({ id: 'off', label: 'Off', words: null }),
+  brief: Object.freeze({ id: 'brief', label: 'Brief (≤100w)', words: 100 }),
+  standard: Object.freeze({ id: 'standard', label: 'Standard (≤250w)', words: 250 }),
+  detailed: Object.freeze({ id: 'detailed', label: 'Detailed (≤500w)', words: 500 })
+});
+
+/**
+ * Apply the opt-in Budget Dial to a prompt before send (PLAN.md Step 24).
+ * Never double-budgets a prompt that already carries a length instruction,
+ * never modifies fenced code or translations, and skips instant 0 Wh queries.
+ */
+function applyBudgetDial(text, mode = 'off') {
+  const full = String(text || '');
+  const entry = BUDGET_DIAL_MODES[mode];
+  if (!entry || !entry.words || !full.trim() || /^\/\w*$/.test(full.trim())) {
+    return { text: full, applied: false, words: null };
+  }
+  if (/```/.test(full)) {
+    return { text: full, applied: false, words: null };
+  }
+  const A = presentAnalyzer();
+  const ctx = A.createPromptContext(full);
+  if (A.detectOutputBudget(ctx)) {
+    return { text: full, applied: false, words: null };
+  }
+  const taskInfo = A.detectTaskType(ctx);
+  if ((taskInfo && taskInfo.type) === 'TRANSLATION' || taskInfo === 'TRANSLATION') {
+    return { text: full, applied: false, words: null };
+  }
+  const rootCore = typeof globalThis !== 'undefined' && globalThis.EcoPromptCore ? globalThis.EcoPromptCore : null;
+  const instantSolver = (rootCore && rootCore.solveInstantQuery)
+    || (typeof require === 'function' ? require('./instant').solveInstantQuery : null);
+  if (typeof instantSolver === 'function' && instantSolver(full)) {
+    return { text: full, applied: false, words: null };
+  }
+  return {
+    text: withWordBudget(full, entry.words),
+    applied: true,
+    words: entry.words
+  };
+}
+
+const RIGHT_SIZE_SKIP_TASKS = new Set([
+  'CODE_GENERATION',
+  'DEBUGGING',
+  'AGENTIC_TASK',
+  'AGENTIC_WORKFLOW',
+  'IMAGE_GENERATION'
+]);
+const SMALL_MODEL_TASKS = new Set([
+  'TEXT_SUMMARIZATION',
+  'SUMMARIZATION',
+  'TRANSLATION',
+  'QUESTION_ANSWERING'
+]);
+
+/**
+ * Send-time right-size advice (PLAN.md Step 27):
+ * - Silent for code, debugging, image, and agentic workflows.
+ * - Suggests lowering effort on simple prompts when thinking can be turned down.
+ * - Suggests a smaller model on summarization / translation / Q&A (or short
+ *   general prompts) using range-honest `savingClaim` (never claiming a
+ *   percentage when estimated ranges overlap).
+ */
+function rightSizeSuggestion(ctx) {
+  if (!ctx || !ctx.engine || !ctx.modelId) return null;
+  const task = ctx.taskTypeRaw || 'GENERAL';
+  if (RIGHT_SIZE_SKIP_TASKS.has(task)) return null;
+
+  const model = ctx.engine.getModel(ctx.modelId);
+  if (!model) return null;
+  const current = ctx.engine.estimateImpact(impactRequest(ctx));
+  if (!current) return null;
+
+  const activeEffort = ctx.effort || model.defaultEffort || 'standard';
+  const highEfforts = new Set(['standard', 'high', 'xhigh', 'max']);
+
+  // 1. Effort downshift on short simple prompts when model is not locked to 'always'.
+  if (ctx.inTokens <= 80 && model.isReasoning && model.thinking !== 'always' && highEfforts.has(activeEffort)) {
+    const targetEffort = model.thinking === 'optional' ? 'none' : 'low';
+    const lighter = ctx.engine.estimateImpact(impactRequest({ ...ctx, effort: targetEffort, thinkingOn: targetEffort !== 'none' }));
+    if (lighter && lighter.energy.wh < current.energy.wh * 0.75) {
+      const claim = savingClaim(lighter, current);
+      if (claim) {
+        const targetLabel = targetEffort === 'none' ? 'Instant (no thinking)' : 'Low effort';
+        const phrase = claim.claim === 'percent'
+          ? `uses ${savingPhrase(claim)}`
+          : 'probably uses less energy (ranges overlap)';
+        return {
+          kind: 'effort',
+          targetEffort,
+          claim,
+          headline: `Thinking is at ${activeEffort} effort — ${targetLabel} ${phrase} on this short prompt.`
+        };
+      }
+    }
+  }
+
+  // 2. Model right-sizing on small-model tasks (or short general prompts) when using a frontier/large/always-thinking model.
+  const isSmallTask = SMALL_MODEL_TASKS.has(task) || (task === 'GENERAL' && ctx.inTokens <= 80);
+  if (!isSmallTask || (model.sizeClass === 'Small' && model.thinking !== 'always')) return null;
+
+  const candidates = ctx.engine.listModels().filter((m) => m.sizeClass === 'Small' && m.id !== ctx.modelId);
+  if (!candidates.length) return null;
+  const cmp = ctx.engine.compareModels({
+    modelIds: [...candidates.map((m) => m.id), ctx.modelId],
+    inputTokens: ctx.inTokens,
+    outputTokens: ctx.outTokens,
+    options: impactOptions(ctx)
+  });
+  const best = cmp.results.find((r) => r.model.id !== ctx.modelId);
+  if (!best) return null;
+  const claim = savingClaim(best, current);
+  if (!claim) return null;
+  if (claim.claim === 'percent' && claim.percentage < SWITCH_MIN_PERCENT) return null;
+
+  const taskLabel = task.toLowerCase().replace(/^text_/, '').replace(/_/g, ' ');
+  const headline = claim.claim === 'percent'
+    ? `${best.model.name} handles ${taskLabel} for ${savingPhrase(claim)}.`
+    : `${best.model.name} probably uses less energy than ${model.name} here (estimated ranges overlap).`;
+
+  return {
+    kind: 'model',
+    model: best.model,
+    claim,
+    headline
+  };
+}
+
 const PresentModule = {
   GRADE_COLORS,
   GRADE_DOTS,
@@ -650,6 +786,9 @@ const PresentModule = {
   describeConversationTurn,
   explainImpact,
   CARRY_OVER_SUMMARY_PROMPT,
+  BUDGET_DIAL_MODES,
+  applyBudgetDial,
+  rightSizeSuggestion,
   savingClaim,
   savingPercent,
   savingPhrase,

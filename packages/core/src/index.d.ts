@@ -858,6 +858,86 @@ export function withFootprint<T extends object>(
   }
 ): T & { ecopromptSession: SdkSession };
 
+// ------------------------------------------------ Budget Dial & Right-Sizing
+
+export type BudgetDialModeId = 'off' | 'brief' | 'standard' | 'detailed';
+export const BUDGET_DIAL_MODES: Readonly<Record<BudgetDialModeId, Readonly<{ id: BudgetDialModeId; label: string; words: number | null }>>>;
+export function applyBudgetDial(text: string, mode?: BudgetDialModeId): { text: string; applied: boolean; words: number | null };
+
+export type RightSizeSuggestion =
+  | { kind: 'effort'; targetEffort: string; claim: SavingClaim; headline: string }
+  | { kind: 'model'; model: ModelSummary; claim: SavingClaim; headline: string };
+export function rightSizeSuggestion(
+  ctx: QueryInputs & { engine: ImpactEngine; modelId: string; inTokens: number; outTokens: number; taskTypeRaw?: TaskTypeKey }
+): RightSizeSuggestion | null;
+
+// ------------------------------------------------------------- calibration.js
+
+export const CALIBRATION_MIN_SAMPLES: number;
+export const CALIBRATION_ALPHA: number;
+export interface CalibrationState {
+  v: 1;
+  buckets: Record<string, { samples: number; ewmaLog: number; pairs: Array<[number, number]> }>;
+}
+export function calibrationBucketKey(hostOrFamily?: string | null, taskType?: string): string;
+export function createCalibrationState(): CalibrationState;
+export function sanitizeCalibrationState(raw: unknown): CalibrationState;
+export function recordCalibrationSample(
+  state: CalibrationState | null | undefined,
+  sample: { host?: string; family?: string; taskType?: string; outTokensEst: number; outTokensObs: number }
+): CalibrationState;
+export function calibrationFactor(
+  state: CalibrationState | null | undefined,
+  lookup: { host?: string; family?: string; taskType?: string }
+): { active: boolean; factor: number; samples: number; key: string };
+export function applyOutputCalibration<T extends { estimated: number; min: number; max: number }>(
+  outputEstimate: T,
+  state: CalibrationState | null | undefined,
+  opts?: { host?: string; family?: string; taskType?: string; explicitBudget?: boolean }
+): T & { uncalibrated?: number; calibrated?: { samples: number; factor: number; label: string } };
+export function calibrationAccuracy(state: CalibrationState | null | undefined): {
+  active: boolean;
+  activeBuckets: number;
+  totalSamples: number;
+  maeBeforePct: number | null;
+  maeAfterPct: number | null;
+  headline: string | null;
+};
+
+// -------------------------------------------------------------------- team.js
+
+export const TEAM_SCHEMA: 'ecoprompt-team-v1';
+export const TEAM_MIN_CONTRIBUTORS: number;
+export interface TeamFile {
+  schema: 'ecoprompt-team-v1';
+  v: 1;
+  exportedDate: string;
+  fromDate: string | null;
+  toDate: string | null;
+  activeDays: number;
+  totals: Totals;
+  byGrade: Record<'A' | 'B' | 'C' | 'D' | 'E', number>;
+  byFamily: Record<string, { queries: number; energyWh: number; waterMl: number; carbonG: number }>;
+  byDay: Record<string, Totals>;
+  contentHash: string;
+  hashValid?: boolean;
+}
+export function sha256Hex(str: string): string;
+export function buildTeamFile(input: unknown, opts?: { fromDate?: string; toDate?: string; exportedDate?: string }): TeamFile;
+export function parseTeamOrHistoryFile(raw: unknown): TeamFile | null;
+export function mergeTeamFiles(rawFiles: unknown[]): {
+  contributors: number;
+  fromDate: string | null;
+  toDate: string | null;
+  activeDays: number;
+  totals: Totals;
+  byGrade: Record<'A' | 'B' | 'C' | 'D' | 'E', number>;
+  byFamily: Record<string, { queries: number; energyWh: number; waterMl: number; carbonG: number }>;
+  byDay: Record<string, Totals>;
+  perContributor: Array<{ label: string; queries: number; energyWh: number; waterMl: number; carbonG: number; activeDays: number }> | null;
+};
+export function teamReportToCsv(merged: ReturnType<typeof mergeTeamFiles>): string;
+
 // --------------------------------------------------------------------- entry
 
 export const data: { models: ModelsData; grids: GridsData; equivalents: EquivalentsData };

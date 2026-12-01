@@ -203,6 +203,9 @@ const state = {
   explorerProvider: '',
   explorerKind: '',
 
+  // Zero-backend team / personal history rollup (PLAN.md Step 42)
+  teamFiles: [],
+
   coachInView: true,
   demoTimer: null
 };
@@ -698,6 +701,22 @@ function updateCoach() {
 
   setSegmentWidths(impact);
 
+  const rs = EcoPromptCore.rightSizeSuggestion
+    ? EcoPromptCore.rightSizeSuggestion({
+        engine: state.engine,
+        ...coachInputs(analysis),
+        taskTypeRaw: analysis.taskTypeRaw
+      })
+    : null;
+  const rsEl = $('web-rightsize');
+  if (rs) {
+    rsEl.classList.remove('hidden');
+    rsEl.textContent = `💡 ${rs.headline}`;
+  } else {
+    rsEl.classList.add('hidden');
+    rsEl.textContent = '';
+  }
+
   const why = EcoPromptCore.explainImpact ? EcoPromptCore.explainImpact(impact, state.engine) : null;
   if (why) {
     $('why-drawer').classList.remove('hidden');
@@ -885,17 +904,33 @@ function openInCoach(text, inputs) {
 }
 
 function applySharedLink() {
-  if (!location.hash.startsWith('#share?')) return false;
-  const params = new URLSearchParams(location.hash.slice('#share?'.length));
-  const p = params.get('p');
-  if (!p) return false;
-  openInCoach(p, {
-    modelId: params.get('m'),
-    region: params.get('r'),
-    effort: params.get('e'),
-    outTokens: Number(params.get('o'))
-  });
-  return true;
+  if (location.hash.startsWith('#share?')) {
+    const params = new URLSearchParams(location.hash.slice('#share?'.length));
+    const p = params.get('p');
+    if (!p) return false;
+    openInCoach(p, {
+      modelId: params.get('m'),
+      region: params.get('r'),
+      effort: params.get('e'),
+      outTokens: Number(params.get('o'))
+    });
+    return true;
+  }
+  // PWA Web Share Target intake (PLAN.md Step 38): ?text=…&title=…&url=…
+  if (location.search) {
+    const q = new URLSearchParams(location.search);
+    const sharedParts = [q.get('text'), q.get('url')].map((s) => (s || '').trim()).filter(Boolean);
+    const fallbackTitle = (q.get('title') || '').trim();
+    const sharedText = sharedParts.length ? sharedParts.join('\n') : fallbackTitle;
+    if (sharedText) {
+      openInCoach(sharedText.slice(0, 20000), {});
+      if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(null, '', location.pathname + (location.hash || '#coach'));
+      }
+      return true;
+    }
+  }
+  return false;
 }
 
 function initCoach() {
@@ -1449,6 +1484,7 @@ function renderExplorer() {
     }
     card.appendChild(chips);
 
+    const cardActions = el('div', 'explorer-actions');
     const inCompare = state.compareIds.includes(meta.id);
     const cmpBtn = el('button', 'icon-btn explorer-compare-btn',
       inCompare ? '✓ In compare' : '⚖️ Compare');
@@ -1464,7 +1500,22 @@ function renderExplorer() {
         });
       }
     });
-    card.appendChild(cmpBtn);
+    cardActions.appendChild(cmpBtn);
+
+    const badgeBtn = el('button', 'icon-btn explorer-badge-btn', '🏷️ Copy badge');
+    badgeBtn.type = 'button';
+    badgeBtn.title = 'Copy static Markdown eco-label badge snippet';
+    badgeBtn.addEventListener('click', async () => {
+      const svgUrl = `https://moseskolleh.github.io/promptcoach/labels/${meta.id}.svg`;
+      const md = `[![${meta.name} EcoPrompt grade](${svgUrl})](https://moseskolleh.github.io/promptcoach/#models)`;
+      const ok = await copyToClipboard(md);
+      showToast(ok ? `🏷️ ${meta.name} eco-label Markdown copied` : svgUrl, {
+        label: 'Open SVG',
+        onClick: () => window.open(`labels/${meta.id}.svg`, '_blank', 'noopener')
+      });
+    });
+    cardActions.appendChild(badgeBtn);
+    card.appendChild(cardActions);
 
     grid.appendChild(card);
   }
@@ -1750,6 +1801,188 @@ function initLibrary() {
   });
 }
 
+/* ==================== 9b. Teams & Personal History Rollup ==================== */
+
+function renderTeamRollup() {
+  const emptyEl = $('team-empty');
+  const dashEl = $('team-dashboard');
+  const clearBtn = $('team-clear-btn');
+  const csvBtn = $('team-export-csv-btn');
+
+  if (!state.teamFiles.length) {
+    emptyEl.classList.remove('hidden');
+    dashEl.classList.add('hidden');
+    clearBtn.classList.add('hidden');
+    csvBtn.classList.add('hidden');
+    return;
+  }
+
+  const merged = EcoPromptCore.mergeTeamFiles(state.teamFiles);
+  emptyEl.classList.add('hidden');
+  dashEl.classList.remove('hidden');
+  clearBtn.classList.remove('hidden');
+  csvBtn.classList.remove('hidden');
+
+  const spanText = merged.fromDate && merged.toDate
+    ? (merged.fromDate === merged.toDate ? merged.fromDate : `${merged.fromDate} → ${merged.toDate}`)
+    : 'all dates';
+  const modeLabel = merged.contributors === 1
+    ? `Personal history mode (1 file · ${spanText})`
+    : `Team rollup (${merged.contributors} contributors · ${spanText})`;
+  const invalidHashes = state.teamFiles.filter((f) => f.hashValid === false).length;
+  const hashNote = invalidHashes
+    ? ` · ⚠️ ${invalidHashes} file(s) had a modified content hash`
+    : ' · ✓ SHA-256 content hashes verified';
+  const narrative = state.conv.forTotals(merged.totals, merged.contributors === 1 ? 'across your history' : 'for your team');
+
+  $('team-summary-text').textContent = `${modeLabel}${hashNote} — ${narrative.sentence}`;
+  $('team-stat-queries').textContent = EcoPromptCore.formatCount(merged.totals.queries);
+  $('team-stat-queries-sub').textContent = `${merged.activeDays} active ${merged.activeDays === 1 ? 'day' : 'days'}`;
+  $('team-stat-energy').textContent = narrative.energy.primary;
+  $('team-stat-energy-sub').textContent = narrative.energy.secondary;
+  $('team-stat-water').textContent = narrative.water.primary;
+  $('team-stat-water-sub').textContent = narrative.water.secondary;
+  $('team-stat-carbon').textContent = narrative.carbon.primary;
+  $('team-stat-carbon-sub').textContent = narrative.carbon.secondary;
+
+  const gradeWrap = $('team-grade-bars');
+  clearChildren(gradeWrap);
+  const totalGraded = Math.max(1, Object.values(merged.byGrade).reduce((a, b) => a + b, 0));
+  for (const g of ['A', 'B', 'C', 'D', 'E']) {
+    const count = merged.byGrade[g] || 0;
+    const pct = Math.round((count / totalGraded) * 100);
+    const row = el('div', 'team-grade-row');
+    const pill = el('span', 'grade-pill', g);
+    pill.dataset.grade = g;
+    const track = el('div', 'team-bar-track');
+    const fill = el('div', 'team-bar-fill');
+    fill.style.width = `${count ? Math.max(4, pct) : 0}%`;
+    fill.style.background = EcoPromptCore.gradeColor(g);
+    track.appendChild(fill);
+    const val = el('span', 'team-grade-val', `${EcoPromptCore.formatCount(count)} (${pct}%)`);
+    row.append(pill, track, val);
+    gradeWrap.appendChild(row);
+  }
+
+  const famList = $('team-family-list');
+  clearChildren(famList);
+  const families = Object.entries(merged.byFamily).sort((a, b) => b[1].energyWh - a[1].energyWh);
+  if (!families.length) {
+    famList.appendChild(el('li', 'explorer-note', 'No family breakdown recorded.'));
+  } else {
+    for (const [fam, v] of families) {
+      const li = el('li', 'team-family-item');
+      li.append(
+        el('strong', null, fam),
+        el('span', 'team-family-meta',
+          `${EcoPromptCore.formatCount(v.queries)} queries · ${formatWh(v.energyWh)} · ${formatMl(v.waterMl)} · ${formatG(v.carbonG)}`)
+      );
+      famList.appendChild(li);
+    }
+  }
+
+  const noteEl = $('team-contributors-note');
+  const tableWrap = $('team-contributors-wrap');
+  const tbody = $('team-contributors-tbody');
+  clearChildren(tbody);
+
+  if (!merged.perContributor) {
+    tableWrap.classList.add('hidden');
+    noteEl.textContent =
+      `Per-member rows are hidden below ${EcoPromptCore.TEAM_MIN_CONTRIBUTORS} contributors ` +
+      `(${merged.contributors}/${EcoPromptCore.TEAM_MIN_CONTRIBUTORS} loaded) so small teams never single anyone out.`;
+  } else {
+    noteEl.textContent =
+      `${merged.contributors} anonymous contributor summaries merged (calendar-day granularity, zero prompt text).`;
+    for (const m of merged.perContributor) {
+      const tr = document.createElement('tr');
+      tr.append(
+        el('td', null, m.label),
+        el('td', null, EcoPromptCore.formatCount(m.queries)),
+        el('td', null, String(m.activeDays)),
+        el('td', null, formatWh(m.energyWh)),
+        el('td', null, formatMl(m.waterMl)),
+        el('td', null, formatG(m.carbonG))
+      );
+      tbody.appendChild(tr);
+    }
+    tableWrap.classList.remove('hidden');
+  }
+}
+
+async function loadTeamJsonFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  let added = 0;
+  for (const file of files) {
+    try {
+      const text = await file.text();
+      const raw = JSON.parse(text);
+      const parsed = EcoPromptCore.parseTeamOrHistoryFile(raw);
+      if (parsed) {
+        state.teamFiles.push(parsed);
+        added += 1;
+      }
+    } catch (err) {
+      /* skip invalid file */
+    }
+  }
+  renderTeamRollup();
+  showToast(added
+    ? `📊 Loaded ${added} summary ${added === 1 ? 'file' : 'files'}`
+    : 'No valid EcoPrompt team or history JSON found');
+}
+
+function exportTeamCsv() {
+  if (!state.teamFiles.length) return;
+  const merged = EcoPromptCore.mergeTeamFiles(state.teamFiles);
+  const csv = EcoPromptCore.teamReportToCsv(merged);
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ecoprompt-rollup-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast('⬇️ Rollup CSV exported');
+}
+
+function initTeams() {
+  const dropzone = $('team-dropzone');
+  const input = $('team-files-input');
+  $('team-drop-btn').addEventListener('click', () => input.click());
+  input.addEventListener('change', (e) => {
+    if (e.target.files && e.target.files.length) loadTeamJsonFiles(e.target.files);
+    e.target.value = '';
+  });
+  $('team-clear-btn').addEventListener('click', () => {
+    state.teamFiles = [];
+    renderTeamRollup();
+  });
+  $('team-export-csv-btn').addEventListener('click', exportTeamCsv);
+
+  for (const ev of ['dragenter', 'dragover']) {
+    dropzone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dropzone.classList.add('is-dragover');
+    });
+  }
+  for (const ev of ['dragleave', 'drop']) {
+    dropzone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('is-dragover');
+    });
+  }
+  dropzone.addEventListener('drop', (e) => {
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+      loadTeamJsonFiles(e.dataTransfer.files);
+    }
+  });
+  renderTeamRollup();
+}
+
 /* ============================ 10. Modal + toast ============================ */
 
 let toastTimer = null;
@@ -1849,13 +2082,23 @@ async function boot() {
   initExplorerToolbar();
   renderExplorer();
   initLibrary();
+  initTeams();
   if (!applySharedLink()) updateCoach();
+}
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  if (location.protocol !== 'https:' && location.protocol !== 'http:') return;
+  navigator.serviceWorker.register('sw.js').catch(() => {
+    /* non-fatal in restricted contexts */
+  });
 }
 
 function init() {
   initTheme();
   initNav();
   initModal();
+  registerServiceWorker();
   $('retry-load').addEventListener('click', boot);
   // A share link opened on a page that is already loaded applies too.
   window.addEventListener('hashchange', () => {

@@ -19,7 +19,9 @@
     // Daily totals are always kept.
     recordHistory: true,
     pausedSites: Object.freeze([]),
-    historyRetentionDays: 0
+    historyRetentionDays: 0,
+    // Per-site Budget Dial (PLAN.md Step 24): host -> 'off' | 'brief' | 'standard' | 'detailed'
+    budgetDials: Object.freeze({})
   });
 
   // Where a moved default model is noted until the popup or the options
@@ -72,6 +74,16 @@
       const sites = Array.isArray(settings && settings.pausedSites) ? settings.pausedSites : [];
       const h = String(host || '').toLowerCase();
       return sites.some((s) => typeof s === 'string' && s && (h === s || h.endsWith(`.${s}`)));
+    },
+
+    /** Active Budget Dial mode ('off' | 'brief' | 'standard' | 'detailed') for `host`. */
+    budgetDialFor(settings, host) {
+      const map = settings && settings.budgetDials && typeof settings.budgetDials === 'object'
+        ? settings.budgetDials
+        : {};
+      const h = String(host || '').toLowerCase().replace(/^www\./, '');
+      const mode = map[h] || map[String(host || '').toLowerCase()] || 'off';
+      return Core.BUDGET_DIAL_MODES && Core.BUDGET_DIAL_MODES[mode] ? mode : 'off';
     },
 
     /** Show a pending notice once in the given element, then clear it. */

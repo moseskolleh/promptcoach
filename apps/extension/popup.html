@@ -104,6 +104,8 @@
           </div>
         </div>
 
+        <p class="rightsize-banner card hidden" id="coach-rightsize"></p>
+
         <details class="why-drawer card" id="coach-why">
           <summary>Why this number?</summary>
           <p class="why-line" id="why-model"></p>
@@ -208,6 +210,12 @@
           <div class="observed-breakdown" id="observed-breakdown"></div>
         </div>
 
+        <div class="card observed-card hidden" id="calibration-card">
+          <span class="period-label">Personal output calibration</span>
+          <span class="observed-headline" id="calibration-headline"></span>
+          <button type="button" class="btn btn-secondary btn-compact" id="reset-calibration-btn">Reset calibration</button>
+        </div>
+
         <h2 class="section-title">Last 7 days — energy</h2>
         <div class="card chart-card">
           <div class="chart" id="week-chart"></div>
@@ -224,6 +232,7 @@
         </div>
 
         <div class="impact-actions">
+          <button class="btn btn-secondary" id="export-team-btn" title="Download an aggregate-only team summary (no per-query rows, no text, day granularity)">Export team file</button>
           <button class="btn btn-secondary" id="export-csv-btn" title="Download every recorded query as a spreadsheet">Export CSV</button>
           <button class="btn btn-secondary" id="export-json-btn" title="Download every recorded query as JSON">Export JSON</button>
           <button class="btn btn-danger-outline" id="reset-btn">Reset data</button>

@@ -978,15 +978,18 @@ class ImpactEngine {
       // Thinking switched off (effort none) leaves a plain answer: a point.
       const rangeOnly = highTokens > 0;
       range = { lowWh: lowWh * taskMult, highWh: highWh * taskMult, rangeOnly, floor: false };
-      if (options.multiAgent === true) {
-        // Several agents answer at once and nobody documents how many: one
-        // agent's low end is all that is known, so the figure is a floor
-        // (PLAN.md Step 3).
+      if (options.multiAgent === true || options.floorOnly === true) {
+        // Several agents or an unknown newer generation: the catalog's low end
+        // is all that is known, so the figure is a floor (PLAN.md Steps 3 & 31).
         range = { lowWh: range.lowWh, highWh: null, rangeOnly: true, floor: true };
         energyWh = range.lowWh;
       } else if (rangeOnly) {
         energyWh = Math.sqrt(range.lowWh * range.highWh);
       }
+    } else if (options.floorOnly === true) {
+      const refLow = Math.max(0.001, energyWh * Math.max(0.2, 1 - relStd * 2));
+      range = { lowWh: refLow, highWh: null, rangeOnly: true, floor: true };
+      energyWh = refLow;
     }
     const energyKwh = energyWh / 1000;
     const scale = (value, wh) => (energyWh > 0 ? (value * wh) / energyWh : 0);
@@ -1490,11 +1493,11 @@ const FAMILY_MODES = {
 // Opus 5.6, Gemini 5, Grok 5, DeepSeek V5, Muse 2 (PLAN.md Step 6).
 const MODEL_LINES = [
   { family: 'openai', line: 'gpt', labels: [/\b(?:gpt|chatgpt)[\s-]?(\d+(?:\.\d+)?)(?![\d.])/gi], id: /^gpt-(\d+(?:\.\d+)?)(?=-|$)/ },
-  { family: 'anthropic', line: 'claude', labels: [/\bclaude[\s-]*(\d+(?:\.\d+)?)(?![\d.])/gi], id: claudeVersion(null) },
   { family: 'anthropic', line: 'opus', labels: lineLabels('opus'), id: claudeVersion('opus') },
   { family: 'anthropic', line: 'sonnet', labels: lineLabels('sonnet'), id: claudeVersion('sonnet') },
   { family: 'anthropic', line: 'haiku', labels: lineLabels('haiku'), id: claudeVersion('haiku') },
   { family: 'anthropic', line: 'fable', labels: lineLabels('fable'), id: claudeVersion('fable') },
+  { family: 'anthropic', line: 'claude', labels: [/\bclaude[\s-]*(\d+(?:\.\d+)?)(?![\d.])/gi], id: claudeVersion(null) },
   {
     family: 'google',
     line: 'gemini',
@@ -1557,25 +1560,33 @@ function patternIds() {
   return ids;
 }
 
-/** The newest version of each model line among the given catalog ids. */
+/** The newest version and catalog id of each model line among the given catalog ids. */
 function newestVersions(modelIds) {
   const newest = {};
+  const newestId = {};
   for (const line of MODEL_LINES) {
     for (const id of modelIds) {
       const m = line.id.exec(id);
       if (!m) continue;
       const v = parseVersion(m[1]);
-      if (!newest[line.line] || compareVersions(v, newest[line.line]) > 0) newest[line.line] = v;
+      const cmp = newest[line.line] ? compareVersions(v, newest[line.line]) : 1;
+      // On bare 'claude' version ties (5.5), prefer claude-sonnet-5-5 (the standard tier).
+      const preferTie = cmp === 0 && line.line === 'claude' && id.includes('sonnet');
+      if (cmp > 0 || preferTie) {
+        newest[line.line] = v;
+        newestId[line.line] = id;
+      }
     }
   }
-  return newest;
+  return { newest, newestId };
 }
 
 /**
  * The first label that names a later generation than the catalog's newest
- * in its line, or null. A line with no catalog version fails closed on any.
+ * in its line, along with the newest catalog id in that line for Step 31's
+ * lower-bound floor, or null. A line with no catalog version fails closed on any.
  */
-function laterGeneration(family, items, newest) {
+function laterGeneration(family, items, { newest, newestId }, idSet) {
   for (const line of MODEL_LINES) {
     if (line.family !== family) continue;
     for (const item of items) {
@@ -1583,7 +1594,17 @@ function laterGeneration(family, items, newest) {
         re.lastIndex = 0;
         for (const m of item.text.matchAll(re)) {
           const top = newest[line.line];
-          if (!top || compareVersions(parseVersion(m[1]), top) > 0) return item.text;
+          if (!top || compareVersions(parseVersion(m[1]), top) > 0) {
+            let floorModelId = newestId[line.line] || null;
+            if (line.line === 'gemini') {
+              if (/\bflash[\s-]*lite\b/i.test(item.text) && idSet.has('gemini-3.5-flash-lite')) {
+                floorModelId = 'gemini-3.5-flash-lite';
+              } else if (/\bflash\b/i.test(item.text) && idSet.has('gemini-3.8-flash')) {
+                floorModelId = 'gemini-3.8-flash';
+              }
+            }
+            return { text: item.text, line: line.line, floorModelId };
+          }
         }
       }
     }
@@ -1629,8 +1650,9 @@ function familyForHost(hostname) {
  * @param {string} [opts.family]  override the family (demo pages, unknown hosts)
  * @param {string[]} [opts.modelIds]  the catalog's ids, for the fail-closed
  *        check; defaults to the ids the detector itself can return
- * @returns {{modelId:string|null, effort:string|null, multiAgent:boolean,
- *            matchedText:string, source:string, unknownGeneration?:boolean}|null}
+ * @returns {{modelId:string|null, floorModelId?:string|null, line?:string,
+ *            effort:string|null, multiAgent:boolean, matchedText:string,
+ *            source:string, unknownGeneration?:boolean}|null}
  *          modelId null with an effort means a mode with no model of its own
  *          (claude.ai's "Extra high"); the caller pairs it with the site
  *          default. null means nothing on the page was recognised.
@@ -1647,11 +1669,20 @@ function detectModelFromLabels(hostname, labels, opts = {}) {
 
   // Fail closed first. A label naming a later generation than the catalog
   // carries must not fall through to an older, cheaper sibling or to a mode
-  // that implies one.
-  const newest = newestVersions(Array.isArray(opts.modelIds) ? opts.modelIds : patternIds());
-  const later = laterGeneration(family, items, newest);
+  // that implies one; instead it supplies floorModelId for Step 31's floor.
+  const knownIds = Array.isArray(opts.modelIds) ? opts.modelIds : patternIds();
+  const later = laterGeneration(family, items, newestVersions(knownIds), new Set(knownIds));
   if (later !== null) {
-    return { modelId: null, effort: null, multiAgent: false, matchedText: later, source: 'unknown-generation', unknownGeneration: true };
+    return {
+      modelId: null,
+      floorModelId: later.floorModelId,
+      line: later.line,
+      effort: null,
+      multiAgent: false,
+      matchedText: later.text,
+      source: 'unknown-generation',
+      unknownGeneration: true
+    };
   }
 
   let model = null;

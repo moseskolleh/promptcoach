@@ -32,15 +32,15 @@
     <p>When active on supported chat sites (ChatGPT, Claude, Gemini, Copilot, Mistral, DeepSeek, Perplexity, Poe, Grok, and Meta AI), the extension reads page elements locally inside your browser tab to:</p>
     <ul>
       <li><strong>Estimate your draft's footprint before you send:</strong> counts tokens in the chat composer, detects task cues and courtesy phrases locally, and reads the visible model/effort picker label.</li>
-      <li><strong>Apply optional one-click edits:</strong> rewrites your draft in the chat box only when you click an action button (such as <em>Trim it for me</em> or <em>Add "≤100 words"</em>), with immediate <em>Undo</em>.</li>
-      <li><strong>Measure observed reply length (Receipts):</strong> after you send a prompt, watches the assistant reply until streaming completes, counts output tokens, and immediately discards the text.</li>
+      <li><strong>Apply optional one-click edits or your opt-in Budget Dial:</strong> updates your draft in the chat box only when you click an action button (such as <em>Trim it for me</em> or <em>Add "≤100 words"</em>) or enable the per-site <em>Budget Dial</em>.</li>
+      <li><strong>Measure observed reply length (Receipts &amp; local calibration):</strong> after you send a prompt, watches the assistant reply until streaming completes, counts output tokens, and immediately discards the text.</li>
     </ul>
     <p><strong>Prompt text and reply text are never saved in extension history or transmitted anywhere.</strong></p>
 
     <h2>2. What is stored on your device</h2>
     <ul>
-      <li><strong>Query history (<code>chrome.storage.local</code>):</strong> when <em>Record my queries</em> is enabled, stores numeric and categorical inputs only — timestamp, hostname, model ID, effort level, task type, input/output token counts, grid region key, a locally salted one-way hash of the conversation path (never the raw URL), and derived energy/water/carbon figures.</li>
-      <li><strong>Preferences (<code>chrome.storage.sync</code>):</strong> default model, grid region, reasoning effort, paused sites, pill toggle, and history retention window.</li>
+      <li><strong>Query history &amp; calibration (<code>chrome.storage.local</code>):</strong> when <em>Record my queries</em> is enabled, stores numeric and categorical inputs only — timestamp, hostname, model ID, effort level, task type, input/output token counts, grid region key, a locally salted one-way hash of the conversation path (never the raw URL), derived energy/water/carbon figures, and an on-device EWMA of output-token ratios (<code>cal:output</code>, zero text).</li>
+      <li><strong>Preferences (<code>chrome.storage.sync</code>):</strong> default model, grid region, reasoning effort, paused sites, per-site Budget Dial mode (off by default), pill toggle, and history retention window.</li>
       <li><strong>Web Prompt Library (<code>localStorage</code>):</strong> prompts you explicitly save in the web app stay in your browser's local storage until you delete them.</li>
     </ul>
 
@@ -52,7 +52,7 @@
     </ul>
 
     <h2>4. Your controls &amp; contact</h2>
-    <p>You can pause EcoPrompt on any site from the popup, disable query recording or shorten retention in Settings, export all stored records as CSV/JSON, or click <strong>Reset data</strong> in the Impact tab to erase everything immediately.</p>
+    <p>You can pause EcoPrompt on any site from the popup, disable query recording or shorten retention in Settings, click <strong>Reset calibration</strong> or <strong>Reset data</strong> in the Impact tab, or download personal CSV/JSON exports and aggregate-only <strong>Export team file</strong> summaries (<code>ecoprompt-team-v1</code>: calendar-day granularity, zero prompt text, per-member rows hidden below 5 contributors in the offline web rollup).</p>
     <p>Questions: <a href="https://github.com/moseskolleh/promptcoach/issues" target="_blank" rel="noopener">GitHub Issues</a> or <a href="mailto:geomentaqua@gmail.com">geomentaqua@gmail.com</a>.</p>
   </main>
 
