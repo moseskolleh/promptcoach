@@ -9,16 +9,35 @@
 <body>
   <!-- Header -->
   <header class="header">
-    <img class="header-icon" src="assets/leaf-icon.svg" alt="">
-    <h1 class="header-title">EcoPrompt Coach</h1>
-    <label class="site-switch" id="site-switch-row" hidden>
-      <input type="checkbox" id="site-switch" checked>
-      <span>On <span id="site-switch-host"></span></span>
-    </label>
+    <div class="header-brand">
+      <img class="header-icon" src="assets/leaf-icon.svg" alt="" width="24" height="24">
+      <h1 class="header-title">EcoPrompt <span class="ca-accent">Coach</span></h1>
+    </div>
+    <div class="header-tools">
+      <button type="button" class="icon-circle" id="theme-toggle-btn" aria-label="Switch theme" title="Switch theme">
+        <svg class="icon-moon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M20.2 14.8A8.5 8.5 0 1 1 9.2 3.8a6.8 6.8 0 0 0 11 11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.3M12 19.2v2.3M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.3M19.2 12h2.3M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" class="icon-circle" id="header-settings-btn" aria-label="Open settings" title="Settings">
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
   </header>
 
+  <!-- Site context bar (shown only on supported chat hosts) -->
+  <div class="site-bar" id="site-switch-row" hidden>
+    <div class="site-bar-info">
+      <span class="site-dot" aria-hidden="true"></span>
+      <span class="site-bar-host">Active on <strong id="site-switch-host"></strong></span>
+    </div>
+    <label class="switch-label" title="Toggle EcoPrompt on this site">
+      <input type="checkbox" class="switch-input" id="site-switch" checked>
+      <span class="switch-track" aria-hidden="true"></span>
+    </label>
+  </div>
+
   <!-- Tab bar (segmented control) -->
-  <nav class="tabs" role="tablist">
+  <nav class="tabs" role="tablist" aria-label="Popup views">
     <button class="tab is-active" role="tab" data-tab="coach" aria-selected="true">Coach</button>
     <button class="tab" role="tab" data-tab="compare" aria-selected="false">Compare</button>
     <button class="tab" role="tab" data-tab="impact" aria-selected="false">Impact</button>
@@ -34,8 +53,14 @@
 
     <!-- ============================ COACH TAB ============================ -->
     <section class="panel is-active" id="panel-coach" role="tabpanel">
-      <textarea id="prompt-input" class="prompt-input" rows="4"
-        placeholder="Paste or write your prompt…" spellcheck="false"></textarea>
+      <div class="composer-box">
+        <textarea id="prompt-input" class="prompt-input" rows="4"
+          placeholder="Paste or draft a prompt to grade its energy, water, and carbon…" spellcheck="false"></textarea>
+        <div class="composer-foot">
+          <span class="composer-meta" id="composer-meta">0 tokens</span>
+          <button type="button" class="text-btn hidden" id="clear-prompt-btn">Clear</button>
+        </div>
+      </div>
 
       <div class="controls-row">
         <div class="model-select-wrap">
@@ -51,16 +76,23 @@
 
       <!-- Empty state -->
       <div class="empty-state" id="coach-empty">
+        <p class="empty-kicker">READY FOR TELEMETRY</p>
         <p class="empty-title">Write a prompt to see its footprint</p>
-        <p class="empty-sub">Energy, water and carbon — in units you can actually picture.</p>
+        <p class="empty-sub">Energy, water, and carbon in units you can picture — 100% local on your device.</p>
       </div>
 
       <!-- Live analysis -->
       <div class="analysis hidden" id="coach-analysis">
         <div class="instant-banner card hidden" id="popup-instant">
+          <span class="instant-kicker">0 WH · LOCAL SOLVER</span>
           <p class="instant-head" id="popup-instant-head"></p>
           <p class="instant-sub" id="popup-instant-sub"></p>
-          <button type="button" class="btn btn-secondary btn-compact" id="popup-instant-copy">Copy answer</button>
+          <button type="button" class="btn btn-primary btn-compact" id="popup-instant-copy">Copy answer</button>
+        </div>
+
+        <div class="undo-banner hidden" id="popup-undo" role="status">
+          <span class="undo-text" id="popup-undo-text"></span>
+          <button type="button" class="btn btn-secondary btn-compact" id="popup-undo-btn">Undo</button>
         </div>
 
         <div class="analysis-head">
@@ -76,7 +108,7 @@
         <div class="metrics card" id="coach-metrics">
           <div class="metric-row">
             <span class="metric-icon icon-energy" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="16" height="16"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor"/></svg>
+              <svg viewBox="0 0 24 24" width="15" height="15"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor"/></svg>
             </span>
             <div class="metric-text">
               <span class="metric-primary" id="energy-primary"></span>
@@ -86,7 +118,7 @@
           </div>
           <div class="metric-row">
             <span class="metric-icon icon-water" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 2.5S5.5 9.7 5.5 14a6.5 6.5 0 0 0 13 0c0-4.3-6.5-11.5-6.5-11.5z" fill="currentColor"/></svg>
+              <svg viewBox="0 0 24 24" width="15" height="15"><path d="M12 2.5S5.5 9.7 5.5 14a6.5 6.5 0 0 0 13 0c0-4.3-6.5-11.5-6.5-11.5z" fill="currentColor"/></svg>
             </span>
             <div class="metric-text">
               <span class="metric-primary" id="water-primary"></span>
@@ -95,7 +127,7 @@
           </div>
           <div class="metric-row">
             <span class="metric-icon icon-carbon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6.5 19a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 17.8 8.4 4 4 0 0 1 17.5 19h-11z" fill="currentColor"/></svg>
+              <svg viewBox="0 0 24 24" width="15" height="15"><path d="M6.5 19a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 17.8 8.4 4 4 0 0 1 17.5 19h-11z" fill="currentColor"/></svg>
             </span>
             <div class="metric-text">
               <span class="metric-primary" id="carbon-primary"></span>
@@ -105,7 +137,7 @@
         </div>
 
         <details class="why-drawer card" id="coach-why">
-          <summary>Why this number?</summary>
+          <summary>Why this number? — Provenance</summary>
           <p class="why-line" id="why-model"></p>
           <p class="why-line" id="why-method"></p>
           <p class="why-line hidden" id="why-thinking"></p>
@@ -114,7 +146,7 @@
           <ul class="why-sources" id="why-sources"></ul>
         </details>
 
-        <button class="btn btn-primary hidden" id="trim-btn">Trim &amp; copy optimized prompt</button>
+        <button type="button" class="btn btn-primary hidden" id="trim-btn">Trim &amp; copy optimized prompt</button>
 
         <h2 class="section-title">Coaching tips</h2>
         <ul class="tips" id="tips-list"></ul>
@@ -135,7 +167,10 @@
         </label>
       </div>
 
-      <h2 class="section-title">Pick up to 4 models</h2>
+      <div class="section-row">
+        <h2 class="section-title">Select models <span class="count-pill" id="compare-count">2 / 4</span></h2>
+        <button type="button" class="text-btn" id="compare-reset-btn">Reset pair</button>
+      </div>
       <div class="model-checklist card" id="model-checklist"></div>
 
       <div class="savings-banner hidden" id="savings-banner"></div>
@@ -151,15 +186,16 @@
 
       <div class="empty-state" id="compare-empty">
         <p class="empty-title">Select at least 2 models</p>
-        <p class="empty-sub">See which one answers your prompt for the least energy.</p>
+        <p class="empty-sub">See which model answers your prompt for the least energy.</p>
       </div>
     </section>
 
     <!-- =========================== IMPACT TAB ============================ -->
     <section class="panel" id="panel-impact" role="tabpanel" hidden>
       <div class="empty-state" id="impact-empty">
+        <p class="empty-kicker">LOCAL LEDGER</p>
         <p class="empty-title">No queries tracked yet</p>
-        <p class="empty-sub">Visit ChatGPT, Claude, Gemini and friends — EcoPrompt Coach records each query's footprint as you send it.</p>
+        <p class="empty-sub">Visit ChatGPT, Claude, Gemini, or other supported sites — EcoPrompt records each query's footprint locally.</p>
       </div>
 
       <div id="impact-dashboard" class="hidden">
@@ -170,7 +206,7 @@
             <span class="period-sub" id="period-today-sub"></span>
           </div>
           <div class="card period-card">
-            <span class="period-label">This week</span>
+            <span class="period-label">7 days</span>
             <span class="period-value" id="period-week">0</span>
             <span class="period-sub" id="period-week-sub"></span>
           </div>
@@ -215,7 +251,7 @@
 
         <div class="card streak-card">
           <span class="streak-flame" aria-hidden="true">
-            <img src="assets/leaf-icon.svg" alt="" width="20" height="20">
+            <img src="assets/leaf-icon.svg" alt="" width="22" height="22">
           </span>
           <div class="streak-text">
             <span class="streak-value" id="streak-value">0-day streak</span>
@@ -224,14 +260,12 @@
         </div>
 
         <div class="impact-actions">
-          <button class="btn btn-secondary" id="export-csv-btn" title="Download every recorded query as a spreadsheet">Export CSV</button>
-          <button class="btn btn-secondary" id="export-json-btn" title="Download every recorded query as JSON">Export JSON</button>
-          <button class="btn btn-danger-outline" id="reset-btn">Reset data</button>
+          <button type="button" class="btn btn-secondary" id="export-csv-btn" title="Download every recorded query as CSV">Export CSV</button>
+          <button type="button" class="btn btn-secondary" id="export-json-btn" title="Download every recorded query as JSON">Export JSON</button>
+          <button type="button" class="btn btn-secondary" id="rescore-btn" title="Re-estimate stored queries with today's catalog">Re-score</button>
+          <button type="button" class="btn btn-danger-outline" id="reset-btn">Reset data</button>
         </div>
-        <div class="rescore-row">
-          <button class="btn btn-secondary" id="rescore-btn" title="Re-estimate stored queries with today's model catalog">Re-score history</button>
-          <p class="rescore-status" id="rescore-status" role="status" aria-live="polite"></p>
-        </div>
+        <p class="rescore-status" id="rescore-status" role="status" aria-live="polite"></p>
       </div>
     </section>
   </main>
@@ -247,8 +281,6 @@
        target="_blank" rel="noopener">Privacy</a>
   </footer>
 
-  <!-- The core bundle (engine, data, precomputed coefficients; attaches to
-       window.EcoPromptCore), then the shared extension helpers -->
   <script src="vendor/core.bundle.js"></script>
   <script src="shared/defaults.js"></script>
   <script src="shared/days.js"></script>

@@ -365,13 +365,86 @@
   // Floating pill + detail card (all textContent, .epc- namespaced)
   // --------------------------------------------------------------------------
 
+  function detectHostTheme() {
+    const root = document.documentElement;
+    const body = document.body;
+    const nodes = [root, body].filter(Boolean);
+    for (const node of nodes) {
+      const attr = (node.getAttribute('data-theme') || node.getAttribute('data-color-scheme') || '').toLowerCase();
+      if (attr === 'light' || attr === 'dark') return attr;
+      if (node.classList) {
+        if (node.classList.contains('dark') || node.classList.contains('dark-mode') ||
+          node.classList.contains('skin-chatgpt') || node.classList.contains('skin-grok')) return 'dark';
+        if (node.classList.contains('light') || node.classList.contains('light-mode') ||
+          node.classList.contains('skin-claude') || node.classList.contains('skin-gemini') ||
+          node.classList.contains('skin-meta')) return 'light';
+      }
+    }
+    for (const node of [body, root].filter(Boolean)) {
+      const bg = getComputedStyle(node).backgroundColor;
+      const m = /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\s*\)$/.exec(bg || '');
+      if (m && (m[4] === undefined || Number(m[4]) > 0.1)) {
+        const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
+        return lum < 128 ? 'dark' : 'light';
+      }
+    }
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+
+  let localThemeOverride = null;
+
+  function syncWidgetTheme() {
+    if (!pill || !card) return;
+    const pref = localThemeOverride || (settings && settings.theme) || 'system';
+    const mode = pref === 'dark' || pref === 'light' ? pref : detectHostTheme();
+    pill.setAttribute('data-epc-theme', mode);
+    card.setAttribute('data-epc-theme', mode);
+  }
+
+  function makeCardActions() {
+    const actions = document.createElement('div');
+    actions.className = 'epc-card-actions';
+
+    const themeBtn = document.createElement('button');
+    themeBtn.type = 'button';
+    themeBtn.className = 'epc-card-icon-btn epc-card-theme';
+    const isLight = card && card.getAttribute('data-epc-theme') === 'light';
+    themeBtn.textContent = isLight ? '☾' : '☀';
+    themeBtn.title = isLight ? 'Switch widget to dark mode' : 'Switch widget to light mode';
+    themeBtn.setAttribute('aria-label', themeBtn.title);
+    themeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const cur = card.getAttribute('data-epc-theme') === 'light' ? 'light' : 'dark';
+      localThemeOverride = cur === 'dark' ? 'light' : 'dark';
+      syncWidgetTheme();
+      if (cardOpen) renderCard();
+    });
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'epc-card-icon-btn epc-card-close';
+    closeBtn.textContent = '×';
+    closeBtn.title = 'Close EcoPrompt details';
+    closeBtn.setAttribute('aria-label', 'Close EcoPrompt details');
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      cardOpen = false;
+      card.hidden = true;
+      pill.setAttribute('aria-expanded', 'false');
+    });
+
+    actions.append(themeBtn, closeBtn);
+    return actions;
+  }
+
   function buildUi() {
     pill = document.createElement('button');
     pill.type = 'button';
     pill.className = 'epc-pill';
     pill.setAttribute('aria-label', 'EcoPrompt Coach impact estimate');
+    pill.setAttribute('aria-expanded', 'false');
     pillGrade = document.createElement('span');
-    pillGrade.className = 'epc-pill-grade';
+    pillGrade.className = 'epc-pill-grade is-idle';
     pillGrade.textContent = 'A';
     pillText = document.createElement('span');
     pillText.className = 'epc-pill-text';
@@ -380,7 +453,11 @@
     pillEst.className = 'epc-pill-est';
     pillEst.textContent = 'est.';
     pillEst.hidden = true;
-    pill.append(pillGrade, pillText, pillEst);
+    const chev = document.createElement('span');
+    chev.className = 'epc-pill-chevron';
+    chev.setAttribute('aria-hidden', 'true');
+    chev.textContent = '▾';
+    pill.append(pillGrade, pillText, pillEst, chev);
     pill.addEventListener('click', toggleCard);
 
     card = document.createElement('div');
@@ -389,11 +466,13 @@
 
     document.documentElement.appendChild(pill);
     document.documentElement.appendChild(card);
+    syncWidgetTheme();
   }
 
   function metricRow(label, primary, secondary) {
     const row = document.createElement('div');
     row.className = 'epc-metric';
+    row.setAttribute('data-metric', String(label || '').toLowerCase());
     const lab = document.createElement('span');
     lab.className = 'epc-metric-label';
     lab.textContent = label;
@@ -550,8 +629,16 @@
   }
 
   function renderCard() {
+    syncWidgetTheme();
     card.textContent = '';
     if (!modelId && lastAnalysis) {
+      const head = document.createElement('div');
+      head.className = 'epc-card-head';
+      const title = document.createElement('span');
+      title.className = 'epc-card-title';
+      title.textContent = 'EcoPrompt Coach';
+      head.append(title, makeCardActions());
+      card.appendChild(head);
       if (lastInstant) card.appendChild(renderInstantBlock(lastInstant));
       const p = document.createElement('p');
       p.className = 'epc-card-empty';
@@ -561,6 +648,13 @@
       return;
     }
     if (!lastImpact || !lastAnalysis) {
+      const head = document.createElement('div');
+      head.className = 'epc-card-head';
+      const title = document.createElement('span');
+      title.className = 'epc-card-title';
+      title.textContent = 'EcoPrompt Coach';
+      head.append(title, makeCardActions());
+      card.appendChild(head);
       if (attachmentCount > 0) {
         const att = document.createElement('p');
         att.className = 'epc-attach';
@@ -579,10 +673,6 @@
       return;
     }
 
-    if (lastInstant) {
-      card.appendChild(renderInstantBlock(lastInstant));
-    }
-
     const head = document.createElement('div');
     head.className = 'epc-card-head';
     const desc = Core.describeImpact(lastImpact);
@@ -599,8 +689,13 @@
     const totalTokens = lastInputs ? lastInputs.inTokens : lastAnalysis.tokens;
     title.textContent =
       `${lastImpact.model.name}${SOURCE_NOTES[modelSource] || ''}${effortNote} · ${Core.formatCount(totalTokens)} tokens`;
-    head.append(grade, title);
+    head.append(grade, title, makeCardActions());
     card.appendChild(head);
+
+    if (lastInstant) {
+      card.appendChild(renderInstantBlock(lastInstant));
+    }
+
     if (desc.estimated) {
       const est = document.createElement('p');
       est.className = 'epc-card-est';
@@ -637,9 +732,14 @@
     }
 
     const c = conv.forImpact(lastImpact);
-    card.appendChild(metricRow('Energy', c.energy.primary, c.energy.secondary));
-    card.appendChild(metricRow('Water', c.water.primary, c.water.secondary));
-    card.appendChild(metricRow('Carbon', c.carbon.primary, c.carbon.secondary));
+    const metricsWrap = document.createElement('div');
+    metricsWrap.className = 'epc-metrics';
+    metricsWrap.append(
+      metricRow('Energy', c.energy.primary, c.energy.secondary),
+      metricRow('Water', c.water.primary, c.water.secondary),
+      metricRow('Carbon', c.carbon.primary, c.carbon.secondary)
+    );
+    card.appendChild(metricsWrap);
 
     if (lastTurnEstimate && conversationState.turns >= 1) {
       const turnDesc = Core.describeConversationTurn(lastTurnEstimate);
@@ -672,6 +772,7 @@
     for (const tip of lastAnalysis.tips.slice(0, 3)) {
       const tipEl = document.createElement('div');
       tipEl.className = 'epc-tip';
+      tipEl.setAttribute('data-priority', tip.priority || 'low');
       const t = document.createElement('span');
       t.className = 'epc-tip-title';
       t.textContent = tip.title;
@@ -705,6 +806,7 @@
   function toggleCard() {
     cardOpen = !cardOpen;
     card.hidden = !cardOpen;
+    pill.setAttribute('aria-expanded', String(cardOpen));
     if (cardOpen) {
       renderCard();
       positionUi();
@@ -756,6 +858,7 @@
 
   function paintReceiptPill(receipt) {
     pill.classList.add('epc-pill-receipt');
+    pillGrade.classList.remove('is-idle');
     pillGrade.textContent = receipt.gradeText;
     pillGrade.style.background = Core.gradeBackground(receipt);
     pillGrade.title = receipt.gradeLabel;
@@ -803,6 +906,7 @@
   }
 
   function analyzeDraft() {
+    syncWidgetTheme();
     const scope = composerRegion || (inputEl && composerRegionOf(inputEl)) || document.body;
     attachmentCount = Sites.countAttachments(scope);
     const text = getDraftText(inputEl).trim();
@@ -815,15 +919,17 @@
         paintReceiptPill(lastReceipt);
       } else if (attachmentCount > 0) {
         pill.classList.remove('epc-pill-receipt');
+        pillGrade.classList.add('is-idle');
         pillGrade.textContent = '📎';
-        pillGrade.style.background = '#64748B';
+        pillGrade.style.background = '';
         pillGrade.title = 'Attachments add prefill tokens';
         pillText.textContent = `${attachmentCount} attached · ~${Core.formatCount(attachmentCount * Sites.ATTACHMENT_TOKENS_FLOOR)}+ tok`;
         pillEst.hidden = true;
       } else {
         pill.classList.remove('epc-pill-receipt');
+        pillGrade.classList.add('is-idle');
         pillGrade.textContent = '–';
-        pillGrade.style.background = '#64748B';
+        pillGrade.style.background = '';
         pillGrade.title = '';
         pillText.textContent = 'EcoPrompt';
         pillEst.hidden = true;
@@ -839,14 +945,16 @@
       lastImpact = null;
       lastTurnEstimate = null;
       if (lastInstant) {
+        pillGrade.classList.remove('is-idle');
         pillGrade.textContent = '0';
         pillGrade.style.background = Core.gradeColor('A');
         pillGrade.title = 'Instant local answer — 0 Wh (no AI call needed)';
         pillText.textContent = lastInstant.pillLabel;
         pillEst.hidden = true;
       } else {
+        pillGrade.classList.add('is-idle');
         pillGrade.textContent = '–';
-        pillGrade.style.background = '#64748B';
+        pillGrade.style.background = '';
         pillGrade.title = '';
         pillText.textContent = 'model not in catalog yet';
         pillEst.hidden = true;
@@ -868,6 +976,7 @@
       : null;
 
     if (lastInstant) {
+      pillGrade.classList.remove('is-idle');
       pillGrade.textContent = '0';
       pillGrade.style.background = Core.gradeColor('A');
       pillGrade.title = 'Instant local answer — 0 Wh (no AI call needed)';
@@ -877,6 +986,7 @@
       // An estimate shows its range, in everyday units, and says it is one.
       const desc = Core.describeImpact(lastImpact);
       const range = lastImpact.energy.range;
+      pillGrade.classList.remove('is-idle');
       pillGrade.textContent = desc.gradeText;
       pillGrade.style.background = Core.gradeBackground(desc);
       pillGrade.title = desc.gradeLabel;
@@ -1283,6 +1393,8 @@
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === 'sync' && changes.eco_settings) {
         settings = globalThis.EcoPromptSettings.resolve(changes.eco_settings.newValue, engine);
+        localThemeOverride = null;
+        syncWidgetTheme();
         resolveModel();
         applyPillVisibility();
         analyzeDraft();
@@ -1301,6 +1413,13 @@
     }
     window.addEventListener('resize', positionOnFrame);
     document.addEventListener('click', onDocumentClick, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && cardOpen) {
+        cardOpen = false;
+        card.hidden = true;
+        pill.setAttribute('aria-expanded', 'false');
+      }
+    });
     document.addEventListener('focusin', () => scheduleScan());
   }
 

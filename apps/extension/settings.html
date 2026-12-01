@@ -7,23 +7,48 @@
   <link rel="stylesheet" href="settings.css" />
 </head>
 <body>
-  <main class="wrap">
-    <header class="head">
-      <img src="assets/icon48.png" alt="" width="36" height="36" />
-      <div>
-        <h1>EcoPrompt Coach</h1>
-        <p class="sub">Settings</p>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="head">
+        <img src="assets/leaf-icon.svg" alt="" width="32" height="32" />
+        <div>
+          <h1>EcoPrompt <span class="ca-accent">Settings</span></h1>
+          <p class="sub">Synced across popup, on-page pill, and coach card</p>
+        </div>
       </div>
-    </header>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </div>
+  </header>
 
+  <main class="wrap">
     <p id="model-notice" class="model-notice" role="status" hidden></p>
 
     <section class="card">
-      <h2>Defaults</h2>
+      <div class="card-head">
+        <span class="card-num">01</span>
+        <h2>Appearance</h2>
+      </div>
+
+      <div class="field">
+        <span class="label">Color theme</span>
+        <span class="hint">Auto follows your OS in the popup/settings and adapts the on-page pill to each AI chat site's dark or light mode.</span>
+        <div class="segmented" id="theme-control" role="radiogroup" aria-label="Color theme">
+          <button type="button" role="radio" aria-checked="true" data-theme-choice="system">Auto</button>
+          <button type="button" role="radio" aria-checked="false" data-theme-choice="dark">Dark</button>
+          <button type="button" role="radio" aria-checked="false" data-theme-choice="light">Light</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <span class="card-num">02</span>
+        <h2>Model &amp; Grid Defaults</h2>
+      </div>
 
       <label class="field">
         <span class="label">Default model</span>
-        <span class="hint">Used when a chat site can't be auto-detected.</span>
+        <span class="hint">Used in the popup and when a chat site can't be auto-detected.</span>
         <select id="default-model"></select>
       </label>
 
@@ -47,39 +72,54 @@
     </section>
 
     <section class="card">
-      <h2>Behaviour</h2>
+      <div class="card-head">
+        <span class="card-num">03</span>
+        <h2>On-Page Coach &amp; Lifecycle</h2>
+      </div>
 
       <label class="toggle">
-        <input type="checkbox" id="show-pill" checked />
-        <span>
+        <span class="toggle-copy">
           <span class="label">Show the on-page pill</span>
-          <span class="hint">Live eco-grade next to the chat box on supported sites.</span>
+          <span class="hint">Live eco-grade badge next to the chat composer on supported AI sites.</span>
+        </span>
+        <span class="switch">
+          <input type="checkbox" id="show-pill" checked />
+          <span class="switch-track" aria-hidden="true"></span>
         </span>
       </label>
 
       <label class="toggle">
-        <input type="checkbox" id="include-embodied" checked />
-        <span>
+        <span class="toggle-copy">
           <span class="label">Include embodied carbon</span>
-          <span class="hint">+15% lifecycle uplift for hardware manufacturing and construction, following Google's and Mistral's 2025 accounting.</span>
+          <span class="hint">+15% lifecycle uplift for hardware fabrication and data-center construction (Google &amp; Mistral 2025 boundary).</span>
+        </span>
+        <span class="switch">
+          <input type="checkbox" id="include-embodied" checked />
+          <span class="switch-track" aria-hidden="true"></span>
         </span>
       </label>
     </section>
 
     <section class="card">
-      <h2>History</h2>
+      <div class="card-head">
+        <span class="card-num">04</span>
+        <h2>Privacy &amp; Local History</h2>
+      </div>
 
       <label class="toggle">
-        <input type="checkbox" id="record-history" checked />
-        <span>
+        <span class="toggle-copy">
           <span class="label">Record my queries</span>
-          <span class="hint">Each send's model, token counts and footprint, never its text, kept on this device for the Impact tab and the badge.</span>
+          <span class="hint">Stores each send's model, token counts, and footprint — never your prompt or reply text — locally for the Impact tab.</span>
+        </span>
+        <span class="switch">
+          <input type="checkbox" id="record-history" checked />
+          <span class="switch-track" aria-hidden="true"></span>
         </span>
       </label>
 
       <label class="field">
         <span class="label">Keep individual queries for</span>
-        <span class="hint">Daily totals are always kept; older queries can't be re-scored or exported once dropped.</span>
+        <span class="hint">Daily totals are always kept; older per-query rows can't be re-scored or exported once pruned.</span>
         <select id="retention">
           <option value="0">Forever</option>
           <option value="365">1 year</option>
@@ -90,18 +130,17 @@
 
       <div class="field">
         <span class="label">Paused sites</span>
-        <span class="hint">No pill and nothing recorded. Pause a site from the popup while it is open.</span>
+        <span class="hint">No pill and nothing recorded on paused hosts. Toggle any supported site below or resume a paused host.</span>
         <ul class="paused-list" id="paused-list"></ul>
-        <p class="hint" id="paused-empty">None.</p>
+        <p class="hint" id="paused-empty">No sites currently paused.</p>
+        <div class="host-chips" id="supported-hosts" role="group" aria-label="Quick site pause toggles"></div>
       </div>
     </section>
-
-    <p id="status" class="status" role="status" aria-live="polite"></p>
 
     <footer class="foot">
       <a href="https://github.com/moseskolleh/promptcoach/blob/main/docs/METHODOLOGY.md" target="_blank" rel="noopener">Methodology &amp; sources</a>
       <span>·</span>
-      <a href="https://moseskolleh.github.io/promptcoach/privacy.html" target="_blank" rel="noopener">Privacy</a>
+      <a href="https://moseskolleh.github.io/promptcoach/privacy.html" target="_blank" rel="noopener">Privacy policy</a>
       <span>·</span>
       <a href="https://github.com/moseskolleh/promptcoach" target="_blank" rel="noopener">GitHub</a>
     </footer>

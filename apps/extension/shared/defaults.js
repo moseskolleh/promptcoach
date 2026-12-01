@@ -12,6 +12,7 @@
     defaultModel: Core.DEFAULT_MODEL_ID,
     regionKey: 'default',
     reasoningEffort: 'standard',
+    theme: 'system',
     showPill: true,
     includeEmbodied: true,
     // History (PLAN.md Step 11): record sends at all, sites paused
@@ -57,6 +58,12 @@
         /* storage unavailable: the move still applies in memory */
       }
       return settings;
+    },
+
+    /** Resolve 'system' | 'dark' | 'light' to 'dark' or 'light'. */
+    resolveTheme(pref, isLightEnv) {
+      if (pref === 'dark' || pref === 'light') return pref;
+      return isLightEnv ? 'light' : 'dark';
     },
 
     /** The sentence for a notice resolve() left, or null. */
