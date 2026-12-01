@@ -1,424 +1,475 @@
-/* EcoPrompt Coach — on-page pill + detail card.
-   Everything namespaced .epc- and positioned fixed by content.js. */
+/* ==========================================================================
+   EcoPrompt Coach — In-Page Floating Pill & Coach Card
+   Light-DOM scoped styles synced with moseskolleh.github.io (carbon-ai.css).
+   Adapts dynamically via [data-epc-theme="dark" | "light"].
+   ========================================================================== */
+
+.epc-pill,
+.epc-card {
+  --epc-green: #7CFC00;
+  --epc-green-hover: #9FFF4D;
+  --epc-green-on: #000000;
+  --epc-green-soft: rgba(124, 252, 0, 0.09);
+  --epc-bg: #1a1a1a;
+  --epc-well: #000000;
+  --epc-ink: #ffffff;
+  --epc-muted: #b0b0b0;
+  --epc-dim: #8f8f8f;
+  --epc-amber: #e0a800;
+  --epc-amber-soft: rgba(224, 168, 0, 0.1);
+  --epc-blue: #2ea3e0;
+  --epc-danger: #ff6b6b;
+  --epc-border: rgba(124, 252, 0, 0.26);
+  --epc-border-strong: rgba(124, 252, 0, 0.5);
+  --epc-divider: rgba(255, 255, 255, 0.08);
+  --epc-idle: #52525b;
+  --epc-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
+
+  /* Defensive light-DOM typography/box isolation against host chat CSS */
+  box-sizing: border-box;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: left;
+  color: var(--epc-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.epc-pill[data-epc-theme="light"],
+.epc-card[data-epc-theme="light"] {
+  --epc-green: #1a7a1a;
+  --epc-green-hover: #146414;
+  --epc-green-on: #ffffff;
+  --epc-green-soft: rgba(26, 122, 26, 0.08);
+  --epc-bg: #ffffff;
+  --epc-well: #f4f6f0;
+  --epc-ink: #161914;
+  --epc-muted: #54584f;
+  --epc-dim: #5f635a;
+  --epc-amber: #8a6100;
+  --epc-amber-soft: rgba(138, 97, 0, 0.09);
+  --epc-blue: #1c6fa6;
+  --epc-danger: #b03030;
+  --epc-border: rgba(34, 139, 34, 0.28);
+  --epc-border-strong: rgba(26, 122, 26, 0.52);
+  --epc-divider: rgba(22, 25, 20, 0.09);
+  --epc-idle: #6b7268;
+  --epc-shadow: 0 10px 28px rgba(22, 25, 20, 0.16);
+}
+
+.epc-pill *,
+.epc-card * {
+  box-sizing: border-box;
+  font-family: inherit;
+  line-height: inherit;
+  letter-spacing: normal;
+}
+
+/* ============================ Floating Pill ============================ */
 
 .epc-pill {
   position: fixed;
-  z-index: 2147483646;
-  display: flex;
+  z-index: 2147483640;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px 4px 4px;
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  gap: 7px;
+  padding: 5px 12px 5px 6px;
+  margin: 0;
   border-radius: 999px;
-  background: #ffffff;
-  color: #0f172a;
-  font: 600 12px/1.2 -apple-system, 'Segoe UI', Roboto, Inter, sans-serif;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18);
+  border: 1px solid var(--epc-border-strong);
+  background: var(--epc-bg);
+  color: var(--epc-ink);
+  box-shadow: var(--epc-shadow);
   cursor: pointer;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  white-space: nowrap;
+  transition: border-color 0.2s ease, transform 0.15s ease, background-color 0.2s ease;
 }
 
 .epc-pill:hover {
+  border-color: var(--epc-green);
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.24);
+}
+
+.epc-pill:focus-visible {
+  outline: 2px solid var(--epc-green);
+  outline-offset: 2px;
+}
+
+.epc-pill-receipt {
+  border-color: var(--epc-green);
+  background: var(--epc-bg);
 }
 
 .epc-pill-grade {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* An estimate's grade can be a range ("B–E") or a floor ("≥ C"). */
-  min-width: 20px;
-  padding: 0 4px;
-  box-sizing: border-box;
-  white-space: nowrap;
-  height: 20px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
   border-radius: 999px;
-  background: #10b981;
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 600;
   color: #ffffff;
-  font-weight: 800;
-  font-size: 12px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  background: var(--epc-idle);
+}
+
+.epc-pill-grade.is-idle {
+  background: var(--epc-idle);
 }
 
 .epc-pill-text {
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--epc-ink);
 }
+
+.epc-pill-est {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--epc-amber);
+  background: var(--epc-amber-soft);
+  border: 1px dashed var(--epc-amber);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+
+.epc-pill-chevron {
+  color: var(--epc-green);
+  font-size: 10px;
+  margin-left: 1px;
+}
+
+/* ============================ Coach Card Popover ============================ */
 
 .epc-card {
   position: fixed;
-  z-index: 2147483646;
-  width: 320px;
+  z-index: 2147483641;
+  width: 348px;
   max-width: calc(100vw - 16px);
-  max-height: 60vh;
+  max-height: min(520px, calc(100vh - 24px));
   overflow-y: auto;
+  background: var(--epc-bg);
+  border: 1px solid var(--epc-border-strong);
+  border-radius: 10px;
   padding: 14px;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  border-radius: 12px;
-  background: #ffffff;
-  color: #0f172a;
-  font: 400 13px/1.45 -apple-system, 'Segoe UI', Roboto, Inter, sans-serif;
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
+  box-shadow: var(--epc-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.epc-card[hidden] {
+  display: none !important;
 }
 
 .epc-card-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 9px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--epc-divider);
 }
 
 .epc-card-grade {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  padding: 0 5px;
-  box-sizing: border-box;
-  white-space: nowrap;
-  height: 28px;
-  border-radius: 8px;
-  background: #10b981;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 600;
   color: #ffffff;
-  font-weight: 800;
-  font-size: 15px;
-  flex: 0 0 auto;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  flex-shrink: 0;
 }
 
 .epc-card-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
   font-weight: 600;
-  font-size: 12px;
-  color: #64748b;
+  color: var(--epc-ink);
+  line-height: 1.35;
 }
 
-.epc-pill-est,
-.epc-card-est {
-  font-size: 10px;
-  font-weight: 700;
-  color: #b45309;
-}
-
-.epc-pill-est[hidden] {
-  display: none;
-}
-
-.epc-card-est {
-  margin: -4px 0 8px;
-  cursor: help;
-}
-
-.epc-metric {
-  display: grid;
-  grid-template-columns: 56px 1fr auto;
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 0;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
-}
-
-.epc-metric-label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #64748b;
-}
-
-.epc-metric-text {
-  font-weight: 600;
-}
-
-.epc-metric-sub {
-  font-size: 11px;
-  color: #64748b;
-  white-space: nowrap;
-}
-
-.epc-card-trim {
-  margin: 10px 0 4px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(16, 185, 129, 0.1);
-  color: #064e3b;
-  font-size: 12px;
-}
-
-.epc-tip {
-  display: block;
-  margin-top: 8px;
-  padding: 8px 10px;
-  border-left: 3px solid #f59e0b;
-  border-radius: 6px;
-  background: rgba(245, 158, 11, 0.08);
-}
-
-.epc-tip-title {
-  display: block;
-  font-weight: 700;
-  font-size: 12px;
-}
-
-.epc-tip-desc {
-  display: block;
-  font-size: 12px;
-  color: #475569;
-}
-
-.epc-tip-btn {
-  margin-top: 6px;
-  padding: 4px 10px;
-  border: 1px solid rgba(16, 185, 129, 0.45);
-  border-radius: 6px;
-  background: #ecfdf5;
-  color: #065f46;
-  font: 600 11px/1.3 -apple-system, 'Segoe UI', Roboto, Inter, sans-serif;
-  cursor: pointer;
-}
-
-.epc-tip-btn:hover {
-  background: #d1fae5;
-}
-
-.epc-undo {
-  display: flex;
+.epc-card-actions {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 8px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: rgba(16, 185, 129, 0.12);
-  color: #065f46;
-  font-size: 12px;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
-.epc-undo-text {
-  font-weight: 600;
-}
-
-.epc-undo-btn {
-  flex: 0 0 auto;
-  padding: 2px 8px;
-  border: 1px solid #059669;
-  border-radius: 6px;
-  background: transparent;
-  color: #065f46;
-  font: 700 11px/1.3 -apple-system, 'Segoe UI', Roboto, Inter, sans-serif;
-  cursor: pointer;
-}
-
-.epc-pill-receipt {
-  border-color: rgba(16, 185, 129, 0.55);
-}
-
-.epc-receipt {
-  margin: 10px 0 6px;
-  padding: 8px 10px;
-  border-left: 3px solid #10b981;
-  border-radius: 6px;
-  background: rgba(16, 185, 129, 0.08);
-}
-
-.epc-receipt-head {
+.epc-card-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--epc-border);
+  background: var(--epc-well);
+  color: var(--epc-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   margin: 0;
-  font-weight: 700;
-  font-size: 12px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.epc-receipt-sub,
-.epc-receipt-cap {
-  margin: 3px 0 0;
-  font-size: 11px;
-  color: #475569;
+.epc-card-icon-btn:hover {
+  color: var(--epc-green-on);
+  background: var(--epc-green);
+  border-color: var(--epc-green);
 }
 
-.epc-receipt-cap {
-  color: #065f46;
-  font-weight: 600;
+.epc-card-est {
+  margin: 0;
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--epc-amber);
 }
 
 .epc-card-empty {
   margin: 0;
-  color: #64748b;
-}
-
-.epc-instant {
-  margin: 0 0 10px;
-  padding: 8px 10px;
-  border-left: 3px solid #10b981;
-  border-radius: 8px;
-  background: rgba(16, 185, 129, 0.11);
-}
-
-.epc-instant-head {
-  margin: 0;
-  font-weight: 700;
   font-size: 12px;
-  color: #065f46;
+  color: var(--epc-muted);
+  padding: 6px 2px;
 }
 
-.epc-instant-sub {
-  margin: 3px 0 0;
+/* Metric Rows (Recessed Wells) */
+.epc-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.epc-metric {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  padding: 7px 9px;
+  background: var(--epc-well);
+  border: 1px solid var(--epc-divider);
+  border-radius: 6px;
+}
+
+.epc-metric-label {
+  grid-row: 1 / 3;
+  align-self: center;
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--epc-green);
+}
+
+.epc-metric[data-metric="water"] .epc-metric-label { color: var(--epc-blue); }
+.epc-metric[data-metric="carbon"] .epc-metric-label { color: var(--epc-amber); }
+
+.epc-metric-text {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--epc-ink);
+}
+
+.epc-metric-sub {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--epc-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Special Banners: Instant 0 Wh, Attachments, Undo, Multi-Turn, Receipt */
+.epc-instant,
+.epc-attach,
+.epc-turn,
+.epc-receipt,
+.epc-undo {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 6px;
+  background: var(--epc-well);
+  border: 1px solid var(--epc-border);
+  border-left: 3px solid var(--epc-green);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.epc-attach,
+.epc-turn {
+  border-left-color: var(--epc-amber);
+}
+
+.epc-instant-head,
+.epc-turn-head,
+.epc-receipt-head {
+  margin: 0;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--epc-ink);
+}
+
+.epc-instant-sub,
+.epc-turn-sub,
+.epc-receipt-sub,
+.epc-receipt-cap {
+  margin: 0;
   font-size: 11px;
-  color: #475569;
+  color: var(--epc-muted);
+}
+
+.epc-receipt-cap {
+  color: var(--epc-green);
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
 }
 
 .epc-attach {
-  margin: 0 0 8px;
-  padding: 6px 9px;
-  border-radius: 8px;
-  background: rgba(59, 130, 246, 0.1);
-  color: #1e40af;
+  font-size: 11.5px;
+  color: var(--epc-muted);
+}
+
+.epc-undo {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.epc-undo-text {
+  font-size: 11.5px;
+  color: var(--epc-ink);
+}
+
+.epc-undo-btn {
+  border: 1px solid var(--epc-green);
+  background: var(--epc-green);
+  color: var(--epc-green-on);
+  border-radius: 999px;
+  padding: 3px 10px;
   font-size: 11px;
   font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
-.epc-turn {
-  margin: 8px 0 4px;
-  padding: 8px 10px;
-  border-left: 3px solid #3b82f6;
-  border-radius: 6px;
-  background: rgba(59, 130, 246, 0.08);
-}
-
-.epc-turn-head {
+.epc-card-trim {
   margin: 0;
-  font-weight: 700;
+  font-size: 11.5px;
+  color: var(--epc-muted);
+}
+
+/* Priority-Colored Coaching Tips */
+.epc-tip {
+  padding: 8px 10px;
+  background: var(--epc-well);
+  border: 1px solid var(--epc-border);
+  border-left: 3px solid var(--epc-green);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.epc-tip[data-priority="critical"] { border-left-color: var(--epc-danger); }
+.epc-tip[data-priority="high"] { border-left-color: var(--epc-amber); }
+.epc-tip[data-priority="medium"] { border-left-color: var(--epc-blue); }
+
+.epc-tip-title {
+  font-weight: 600;
   font-size: 12px;
+  color: var(--epc-ink);
 }
 
-.epc-turn-sub {
-  margin: 3px 0 0;
+.epc-tip-desc {
+  font-size: 11.5px;
+  color: var(--epc-muted);
+}
+
+.epc-tip-btn {
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--epc-green);
+  background: var(--epc-green);
+  color: var(--epc-green-on);
   font-size: 11px;
-  color: #475569;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
 }
 
+.epc-tip-btn:hover {
+  background: var(--epc-green-hover);
+}
+
+/* Provenance Accordion */
 .epc-why {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(15, 23, 42, 0.08);
-  font-size: 11px;
-  color: #475569;
+  padding: 8px 10px;
+  background: var(--epc-well);
+  border: 1px solid var(--epc-border);
+  border-radius: 6px;
 }
 
 .epc-why summary {
-  font-weight: 700;
   cursor: pointer;
-  color: #0f172a;
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--epc-green);
 }
 
 .epc-why-line {
   margin: 5px 0 0;
-  line-height: 1.4;
+  font-size: 11px;
+  color: var(--epc-muted);
 }
 
 .epc-why-sources {
-  margin: 6px 0 0;
+  margin: 5px 0 0;
   padding-left: 16px;
+  font-size: 10.5px;
+  color: var(--epc-dim);
 }
 
 .epc-why-sources a {
-  color: #059669;
-  text-decoration: none;
-}
-
-.epc-why-sources a:hover {
+  color: var(--epc-green);
   text-decoration: underline;
 }
 
-@media (prefers-color-scheme: dark) {
-  .epc-pill,
-  .epc-card {
-    background: #1e293b;
-    color: #f1f5f9;
-    border-color: rgba(241, 245, 249, 0.14);
-  }
-  .epc-pill-receipt {
-    border-color: rgba(52, 211, 153, 0.55);
-  }
-  .epc-card-title,
-  .epc-metric-label,
-  .epc-metric-sub,
-  .epc-card-empty,
-  .epc-receipt-sub,
-  .epc-instant-sub,
-  .epc-turn-sub,
-  .epc-why {
-    color: #94a3b8;
-  }
-  .epc-pill-est,
-  .epc-card-est {
-    color: #fbbf24;
-  }
-  .epc-metric,
-  .epc-why {
-    border-color: rgba(241, 245, 249, 0.08);
-  }
-  .epc-why summary {
-    color: #f1f5f9;
-  }
-  .epc-why-sources a {
-    color: #34d399;
-  }
-  .epc-card-trim,
-  .epc-undo {
-    color: #6ee7b7;
-    background: rgba(16, 185, 129, 0.16);
-  }
-  .epc-instant {
-    background: rgba(16, 185, 129, 0.15);
-  }
-  .epc-instant-head {
-    color: #6ee7b7;
-  }
-  .epc-attach {
-    background: rgba(59, 130, 246, 0.18);
-    color: #93c5fd;
-  }
-  .epc-turn {
-    background: rgba(59, 130, 246, 0.14);
-  }
-  .epc-undo-btn {
-    color: #6ee7b7;
-    border-color: #34d399;
-  }
-  .epc-tip {
-    background: rgba(245, 158, 11, 0.14);
-  }
-  .epc-tip-desc {
-    color: #cbd5e1;
-  }
-  .epc-tip-btn {
-    background: rgba(16, 185, 129, 0.18);
-    color: #6ee7b7;
-    border-color: rgba(52, 211, 153, 0.45);
-  }
-  .epc-receipt {
-    background: rgba(16, 185, 129, 0.14);
-  }
-  .epc-receipt-cap {
-    color: #6ee7b7;
-  }
-}
-
 .epc-cal-note {
-  margin: -2px 0 8px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #059669;
+  margin: 0;
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--epc-green);
 }
 
 .epc-rightsize {
-  margin: 8px 0 4px;
-  padding: 7px 10px;
-  border-left: 3px solid #10b981;
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--epc-green-soft);
+  border: 1px solid var(--epc-border);
+  border-left: 3px solid var(--epc-green);
   border-radius: 6px;
-  background: rgba(16, 185, 129, 0.09);
-  font-size: 12px;
-  font-weight: 600;
-  color: #065f46;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--epc-ink);
 }
 
 .epc-dial {
@@ -426,43 +477,43 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  border-top: 1px solid var(--epc-divider);
 }
 
 .epc-dial-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: #475569;
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--epc-muted);
 }
 
 .epc-dial-btns {
   display: inline-flex;
-  gap: 3px;
+  gap: 4px;
 }
 
 .epc-dial-btn {
-  padding: 3px 7px;
-  border: 1px solid rgba(15, 23, 42, 0.15);
-  border-radius: 6px;
-  background: transparent;
-  color: #475569;
-  font: 600 10px/1.2 -apple-system, 'Segoe UI', Roboto, Inter, sans-serif;
+  padding: 3px 8px;
+  border: 1px solid var(--epc-border);
+  border-radius: 999px;
+  background: var(--epc-well);
+  color: var(--epc-muted);
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.epc-dial-btn:hover {
+  border-color: var(--epc-green);
+  color: var(--epc-ink);
 }
 
 .epc-dial-btn.is-active {
-  background: #10b981;
-  border-color: #10b981;
-  color: #ffffff;
-}
-
-@media (prefers-color-scheme: dark) {
-  .epc-cal-note { color: #6ee7b7; }
-  .epc-rightsize { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
-  .epc-dial { border-top-color: rgba(241, 245, 249, 0.08); }
-  .epc-dial-label { color: #cbd5e1; }
-  .epc-dial-btn { color: #cbd5e1; border-color: rgba(241, 245, 249, 0.18); }
-  .epc-dial-btn.is-active { background: #10b981; border-color: #10b981; color: #ffffff; }
+  background: var(--epc-green);
+  border-color: var(--epc-green);
+  color: var(--epc-green-on);
+  font-weight: 600;
 }

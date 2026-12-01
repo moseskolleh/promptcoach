@@ -7,16 +7,21 @@
  */
 'use strict';
 
-const CACHE_NAME = 'ecoprompt-pwa-v2.2.0';
+const CACHE_NAME = 'ecoprompt-pwa-v2.2.1';
 const PRECACHE_URLS = [
   './',
   './index.html',
   './privacy.html',
   './styles.css',
+  './theme-init.js',
   './app.js',
   './favicon.svg',
   './manifest.webmanifest',
-  './vendor/core.bundle.js'
+  './vendor/core.bundle.js',
+  './fonts/newsreader-latin-500.woff2',
+  './fonts/newsreader-italic-400.woff2',
+  './fonts/inter-latin.woff2',
+  './fonts/ibm-plex-mono-latin-400.woff2'
 ];
 
 self.addEventListener('install', (event) => {

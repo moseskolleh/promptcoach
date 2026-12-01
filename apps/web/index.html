@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="EcoPrompt Coach — know what your AI queries really cost the planet, in units you actually understand. Energy, water and carbon estimates built on peer-reviewed 2025 research.">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#10B981">
+  <meta name="description" content="EcoPrompt Coach — know what your AI queries really cost the planet, in units you actually understand. Energy, water and carbon estimates built on peer-reviewed 2025/2026 research.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0a0a0a">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="EcoPrompt Coach">
   <meta property="og:title" content="EcoPrompt Coach — Know what your AI really costs the planet">
@@ -18,30 +18,90 @@
   <title>EcoPrompt Coach — Know what your AI really costs the planet</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="manifest" href="manifest.webmanifest">
+  <script src="theme-init.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <a class="skip-link" href="#coach">Skip to Prompt Coach</a>
 
+  <!-- Shared inline vector icons -->
+  <svg class="icon-sprite" aria-hidden="true">
+    <symbol id="i-sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4.2"/>
+      <path d="M12 2.5v2.3M12 19.2v2.3M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.3M19.2 12h2.3M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24">
+      <path d="M20.2 14.8A8.5 8.5 0 1 1 9.2 3.8a6.8 6.8 0 0 0 11 11z"/>
+    </symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24">
+      <path d="M13 2 4.5 13.5h6.5L10 22l9.5-11.5H13L13 2z"/>
+    </symbol>
+    <symbol id="i-drop" viewBox="0 0 24 24">
+      <path d="M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3z"/>
+    </symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24">
+      <path d="M7 18.5h10.5a4 4 0 0 0 .5-7.97A5.8 5.8 0 0 0 6.8 9.2 4.3 4.3 0 0 0 7 18.5z"/>
+    </symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24">
+      <path d="m6 9 6 6 6-6"/>
+    </symbol>
+    <symbol id="i-scissors" viewBox="0 0 24 24">
+      <circle cx="6" cy="6" r="2.8"/><circle cx="6" cy="18" r="2.8"/>
+      <path d="M20 4 8.2 15.8M14.5 14.5 20 20M8.2 8.2 12 12"/>
+    </symbol>
+    <symbol id="i-link" viewBox="0 0 24 24">
+      <path d="M10 13a5 5 0 0 0 7.1.3l2.6-2.6a5 5 0 0 0-7.1-7.1L11.2 5"/>
+      <path d="M14 11a5 5 0 0 0-7.1-.3L4.3 13.3a5 5 0 0 0 7.1 7.1l1.4-1.4"/>
+    </symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24">
+      <path d="M6.5 4h11a1 1 0 0 1 1 1v15.5l-6.5-4.2-6.5 4.2V5a1 1 0 0 1 1-1z"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24">
+      <rect x="9" y="9" width="11" height="11" rx="2"/>
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24">
+      <path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16"/>
+    </symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24">
+      <path d="M12 15V4m0 0-4 4m4-4 4 4M4 19h16"/>
+    </symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24">
+      <path d="M12 3 2.5 19.5h19L12 3zM12 9.5v4.5M12 17h.01"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <path d="m5 12.5 4.5 4.5L19 7.5"/>
+    </symbol>
+    <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
+      <path d="M7 17 17 7M9 7h8v8"/>
+    </symbol>
+  </svg>
+
   <!-- ============================ Header ============================ -->
   <header class="site-header" id="site-header">
     <nav class="header-inner" aria-label="Primary">
       <a class="brand" href="#hero">
-        <span class="brand-leaf" aria-hidden="true">🌱</span>
-        <span class="brand-name">EcoPrompt&nbsp;Coach</span>
+        <svg class="brand-mark-svg" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="16" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.32"/>
+          <circle cx="20" cy="20" r="11" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.58"/>
+          <path d="M20 11.8C24.6 14.5 26 19.5 23.7 23.9C22.2 26.6 19.5 27.8 17 27C14.8 26.2 13.9 23.9 14.3 21.3C15 17.2 17.3 14.1 20 11.8Z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M17.4 26.4C18.1 22.4 19.2 18.7 20.6 15.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <span class="brand-name">EcoPrompt <span class="ca-accent">Coach</span></span>
       </a>
       <div class="nav-links" id="nav-links">
-        <a href="#coach">Coach</a>
-        <a href="#compare">Compare</a>
-        <a href="#models">Models</a>
-        <a href="#library">Library</a>
-        <a href="#teams">Teams</a>
-        <a href="#methodology">Methodology</a>
+        <a href="#coach" data-nav-section="coach">Coach</a>
+        <a href="#compare" data-nav-section="compare">Compare</a>
+        <a href="#models" data-nav-section="models">Models</a>
+        <a href="#library" data-nav-section="library">Library <span class="nav-count hidden" id="nav-library-count">0</span></a>
+        <a href="#teams" data-nav-section="teams">Teams</a>
+        <a href="#methodology" data-nav-section="methodology">Methodology</a>
+        <a class="nav-external" href="demo/index.html">Playground <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
       </div>
       <div class="header-actions">
-        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle dark mode" aria-pressed="false">
-          <span class="theme-icon-light" aria-hidden="true">☀️</span>
-          <span class="theme-icon-dark" aria-hidden="true">🌙</span>
+        <button type="button" class="theme-toggle" id="theme-toggle" data-theme-toggle aria-label="Switch to light theme" aria-pressed="true">
+          <span class="theme-icon-moon" aria-hidden="true"><svg class="icon"><use href="#i-moon"/></svg></span>
+          <span class="theme-icon-sun" aria-hidden="true"><svg class="icon"><use href="#i-sun"/></svg></span>
         </button>
         <button type="button" class="nav-burger" id="nav-burger" aria-label="Open menu" aria-expanded="false" aria-controls="nav-links">
           <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
@@ -54,16 +114,14 @@
   <div class="app-status" id="app-loading" role="status">
     <div class="status-card">
       <div class="spinner" aria-hidden="true"></div>
-      <p>Loading impact data…</p>
+      <p>Loading bundled impact engine…</p>
     </div>
   </div>
   <div class="app-status hidden" id="app-error" role="alert">
     <div class="status-card">
-      <p class="status-emoji" aria-hidden="true">🌧️</p>
-      <h2>Couldn’t load the impact data</h2>
-      <p id="app-error-detail">The vendor data files could not be fetched.</p>
-      <p class="status-hint">If you opened this page via <code>file://</code>, browsers block local data fetches.
-        Serve the folder instead: <code>npx serve apps/web</code> or <code>python3 -m http.server -d apps/web</code>.</p>
+      <h2>Couldn’t initialize the impact engine</h2>
+      <p id="app-error-detail">The bundled engine script did not finish loading.</p>
+      <p class="status-hint">Reload the page or verify <code>vendor/core.bundle.js</code> is present alongside <code>index.html</code>.</p>
       <button type="button" class="btn btn-primary" id="retry-load">Try again</button>
     </div>
   </div>
@@ -73,43 +131,55 @@
     <!-- ============================ 1. Hero ============================ -->
     <section class="hero" id="hero" aria-labelledby="hero-title">
       <div class="hero-inner">
-        <p class="hero-eyebrow">🌱 Built on peer-reviewed 2025/2026 research</p>
-        <h1 id="hero-title">Know what your AI really costs the planet — <span class="hero-accent">in units you actually understand.</span></h1>
-        <p class="hero-sub">A typical efficient AI prompt uses just <strong>0.2–0.4&nbsp;Wh</strong> — but reasoning modes can burn
-          <strong>10–100×</strong> more. EcoPrompt Coach turns invisible watt-hours into phone charges, kettle boils and car
-          meters, then shows you how to cut them.</p>
-        <div class="hero-ctas">
-          <a class="btn btn-primary btn-lg" href="#coach">Coach my prompt</a>
-          <a class="btn btn-ghost btn-lg" href="https://github.com/moseskolleh/promptcoach" target="_blank" rel="noopener">Get the Chrome extension</a>
-        </div>
-        <div class="demo-strip" id="demo-strip" aria-label="Live example facts">
-          <div class="demo-fact" id="demo-fact">
-            <span class="demo-emoji" id="demo-fact-emoji" aria-hidden="true">⚡</span>
-            <span class="demo-text" id="demo-fact-text">Computing live examples…</span>
+        <div>
+          <p class="hero-eyebrow">Peer-reviewed 2025/2026 telemetry · 100% local</p>
+          <h1 id="hero-title">Know what your AI really costs — <span class="ca-accent">in units you actually understand.</span></h1>
+          <p class="hero-sub">A typical short prompt uses <strong>0.2–0.4&nbsp;Wh</strong>, while reasoning modes burn
+            <strong>10–100×</strong> more. EcoPrompt Coach turns abstract watt-hours into LED minutes, water drops, and
+            car meters — then coaches you to cut them before hitting send.</p>
+          <div class="hero-ctas">
+            <a class="btn btn-primary btn-lg" href="#coach">Coach a prompt</a>
+            <a class="btn btn-secondary btn-lg" href="demo/index.html">Extension playground</a>
+            <a class="btn btn-ghost btn-lg" href="https://github.com/moseskolleh/promptcoach" target="_blank" rel="noopener">GitHub <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
           </div>
-          <div class="demo-strip-controls">
-            <div class="demo-dots" id="demo-dots" aria-hidden="true"></div>
-            <button type="button" class="demo-pause-btn" id="demo-pause-btn" aria-pressed="false" aria-label="Pause example rotation" title="Pause rotation">⏸</button>
+        </div>
+
+        <div class="demo-strip" id="demo-strip" aria-label="Live example facts">
+          <div class="demo-strip-head">
+            <span class="mono-label">Live model telemetry</span>
+            <div class="demo-strip-controls">
+              <div class="demo-dots" id="demo-dots" aria-label="Select fact"></div>
+              <button type="button" class="demo-pause-btn" id="demo-pause-btn" aria-pressed="false" aria-label="Pause example rotation" title="Pause rotation">⏸</button>
+            </div>
+          </div>
+          <div class="demo-fact" id="demo-fact">
+            <span class="demo-emoji" id="demo-fact-emoji" aria-hidden="true">BENCH</span>
+            <span class="demo-text" id="demo-fact-text">Computing live examples…</span>
           </div>
         </div>
       </div>
-      <div class="hero-glow" aria-hidden="true"></div>
     </section>
 
     <!-- ============================ 2. Coach ============================ -->
     <section class="section" id="coach" aria-labelledby="coach-title">
       <div class="section-inner">
         <header class="section-head">
-          <h2 id="coach-title">✍️ Prompt Coach</h2>
-          <p class="section-sub">Paste a prompt, pick a model, and see its footprint live — with concrete tips to shrink it.</p>
+          <div class="section-head-top">
+            <span class="section-num">01</span>
+            <h2 id="coach-title">Prompt <span class="ca-accent">Coach</span></h2>
+          </div>
+          <p class="section-sub">Draft or paste a prompt, pick a model and grid, and see its live energy, water, and carbon ledger with one-click reductions.</p>
         </header>
 
         <div class="coach-grid">
           <!-- Inputs column -->
           <div class="coach-inputs card">
             <div class="field">
-              <label for="prompt-input">Your prompt</label>
-              <textarea id="prompt-input" rows="7" placeholder="e.g. Could you please summarize the key findings of this report in plain language? Thanks in advance!" spellcheck="true"></textarea>
+              <div class="prompt-label-row">
+                <label for="prompt-input">Your prompt</label>
+                <button type="button" class="prompt-clear-btn hidden" id="clear-prompt-btn">Clear</button>
+              </div>
+              <textarea id="prompt-input" rows="6" placeholder="e.g. Could you please summarize the key findings of this report in plain language? Thanks in advance!" spellcheck="true"></textarea>
               <div class="field-meta">
                 <span id="prompt-token-count">0 tokens</span>
                 <span id="prompt-task-type"></span>
@@ -123,7 +193,7 @@
                 <select id="model-select"></select>
               </div>
               <div class="field">
-                <label for="region-select">Where does your electricity come from? <span class="label-hint">(affects carbon)</span></label>
+                <label for="region-select">Electricity grid <span class="label-hint">(carbon)</span></label>
                 <select id="region-select"></select>
               </div>
             </div>
@@ -131,7 +201,7 @@
             <!-- A shared link can name an older model (PLAN.md Step 7) -->
             <div class="successor-banner hidden" id="successor-banner" role="status">
               <p id="successor-text"></p>
-              <button type="button" class="btn btn-ghost" id="successor-compare-btn"></button>
+              <button type="button" class="btn btn-secondary btn-sm" id="successor-compare-btn"></button>
             </div>
 
             <div class="field hidden" id="reasoning-field">
@@ -145,10 +215,14 @@
 
             <div class="field">
               <label for="output-slider">Expected answer length
-                <span class="label-hint">— <output id="output-slider-value" for="output-slider">300</output> tokens</span>
+                <span class="label-hint"><output id="output-slider-value" for="output-slider">300</output> tokens</span>
               </label>
               <input type="range" id="output-slider" min="0" max="1000" step="1" value="494">
-              <div class="slider-scale" aria-hidden="true"><span>Short</span><span>Medium</span><span>Long essay</span></div>
+              <div class="slider-scale" id="output-ticks" role="group" aria-label="Answer length presets">
+                <button type="button" class="slider-tick" data-tokens="80">Short · 80</button>
+                <button type="button" class="slider-tick" data-tokens="300">Medium · 300</button>
+                <button type="button" class="slider-tick" data-tokens="1200">Long · 1,200</button>
+              </div>
             </div>
           </div>
 
@@ -156,23 +230,60 @@
           <div class="coach-results" id="coach-results">
             <p class="visually-hidden" id="coach-live-summary" aria-live="polite"></p>
             <div class="results-empty" id="results-empty">
-              <p class="empty-emoji" aria-hidden="true">🔍</p>
-              <p>Type a prompt to see its environmental footprint, instantly.</p>
+              <div class="results-empty-head">
+                <span class="mono-label">Ready for telemetry</span>
+                <h3>Type a prompt or try a live <span class="ca-accent">scenario</span></h3>
+                <p>Every figure updates instantaneously on your device — zero network requests, zero prompt storage.</p>
+              </div>
+
+              <div class="empty-pillars">
+                <div class="empty-pillar">
+                  <span class="empty-pillar-title is-energy"><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg> Energy</span>
+                  <p>Prefill, decode, and hidden reasoning tokens in Wh &amp; everyday units.</p>
+                </div>
+                <div class="empty-pillar">
+                  <span class="empty-pillar-title is-water"><svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg> Water</span>
+                  <p>On-site cooling plus off-site power-plant water consumption.</p>
+                </div>
+                <div class="empty-pillar">
+                  <span class="empty-pillar-title is-carbon"><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg> Carbon</span>
+                  <p>Grid intensity plus 15% hardware &amp; data-center lifecycle uplift.</p>
+                </div>
+              </div>
+
+              <div class="quick-starters" id="quick-starters">
+                <span class="mono-label">Jump straight in</span>
+                <button type="button" class="quick-starter-btn" data-starter="0">
+                  <span>“Could you please help me write a short email to my landlord… Thanks!”</span>
+                  <span class="quick-starter-tag">Trim filler →</span>
+                </button>
+                <button type="button" class="quick-starter-btn" data-starter="3">
+                  <span>“How many km is 26.2 miles?”</span>
+                  <span class="quick-starter-tag">0 Wh instant →</span>
+                </button>
+                <button type="button" class="quick-starter-btn" data-starter="4">
+                  <span>“Do deep research across multiple sources on data-center impact…”</span>
+                  <span class="quick-starter-tag">Heavy query →</span>
+                </button>
+              </div>
             </div>
 
             <div class="results-body hidden" id="results-body">
-              <div class="instant-banner card-soft hidden" id="instant-banner" role="status">
+              <div class="instant-banner hidden" id="instant-banner" role="status">
                 <div class="instant-banner-body">
+                  <span class="mono-label">0 Wh · Local offline solver</span>
                   <p class="instant-answer" id="instant-answer"></p>
                   <p class="instant-detail" id="instant-detail"></p>
                 </div>
-                <button type="button" class="btn btn-secondary btn-sm" id="instant-copy-btn">📋 Copy answer</button>
+                <button type="button" class="btn btn-primary btn-sm" id="instant-copy-btn">
+                  <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy answer
+                </button>
               </div>
 
               <div class="grade-row">
                 <div class="grade-badge" id="grade-badge" data-grade="A">
                   <span class="grade-letter" id="grade-letter">A</span>
-                  <span class="grade-caption">eco-grade</span>
+                  <span class="grade-caption">grade</span>
                 </div>
                 <div class="grade-meta">
                   <p class="grade-summary" id="grade-summary"></p>
@@ -183,19 +294,28 @@
 
               <div class="metric-cards">
                 <div class="metric-card metric-energy">
-                  <div class="metric-head"><span class="metric-emoji" aria-hidden="true">⚡</span><span class="metric-name">Energy</span></div>
+                  <div class="metric-head">
+                    <svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg>
+                    <span class="metric-name">Energy</span>
+                  </div>
                   <p class="metric-primary" id="energy-primary"></p>
                   <p class="metric-secondary" id="energy-secondary"></p>
                   <p class="metric-range" id="energy-range"></p>
                 </div>
                 <div class="metric-card metric-water">
-                  <div class="metric-head"><span class="metric-emoji" aria-hidden="true">💧</span><span class="metric-name">Water</span></div>
+                  <div class="metric-head">
+                    <svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg>
+                    <span class="metric-name">Water</span>
+                  </div>
                   <p class="metric-primary" id="water-primary"></p>
                   <p class="metric-secondary" id="water-secondary"></p>
                   <p class="metric-range" id="water-detail"></p>
                 </div>
                 <div class="metric-card metric-carbon">
-                  <div class="metric-head"><span class="metric-emoji" aria-hidden="true">🌍</span><span class="metric-name">Carbon</span></div>
+                  <div class="metric-head">
+                    <svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg>
+                    <span class="metric-name">Carbon</span>
+                  </div>
                   <p class="metric-primary" id="carbon-primary"></p>
                   <p class="metric-secondary" id="carbon-secondary"></p>
                   <p class="metric-range" id="carbon-detail"></p>
@@ -222,25 +342,36 @@
               <p class="card-soft rightsize-banner hidden" id="web-rightsize"></p>
 
               <details class="why-drawer card-soft" id="why-drawer">
-                <summary>🔬 Why this number?</summary>
-                <p class="why-line" id="why-model"></p>
-                <p class="why-line" id="why-method"></p>
-                <p class="why-line hidden" id="why-thinking"></p>
-                <p class="why-line" id="why-infra"></p>
-                <p class="why-line hidden" id="why-clamp"></p>
-                <p class="why-line hidden" id="why-distribution"></p>
-                <ul class="why-sources" id="why-sources"></ul>
+                <summary>
+                  <span>Why this number? — Provenance ledger</span>
+                  <svg class="icon why-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+                </summary>
+                <div class="why-content">
+                  <p class="why-line" id="why-model"></p>
+                  <p class="why-line" id="why-method"></p>
+                  <p class="why-line hidden" id="why-thinking"></p>
+                  <p class="why-line" id="why-infra"></p>
+                  <p class="why-line hidden" id="why-clamp"></p>
+                  <p class="why-line hidden" id="why-distribution"></p>
+                  <ul class="why-sources" id="why-sources"></ul>
+                </div>
               </details>
 
               <div class="tips-panel" id="tips-panel">
-                <h3>💡 How to shrink this footprint</h3>
+                <h3>How to shrink this footprint</h3>
                 <div class="tips-list" id="tips-list"></div>
               </div>
 
               <div class="coach-actions">
-                <button type="button" class="btn btn-secondary hidden" id="copy-trimmed-btn">✂️ Copy trimmed prompt</button>
-                <button type="button" class="btn btn-ghost" id="share-link-btn">🔗 Copy link</button>
-                <button type="button" class="btn btn-primary" id="save-library-btn">📚 Save to library</button>
+                <button type="button" class="btn btn-secondary hidden" id="copy-trimmed-btn">
+                  <svg class="icon" aria-hidden="true"><use href="#i-scissors"/></svg> Copy trimmed
+                </button>
+                <button type="button" class="btn btn-ghost" id="share-link-btn">
+                  <svg class="icon" aria-hidden="true"><use href="#i-link"/></svg> Copy link
+                </button>
+                <button type="button" class="btn btn-primary" id="save-library-btn">
+                  <svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg> Save to library
+                </button>
               </div>
             </div>
           </div>
@@ -252,24 +383,46 @@
     <section class="section section-alt" id="compare" aria-labelledby="compare-title">
       <div class="section-inner">
         <header class="section-head">
-          <h2 id="compare-title">⚖️ Compare models</h2>
-          <p class="section-sub">Pick 2–4 models and see what switching saves on the same query.</p>
+          <div class="section-head-top">
+            <span class="section-num">02</span>
+            <h2 id="compare-title">Compare <span class="ca-accent">Models</span></h2>
+          </div>
+          <p class="section-sub">Benchmark 2–4 models head-to-head on identical token budgets and see what right-sizing saves.</p>
         </header>
 
         <div class="card compare-controls">
-          <span class="field-label" id="compare-chips-label">Models to compare <span class="label-hint">(2–4)</span></span>
-          <div class="chip-row" id="compare-chips" role="group" aria-labelledby="compare-chips-label"></div>
+          <div class="compare-context-bar" id="compare-context-bar">
+            <div class="compare-context-meta">
+              <span class="compare-context-badge" id="compare-sync-status">Synced with Coach prompt</span>
+              <span id="compare-context-env">Provider default grid · standard effort</span>
+            </div>
+            <button type="button" class="preset-pill hidden" id="compare-sync-reset">Sync to Coach</button>
+          </div>
+
+          <div class="compare-head-row">
+            <span class="field-label" id="compare-chips-label">
+              Select models <span class="label-hint" id="compare-selection-count">3 / 4 selected</span>
+            </span>
+            <div class="compare-presets" id="compare-presets" role="group" aria-label="Quick comparison presets">
+              <button type="button" class="preset-pill" data-compare-preset="default">Balanced trio</button>
+              <button type="button" class="preset-pill" data-compare-preset="small-vs-large">Small vs Frontier</button>
+              <button type="button" class="preset-pill" data-compare-preset="thinking">Standard vs Thinking</button>
+              <button type="button" class="preset-pill" data-compare-preset="measured">Measured open weights</button>
+            </div>
+          </div>
+
+          <div class="compare-groups" id="compare-chips" role="group" aria-labelledby="compare-chips-label"></div>
 
           <div class="field-row compare-sliders">
             <div class="field">
               <label for="compare-input-slider">Input tokens
-                <span class="label-hint">— <output id="compare-input-value" for="compare-input-slider">100</output></span>
+                <span class="label-hint"><output id="compare-input-value" for="compare-input-slider">100</output></span>
               </label>
               <input type="range" id="compare-input-slider" min="0" max="1000" step="1" value="250">
             </div>
             <div class="field">
               <label for="compare-output-slider">Output tokens
-                <span class="label-hint">— <output id="compare-output-value" for="compare-output-slider">300</output></span>
+                <span class="label-hint"><output id="compare-output-value" for="compare-output-slider">300</output></span>
               </label>
               <input type="range" id="compare-output-slider" min="0" max="1000" step="1" value="494">
             </div>
@@ -277,7 +430,7 @@
         </div>
 
         <div class="savings-banner hidden" id="savings-banner">
-          <span class="savings-emoji" aria-hidden="true">🎉</span>
+          <svg class="icon savings-icon" aria-hidden="true"><use href="#i-check"/></svg>
           <p id="savings-text"></p>
         </div>
 
@@ -295,13 +448,17 @@
     <section class="section" id="models" aria-labelledby="models-title">
       <div class="section-inner">
         <header class="section-head">
-          <h2 id="models-title">🗂️ Model explorer</h2>
-          <p class="section-sub">Every model in our dataset, graded at a standard short query (100 in / 300 out tokens).</p>
+          <div class="section-head-top">
+            <span class="section-num">03</span>
+            <h2 id="models-title">Model <span class="ca-accent">Explorer</span></h2>
+          </div>
+          <p class="section-sub">Every current model in the catalog graded at a standard short query (100 in / 300 out tokens). Jump any model straight into Coach, Compare, or copy its static eco-label badge.</p>
         </header>
+
         <div class="explorer-toolbar">
           <div class="field explorer-search-field">
             <label class="visually-hidden" for="explorer-search">Search models</label>
-            <input type="search" id="explorer-search" placeholder="Search models…">
+            <input type="search" id="explorer-search" placeholder="Search model, provider, or host…">
           </div>
           <div class="field">
             <label class="visually-hidden" for="explorer-provider">Filter by provider</label>
@@ -315,12 +472,34 @@
               <option value="reasoning">Reasoning</option>
             </select>
           </div>
+          <div class="field">
+            <label class="visually-hidden" for="explorer-source">Filter by provenance</label>
+            <select id="explorer-source">
+              <option value="">All sources</option>
+              <option value="measured">Measured</option>
+              <option value="estimated">Estimated</option>
+              <option value="anchored">Anchored</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="visually-hidden" for="explorer-sort">Sort models</label>
+            <select id="explorer-sort">
+              <option value="short-asc">Sort: Lowest energy</option>
+              <option value="long-asc">Sort: Long query Wh</option>
+              <option value="name-asc">Sort: Name A–Z</option>
+            </select>
+          </div>
         </div>
+
+        <div class="explorer-status-row">
+          <span class="mono-label" id="explorer-count"></span>
+        </div>
+
         <div class="explorer-grid" id="explorer-grid"></div>
         <p class="explorer-note hidden" id="explorer-no-match">No models match those filters.</p>
-        <p class="explorer-note">Data sources: <strong>measured</strong> = benchmarked in Jegham et al. 2025 (v6);
-          <strong>extrapolated</strong> = estimated from size class and measured siblings;
-          <strong>anchored</strong> = calibrated against a provider-reported figure.</p>
+        <p class="explorer-note">Data provenance: <strong>measured</strong> = benchmarked open weights (Jegham et&nbsp;al. 2025 v6);
+          <strong>estimated</strong> = tier/active-parameter range for unmeasured 2026 releases;
+          <strong>anchored</strong> = calibrated against a provider disclosure.</p>
       </div>
     </section>
 
@@ -328,8 +507,11 @@
     <section class="section section-alt" id="library" aria-labelledby="library-title">
       <div class="section-inner">
         <header class="section-head">
-          <h2 id="library-title">📚 Prompt library</h2>
-          <p class="section-sub">Your saved prompts live in this browser — nothing leaves your device.</p>
+          <div class="section-head-top">
+            <span class="section-num">04</span>
+            <h2 id="library-title">Prompt <span class="ca-accent">Library</span></h2>
+          </div>
+          <p class="section-sub">Your saved prompts stay in local browser storage and re-price automatically against the latest model catalog.</p>
         </header>
 
         <div class="library-toolbar">
@@ -347,8 +529,12 @@
             </select>
           </div>
           <div class="library-io">
-            <button type="button" class="btn btn-ghost" id="library-export">⬇️ Export JSON</button>
-            <button type="button" class="btn btn-ghost" id="library-import">⬆️ Import JSON</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="library-export">
+              <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Export JSON
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="library-import">
+              <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg> Import JSON
+            </button>
             <input type="file" id="library-import-file" accept=".json,application/json" class="visually-hidden" aria-hidden="true" tabindex="-1">
           </div>
         </div>
@@ -356,9 +542,9 @@
         <div class="library-list" id="library-list"></div>
 
         <div class="library-empty hidden" id="library-empty">
-          <p class="empty-illustration" aria-hidden="true">🌿📭🌿</p>
+          <svg class="icon library-empty-icon" width="28" height="28" aria-hidden="true"><use href="#i-bookmark"/></svg>
           <h3>No saved prompts yet</h3>
-          <p>Coach a prompt above and hit <strong>Save to library</strong> — your greenest prompts deserve reuse.</p>
+          <p>Coach a prompt above and hit <strong>Save to library</strong> — your greenest templates deserve one-click reuse.</p>
         </div>
       </div>
     </section>
@@ -367,45 +553,61 @@
     <section class="section" id="teams" aria-labelledby="teams-title">
       <div class="section-inner">
         <header class="section-head">
-          <h2 id="teams-title">👥 Team &amp; Personal Rollup</h2>
-          <p class="section-sub">Drop in 1+ <strong>Export team file</strong> summaries (or your own extension JSON export) to view totals, trends, and a sustainability-report CSV — 100% in your browser with zero server and zero data custody.</p>
+          <div class="section-head-top">
+            <span class="section-num">05</span>
+            <h2 id="teams-title">Team &amp; Personal <span class="ca-accent">Rollup</span></h2>
+          </div>
+          <p class="section-sub">Drop in 1+ <strong>Team file</strong> summaries (or your own extension JSON export) to view totals, trends, a recap PNG, and a sustainability-report CSV — 100% in your browser.</p>
         </header>
 
         <div class="card team-dropzone" id="team-dropzone">
-          <p class="team-drop-title">📂 Drop <code>ecoprompt-team-*.json</code> or history JSON files here</p>
+          <p class="team-drop-title">Drop <code>ecoprompt-team-*.json</code> or history JSON files here</p>
           <p class="team-drop-sub">Team files carry calendar-day totals only — no prompt text, no URLs, and per-member rows stay hidden below 5 contributors.</p>
           <div class="team-drop-actions">
-            <button type="button" class="btn btn-primary" id="team-drop-btn">⬆️ Choose JSON files</button>
-            <button type="button" class="btn btn-secondary hidden" id="team-export-csv-btn">⬇️ Export report CSV</button>
-            <button type="button" class="btn btn-secondary hidden" id="team-export-png-btn">🖼️ Save recap PNG</button>
+            <button type="button" class="btn btn-primary" id="team-drop-btn">
+              <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg> Choose JSON files
+            </button>
+            <button type="button" class="btn btn-secondary hidden" id="team-export-csv-btn">
+              <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Export report CSV
+            </button>
+            <button type="button" class="btn btn-secondary hidden" id="team-export-png-btn">Save recap PNG</button>
             <button type="button" class="btn btn-ghost hidden" id="team-clear-btn">Clear</button>
             <input type="file" id="team-files-input" accept=".json,application/json" multiple class="visually-hidden" aria-hidden="true" tabindex="-1">
           </div>
         </div>
 
-        <p class="explorer-note" id="team-empty">No files loaded yet. In the browser extension, open the <strong>Impact</strong> tab and click <strong>Export team file</strong>.</p>
+        <p class="explorer-note" id="team-empty">No files loaded yet. In the browser extension, open the <strong>Impact</strong> tab and click <strong>Team file</strong>.</p>
 
         <div class="team-dashboard hidden" id="team-dashboard">
           <p class="card-soft team-summary-banner" id="team-summary-text"></p>
 
           <div class="metric-cards team-stat-cards">
             <div class="metric-card">
-              <div class="metric-head"><span class="metric-emoji" aria-hidden="true">📊</span><span class="metric-name">Queries</span></div>
+              <div class="metric-head"><span class="metric-name">Queries</span></div>
               <p class="metric-primary" id="team-stat-queries"></p>
               <p class="metric-secondary" id="team-stat-queries-sub"></p>
             </div>
             <div class="metric-card metric-energy">
-              <div class="metric-head"><span class="metric-emoji" aria-hidden="true">⚡</span><span class="metric-name">Energy</span></div>
+              <div class="metric-head">
+                <svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg>
+                <span class="metric-name">Energy</span>
+              </div>
               <p class="metric-primary" id="team-stat-energy"></p>
               <p class="metric-secondary" id="team-stat-energy-sub"></p>
             </div>
             <div class="metric-card metric-water">
-              <div class="metric-head"><span class="metric-emoji" aria-hidden="true">💧</span><span class="metric-name">Water</span></div>
+              <div class="metric-head">
+                <svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg>
+                <span class="metric-name">Water</span>
+              </div>
               <p class="metric-primary" id="team-stat-water"></p>
               <p class="metric-secondary" id="team-stat-water-sub"></p>
             </div>
             <div class="metric-card metric-carbon">
-              <div class="metric-head"><span class="metric-emoji" aria-hidden="true">🌍</span><span class="metric-name">Carbon</span></div>
+              <div class="metric-head">
+                <svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg>
+                <span class="metric-name">Carbon</span>
+              </div>
               <p class="metric-primary" id="team-stat-carbon"></p>
               <p class="metric-secondary" id="team-stat-carbon-sub"></p>
             </div>
@@ -449,42 +651,44 @@
     <section class="section section-alt" id="methodology" aria-labelledby="methodology-title">
       <div class="section-inner methodology">
         <header class="section-head">
-          <h2 id="methodology-title">🔬 Methodology</h2>
-          <p class="section-sub">Honest numbers, transparent math, cited sources.</p>
+          <div class="section-head-top">
+            <span class="section-num">06</span>
+            <h2 id="methodology-title">Transparent <span class="ca-accent">Methodology</span></h2>
+          </div>
+          <p class="section-sub">Every formula, every uncertainty range, and every peer-reviewed source behind the numbers.</p>
         </header>
 
         <div class="method-grid">
           <article class="card method-card">
-            <h3>⚡ Energy</h3>
+            <h3><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg> Energy</h3>
             <p class="formula" aria-label="Energy formula">E = E<sub>fixed</sub> + e<sub>in</sub>·T<sub>in</sub> + e<sub>out</sub>·T<sub>out</sub></p>
-            <p>Each model’s three published benchmark points (short / medium / long, Jegham et&nbsp;al. 2025) are fitted to a
-              per-token linear model at load time. The fit consistently shows <strong>output tokens dominate</strong> — generating
-              text is sequential while reading your prompt is massively parallel. That’s why asking for shorter answers is the
-              single most effective habit: halving the answer length roughly halves the energy.</p>
+            <p>Each model’s benchmark points (short / medium / long, Jegham et&nbsp;al. 2025) are fitted to a
+              per-token linear model. <strong>Output tokens dominate</strong> — generating text is sequential while reading
+              input is parallel. Halving requested answer length roughly halves energy.</p>
           </article>
           <article class="card method-card">
-            <h3>💧 Water</h3>
+            <h3><svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg> Water</h3>
             <p class="formula" aria-label="Water formula">W = (E / PUE)·WUE<sub>site</sub> + E·WUE<sub>source</sub></p>
-            <p>On-site cooling water applies to IT energy; off-site water is consumed generating the electricity itself —
+            <p>On-site cooling water applies to IT energy; off-site water is evaporated generating the electricity itself —
               and often exceeds the cooling share. We include <strong>both</strong>, unlike most provider disclosures.</p>
           </article>
           <article class="card method-card">
-            <h3>🌍 Carbon</h3>
+            <h3><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg> Carbon</h3>
             <p class="formula" aria-label="Carbon formula">C = E · CIF · 1.15</p>
-            <p>Energy times the grid’s carbon intensity (your selected region, or the host’s grid), with a
-              <strong>15% embodied uplift</strong> amortizing chip manufacturing and data-center construction — the lifecycle
-              boundary used by Google’s 2025 Gemini analysis and Mistral’s LCA.</p>
+            <p>Energy multiplied by grid carbon intensity (selected region or provider default), with a
+              <strong>15% embodied uplift</strong> amortizing chip fabrication and data-center construction — matching
+              Google’s 2025 Gemini disclosure and Mistral’s ISO LCA.</p>
           </article>
         </div>
 
         <div class="card method-card">
-          <h3>🏷️ Eco-grades</h3>
-          <p>EU-energy-label-style bands on per-query energy, anchored so a median 2025 assistant prompt (Google-reported
-            0.24&nbsp;Wh, OpenAI 0.34&nbsp;Wh) lands in A:</p>
+          <h3>EU-style Eco-grades</h3>
+          <p>Bands on per-query energy, anchored so a median 2025 assistant prompt (Google-reported
+            0.24&nbsp;Wh, OpenAI 0.34&nbsp;Wh) lands in Grade A:</p>
           <div class="table-scroll">
             <table class="grade-table">
               <caption class="visually-hidden">Eco-grade bands by per-query energy</caption>
-              <thead><tr><th scope="col">Grade</th><th scope="col">Per-query energy</th><th scope="col">Roughly</th></tr></thead>
+              <thead><tr><th scope="col">Grade</th><th scope="col">Per-query energy</th><th scope="col">Everyday scale</th></tr></thead>
               <tbody>
                 <tr><td><span class="grade-pill" data-grade="A">A</span></td><td>≤ 0.4 Wh</td><td>seconds of an LED bulb</td></tr>
                 <tr><td><span class="grade-pill" data-grade="B">B</span></td><td>≤ 1.2 Wh</td><td>a few % of a phone charge</td></tr>
@@ -497,15 +701,14 @@
         </div>
 
         <div class="card method-card method-limits">
-          <h3>⚠️ Limitations</h3>
-          <p>Per-query AI footprints carry real uncertainty: providers disclose medians not distributions, hardware and batching
-            vary, and reasoning-mode token budgets are contested (estimates for one GPT-5 Thinking answer range from a few Wh to
-            ~40&nbsp;Wh). We show confidence ranges, widen them when extrapolating, and label every model’s data source.
-            Treat the numbers as honest order-of-magnitude guidance, not invoices.</p>
+          <h3><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg> Known limitations</h3>
+          <p>Per-query AI footprints carry genuine uncertainty: providers disclose medians rather than distributions, hardware
+            and batching vary, and reasoning-mode budgets span wide bands. We report explicit ranges, widen them when
+            extrapolating, and label every model’s provenance. Treat these numbers as honest order-of-magnitude guidance.</p>
         </div>
 
         <div class="card method-card">
-          <h3>📖 Sources</h3>
+          <h3>Primary sources</h3>
           <ul class="sources-list">
             <li><a href="https://arxiv.org/abs/2505.09598" target="_blank" rel="noopener">Jegham et&nbsp;al. 2025 (v6) — How Hungry is AI? Benchmarking Energy, Water, and Carbon Footprint of LLM Inference</a></li>
             <li><a href="https://arxiv.org/abs/2508.15734" target="_blank" rel="noopener">Google 2025 — Measuring the environmental impact of delivering AI at Google (0.24&nbsp;Wh median Gemini prompt)</a></li>
@@ -514,7 +717,7 @@
             <li><a href="https://arxiv.org/abs/2509.20241" target="_blank" rel="noopener">Oviedo et&nbsp;al. (Microsoft) / Joule 2026 — Energy Use of AI Inference (0.34&nbsp;Wh production median)</a></li>
             <li><a href="https://arxiv.org/abs/2503.10666" target="_blank" rel="noopener">Adamska et&nbsp;al. 2025 — Green Prompting (response length is the dominant energy driver)</a></li>
           </ul>
-          <p class="method-docs-link">Full write-up: <a href="https://github.com/moseskolleh/promptcoach/blob/main/docs/METHODOLOGY.md" target="_blank" rel="noopener">docs/METHODOLOGY.md on GitHub</a>.</p>
+          <p class="method-docs-link">Full mathematical write-up: <a href="https://github.com/moseskolleh/promptcoach/blob/main/docs/METHODOLOGY.md" target="_blank" rel="noopener">docs/METHODOLOGY.md on GitHub</a>.</p>
         </div>
       </div>
     </section>
@@ -523,17 +726,16 @@
   <!-- ============================ Footer ============================ -->
   <footer class="site-footer">
     <div class="footer-inner">
-      <p class="footer-brand"><span aria-hidden="true">🌱</span> EcoPrompt Coach</p>
-      <p>Built on peer-reviewed and provider-reported 2025/2026 data.</p>
-      <p>
-        <a href="https://github.com/moseskolleh/promptcoach" target="_blank" rel="noopener">GitHub</a>
-        <span aria-hidden="true"> · </span>
+      <p class="footer-brand">EcoPrompt <span class="ca-accent">Coach</span></p>
+      <p>100% client-side · Peer-reviewed 2025/2026 data.</p>
+      <div class="footer-links">
+        <a href="demo/index.html">Playground</a>
         <a href="privacy.html">Privacy</a>
-        <span aria-hidden="true"> · </span>
-        <a href="https://github.com/moseskolleh/promptcoach/blob/main/LICENSE" target="_blank" rel="noopener">MIT license</a>
-        <span aria-hidden="true"> · </span>
+        <a href="https://github.com/moseskolleh/promptcoach" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://moseskolleh.github.io" target="_blank" rel="noopener">moseskolleh.github.io</a>
+        <a href="https://github.com/moseskolleh/promptcoach/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a>
         <a href="mailto:geomentaqua@gmail.com">Contact</a>
-      </p>
+      </div>
     </div>
   </footer>
 

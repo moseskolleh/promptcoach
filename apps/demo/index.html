@@ -3,132 +3,218 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="EcoPrompt Coach Extension Test Playground — five simulated AI chat interfaces for testing live footprint grading, trimming, attachments, and receipts locally.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0a0a0a">
   <title>EcoPrompt Coach — Extension Test Playground</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <script src="theme-init.js"></script>
   <link rel="stylesheet" href="demo.css">
-  <style>
-    body.landing {
-      --bg: #f6faf7; --ink: #17301f; --muted: #5c7264; --line: #dbe7dd;
-      --hover: #ecf4ee; --accent: #10b981; --user-accent: #10b981;
-      --composer-bg: #ffffff; --drawer-bg: #ffffff;
-      background: var(--bg); color: var(--ink);
-      display: block; padding-bottom: 80px;
-      height: auto; min-height: 100vh; overflow: auto;
-    }
-    .landing main { max-width: 880px; margin: 0 auto; padding: 48px 20px 0; }
-    .landing h1 { font-size: 34px; margin-bottom: 10px; }
-    .landing .lead { font-size: 16px; line-height: 1.6; color: var(--muted); max-width: 640px; }
-    .landing h2 { font-size: 20px; margin: 40px 0 14px; }
-    .landing ol.steps { margin-left: 20px; line-height: 1.9; font-size: 15px; }
-    .landing code {
-      background: var(--hover); border: 1px solid var(--line);
-      border-radius: 6px; padding: 1px 6px; font-size: 13px;
-    }
-    .skin-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
-    .skin-card {
-      display: block; text-decoration: none; border: 1px solid var(--line);
-      border-radius: 14px; padding: 18px; background: var(--composer-bg);
-      color: var(--ink); transition: border-color .15s, transform .15s;
-    }
-    .skin-card:hover { border-color: var(--accent); transform: translateY(-2px); }
-    .skin-card .swatch { height: 56px; border-radius: 8px; margin-bottom: 12px; border: 1px solid var(--line); }
-    .skin-card h3 { font-size: 16px; margin-bottom: 4px; }
-    .skin-card p { font-size: 13px; color: var(--muted); line-height: 1.5; }
-    .swatch-chatgpt { background: linear-gradient(135deg, #212121 60%, #19c37d); }
-    .swatch-claude { background: linear-gradient(135deg, #f5f4ee 60%, #d97757); }
-    .swatch-gemini { background: linear-gradient(135deg, #ffffff 50%, #4285f4, #d96570); }
-    .swatch-meta { background: linear-gradient(135deg, #ffffff 50%, #0064e0, #7a3ff2); }
-    .swatch-grok { background: linear-gradient(135deg, #000000 60%, #e7e7e7); }
-    .watch-list { list-style: none; }
-    .watch-list li {
-      border: 1px solid var(--line); border-radius: 10px; background: var(--composer-bg);
-      padding: 12px 14px; margin-bottom: 10px; font-size: 14px; line-height: 1.55;
-    }
-    .watch-list b { color: var(--accent); }
-    .landing .note {
-      border-left: 4px solid var(--accent); background: var(--hover);
-      padding: 12px 14px; border-radius: 0 10px 10px 0; font-size: 14px;
-      line-height: 1.55; margin-top: 14px;
-    }
-    .landing footer { max-width: 880px; margin: 48px auto 0; padding: 0 20px; font-size: 13px; color: var(--muted); }
-    .landing footer a { color: var(--accent); }
-  </style>
 </head>
 <body class="landing">
-  <main>
-    <h1>🌱 EcoPrompt Coach — Test Playground</h1>
-    <p class="lead">
-      Five mock chat interfaces that look and behave like the real thing —
-      composer, streaming replies, the lot — so you can test the EcoPrompt
-      Coach extension with real-world prompts without sending anything to an
-      actual AI model.
-    </p>
+  <header class="hub-header">
+    <nav class="hub-header-inner" aria-label="Playground navigation">
+      <a class="hub-brand" href="index.html">
+        <svg class="hub-brand-svg" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="16" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.32"/>
+          <circle cx="20" cy="20" r="11" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.58"/>
+          <path d="M20 11.8C24.6 14.5 26 19.5 23.7 23.9C22.2 26.6 19.5 27.8 17 27C14.8 26.2 13.9 23.9 14.3 21.3C15 17.2 17.3 14.1 20 11.8Z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M17.4 26.4C18.1 22.4 19.2 18.7 20.6 15.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <span class="hub-brand-name">EcoPrompt <span class="ca-accent">Playground</span></span>
+      </a>
+      <div class="hub-nav">
+        <a href="#skins">Mock Skins</a>
+        <a href="#scenarios">Scenarios</a>
+        <a href="#setup">Setup</a>
+        <a class="hub-nav-pill" href="../index.html">← Web Coach</a>
+        <button type="button" class="hub-theme-toggle" id="demo-theme-toggle" aria-label="Switch to light mode" title="Switch to light mode">
+          <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M20.2 14.8A8.5 8.5 0 1 1 9.2 3.8a6.8 6.8 0 0 0 11 11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.3M12 19.2v2.3M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.3M19.2 12h2.3M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </nav>
+  </header>
 
-    <h2>1 · Install the extension (one minute)</h2>
-    <ol class="steps">
-      <li>Clone the repo: <code>git clone https://github.com/moseskolleh/promptcoach</code></li>
-      <li>Open <code>chrome://extensions</code> in Chrome and enable <b>Developer mode</b> (top right)</li>
-      <li>Click <b>Load unpacked</b> and select the <code>apps/extension</code> folder</li>
-      <li>Come back here and open a chat below — a small eco-pill appears near the composer</li>
-    </ol>
-    <p class="note">
-      Already using the extension on real sites? It works here too: this demo's
-      address is in the extension's allowed sites, and each mock page tells the
-      extension which model it simulates, so grades match the real service.
-    </p>
+  <main class="hub-main">
+    <section class="hub-hero">
+      <p class="hub-eyebrow">Extension Test Harness · 5 Simulated AI Composers</p>
+      <h1>Test the live coach — <span class="ca-accent">before hitting a real API.</span></h1>
+      <p class="hub-lead">
+        Five local mock chat interfaces that replicate real-world composer DOM shapes, streaming replies,
+        model/effort switchers, file attachments, and slash menus — so you can test the EcoPrompt Coach
+        extension without spending a single watt on an actual LLM.
+      </p>
 
-    <h2>2 · Pick a chat to test in</h2>
-    <div class="skin-cards">
-      <a class="skin-card" href="chatgpt.html">
-        <div class="swatch swatch-chatgpt"></div>
-        <h3>NovaChat</h3>
-        <p>ChatGPT-style: dark theme, contenteditable composer. Modes Instant to Extra High are GPT-6 Sol at that effort; Pro is GPT-6 Astra.</p>
-      </a>
-      <a class="skin-card" href="claude.html">
-        <div class="swatch swatch-claude"></div>
-        <h3>Clarion</h3>
-        <p>Claude-style: warm cream, serif greeting, rich-text composer. Sonnet, Opus, Haiku 5.5 and Fable 5.1, with an effort setting.</p>
-      </a>
-      <a class="skin-card" href="gemini.html">
-        <div class="swatch swatch-gemini"></div>
-        <h3>Lumina</h3>
-        <p>Gemini-style: Google light theme, plain textarea composer. Auto, 3.8 Flash, 3.5 Flash-Lite and 4 Argon.</p>
-      </a>
-      <a class="skin-card" href="meta.html">
-        <div class="swatch swatch-meta"></div>
-        <h3>Orbit</h3>
-        <p>meta.ai-style: light theme, Lexical-like composer. Instant, Thinking and Contemplating are Muse Spark 1.3.</p>
-      </a>
-      <a class="skin-card" href="grok.html">
-        <div class="swatch swatch-grok"></div>
-        <h3>Quasar</h3>
-        <p>Grok-style: black theme, plain textarea composer. Fast, Expert and Heavy are Grok 4.7 at rising effort.</p>
-      </a>
-    </div>
+      <div class="hub-callout" data-hub-ext-callout data-ext-state="checking" role="status">
+        <span class="hub-callout-badge" data-hub-ext-badge>CHECKING HOST · DETECTING EXTENSION</span>
+        <p class="hub-callout-title" data-hub-ext-title>Checking whether the EcoPrompt content script is active on this page…</p>
+        <p class="hub-callout-body" data-hub-ext-body>
+          Every simulated chat runs 100% locally with canned replies. You can also test prompts immediately in the
+          <a href="../index.html">standalone Web Coach →</a>.
+        </p>
+      </div>
+    </section>
 
-    <h2>3 · What to try</h2>
-    <ul class="watch-list">
-      <li><b>Grades react as you type.</b> Every chat has an “Example prompts” drawer with real-world prompts. Click one and watch the pill's grade and energy line update live.</li>
-      <li><b>Output budgets pay off.</b> Type “Explain how photosynthesis works”, then add “Answer in 50 words or less” — the estimate drops and the coach acknowledges the budget instead of nagging.</li>
-      <li><b>Courtesy costs tokens.</b> The over-polite email example shows how many tokens the please-and-thank-you padding costs — open the pill's card to see the trim suggestion.</li>
-      <li><b>Some prompts shouldn't be prompts.</b> Ask for tomorrow's weather or a 15% tip and the coach recommends a weather app or calculator instead. Ask for a <i>poem</i> about weather and it correctly stays quiet.</li>
-      <li><b>Modes are models too.</b> Cycle NovaChat from Instant to Extra High, or Quasar from Fast to Heavy, and watch the range climb. Heavy and Contemplating run several agents, so the pill shows a floor (“≥”), not a range.</li>
-      <li><b>Model gaps are huge.</b> Send the same prompt in Lumina on 3.5 Flash-Lite and in Clarion on Opus 5.5 and compare grades — then open the extension popup for the full model comparison and your recorded history.</li>
-      <li><b>Sends are recorded.</b> Every message you send here lands in the extension popup's personal impact dashboard, just like on the real sites.</li>
-    </ul>
+    <section class="hub-section" id="skins">
+      <div class="hub-section-head">
+        <span class="hub-num">01</span>
+        <h2>Pick a simulated <span class="ca-accent">chat skin</span></h2>
+      </div>
+      <div class="skin-cards">
+        <a class="skin-card" href="chatgpt.html">
+          <div class="skin-card-top">
+            <span class="skin-dot is-dark-skin" aria-hidden="true"></span>
+            <span class="skin-host">mimics chatgpt.com</span>
+          </div>
+          <h3>NovaChat</h3>
+          <p>Dark ChatGPT-style interface with <code>contenteditable</code> composer, Instant → Pro modes, Regenerate, and Feedback buttons.</p>
+          <div class="skin-tags">
+            <span>contenteditable</span>
+            <span>5 modes</span>
+            <span>receipts</span>
+          </div>
+          <span class="skin-cta">Launch NovaChat →</span>
+        </a>
 
-    <h2>Also in this project</h2>
-    <p class="lead" style="font-size:14px">
-      The <a href="../index.html" style="color:var(--accent)">EcoPrompt web app</a>
-      offers the same coach without any extension, plus a model explorer and the
-      methodology digest.
-    </p>
+        <a class="skin-card" href="claude.html">
+          <div class="skin-card-top">
+            <span class="skin-dot is-warm-skin" aria-hidden="true"></span>
+            <span class="skin-host">mimics claude.ai</span>
+          </div>
+          <h3>Clarion</h3>
+          <p>Warm cream Claude-style ProseMirror composer with independent Model and Reasoning Effort switchers.</p>
+          <div class="skin-tags">
+            <span>ProseMirror</span>
+            <span>model + effort</span>
+            <span>receipts</span>
+          </div>
+          <span class="skin-cta">Launch Clarion →</span>
+        </a>
+
+        <a class="skin-card" href="gemini.html">
+          <div class="skin-card-top">
+            <span class="skin-dot is-light-skin" aria-hidden="true"></span>
+            <span class="skin-host">mimics gemini.google.com</span>
+          </div>
+          <h3>Lumina</h3>
+          <p>Clean light Google-style <code>&lt;textarea&gt;</code> composer with Auto, 3.8 Flash, 3.5 Flash-Lite, and 4 Argon modes.</p>
+          <div class="skin-tags">
+            <span>textarea</span>
+            <span>4 modes</span>
+            <span>attach 📎</span>
+          </div>
+          <span class="skin-cta">Launch Lumina →</span>
+        </a>
+
+        <a class="skin-card" href="meta.html">
+          <div class="skin-card-top">
+            <span class="skin-dot is-light-skin" aria-hidden="true"></span>
+            <span class="skin-host">mimics meta.ai</span>
+          </div>
+          <h3>Orbit</h3>
+          <p>Light Lexical-style editor with Instant, Thinking, and multi-agent Contemplating floor estimates.</p>
+          <div class="skin-tags">
+            <span>Lexical DOM</span>
+            <span>multi-agent</span>
+            <span>slash /</span>
+          </div>
+          <span class="skin-cta">Launch Orbit →</span>
+        </a>
+
+        <a class="skin-card" href="grok.html">
+          <div class="skin-card-top">
+            <span class="skin-dot is-black-skin" aria-hidden="true"></span>
+            <span class="skin-host">mimics grok.com</span>
+          </div>
+          <h3>Quasar</h3>
+          <p>High-contrast monochrome <code>&lt;textarea&gt;</code> composer with Fast, Expert, and multi-agent Heavy modes.</p>
+          <div class="skin-tags">
+            <span>textarea</span>
+            <span>multi-agent</span>
+            <span>dark pill</span>
+          </div>
+          <span class="skin-cta">Launch Quasar →</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="hub-section" id="scenarios">
+      <div class="hub-section-head">
+        <span class="hub-num">02</span>
+        <h2>Seven scenarios <span class="ca-accent">worth testing</span></h2>
+      </div>
+      <ul class="watch-list">
+        <li>
+          <span class="watch-tag">01 · ZERO WATTS</span>
+          <h3>Instant 0 Wh local answers</h3>
+          <p>Type “How many km is 26.2 miles?” or a tip calculation — the pill shows grade <strong>0</strong> and solves it locally with one-click copy &amp; clear.</p>
+        </li>
+        <li>
+          <span class="watch-tag">02 · COURTESY TRIM</span>
+          <h3>One-click Trim + Undo</h3>
+          <p>Pick the over-polite landlord email from the drawer, open the pill card, click <em>Trim</em>, then test instant <em>Undo</em> restoration.</p>
+        </li>
+        <li>
+          <span class="watch-tag">03 · OUTPUT BUDGET</span>
+          <h3>Halve response length</h3>
+          <p>Ask for a 2,000-word essay or unbounded summary — apply the budget button and watch energy drop roughly in half.</p>
+        </li>
+        <li>
+          <span class="watch-tag">04 · RECEIPTS</span>
+          <h3>Observed post-reply metering</h3>
+          <p>Send any prompt and wait for streaming to finish: the pill flips to a <em>Receipt</em> showing actual observed output tokens vs. estimate.</p>
+        </li>
+        <li>
+          <span class="watch-tag">05 · ATTACHMENTS</span>
+          <h3>Staged file prefill floor</h3>
+          <p>Click <code>📎</code> in the composer to stage a mock PDF or screenshot and watch the pill add the <code>+~750 tok</code> prefill floor.</p>
+        </li>
+        <li>
+          <span class="watch-tag">06 · MULTI-TURN</span>
+          <h3>Context accumulation meter</h3>
+          <p>Send 2+ turns in one thread, open the card, and use <em>Summarize &amp; start fresh</em> to reset long-context overhead.</p>
+        </li>
+        <li>
+          <span class="watch-tag">07 · GUARDRAILS</span>
+          <h3>Non-send slash &amp; feedback protection</h3>
+          <p>Type <code>/summarize</code> or <code>/image</code> and press Enter, or click 👎 feedback — zero phantom sends recorded in your Impact ledger.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="hub-section" id="setup">
+      <div class="hub-section-head">
+        <span class="hub-num">03</span>
+        <h2>Load the extension <span class="ca-accent">for this playground</span></h2>
+      </div>
+      <div class="setup-card">
+        <ol class="steps">
+          <li>Clone the repository: <code>git clone https://github.com/moseskolleh/promptcoach</code></li>
+          <li>Enable demo host permissions locally by copying the dev manifest:
+            <code>cp apps/extension/manifest.dev.json apps/extension/manifest.json</code></li>
+          <li>Open <code>chrome://extensions</code>, enable <strong>Developer mode</strong>, click <strong>Load unpacked</strong>, and select <code>apps/extension</code>.</li>
+          <li>Launch any mock chat above — the floating eco-pill appears beside the composer and auto-adapts to each skin's dark or light surface.</li>
+        </ol>
+        <p class="setup-note">
+          <strong>Why the dev manifest step?</strong> The production Chrome Web Store manifest follows least-privilege
+          review rules and only injects on real AI chat domains. <code>manifest.dev.json</code> adds
+          <code>localhost</code>, <code>127.0.0.1</code>, and <code>moseskolleh.github.io</code> for local testing
+          (restore with <code>git checkout apps/extension/manifest.json</code> before packaging).
+        </p>
+      </div>
+    </section>
   </main>
 
-  <footer>
-    Mock interfaces are visual look-alikes for testing only — not affiliated with
-    OpenAI, Anthropic, Google, Meta or xAI. Replies are canned text generated locally;
-    no AI model is called and nothing leaves your browser.
-    Source: <a href="https://github.com/moseskolleh/promptcoach">github.com/moseskolleh/promptcoach</a>
+  <footer class="hub-footer">
+    <div class="hub-footer-inner">
+      <p>Mock interfaces are visual test harnesses only — not affiliated with OpenAI, Anthropic, Google, Meta, or xAI. Replies are canned locally; nothing leaves your browser.</p>
+      <div class="hub-footer-links">
+        <a href="../index.html">Web Coach</a>
+        <a href="../privacy.html">Privacy</a>
+        <a href="https://github.com/moseskolleh/promptcoach" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
   </footer>
 </body>
 </html>
