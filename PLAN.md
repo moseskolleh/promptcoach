@@ -1525,6 +1525,14 @@ the Impact tab separates observed from estimated energy.
 the METHODOLOGY section exists, and the engine's tests cover both bounds and
 the clamp.
 
+> **Status (2026-11-30): built.** `ImpactEngine.prototype.estimateTurn()` in
+> `calculator.js` computes cached (`0.25×` prefill) and uncached (`1.0×`
+> prefill) bounds while honoring `INPUT_FIT_EXTRAPOLATION_LIMIT`,
+> `writer.conversationSummary()` (`eco:conversation`) reads per-thread context
+> from stored `convKey` rows, `content.js` renders the multi-turn block +
+> one-click *Summarize & start fresh* carry-over prompt, and
+> `docs/METHODOLOGY.md §2.4` documents the formulation.
+
 ### Step 21 — Self-calibrating output estimates · M
 - For each (site family × task type), keep a robust running estimate of
   `log(observed / estimated)`: a clipped EWMA, active after 5 samples.
@@ -1614,6 +1622,12 @@ calculator:
 **Done when:** the golden corpus's zero-AI cases are answered correctly
 offline, with a fuzz test proving the parser never executes input.
 
+> **Status (2026-11-30): built.** `packages/core/src/instant.js` implements a
+> zero-`eval` shunting-yard expression parser, percentage calculator, physical
+> unit & temperature converter, and `Intl.DateTimeFormat` city world clock,
+> wired into the floating pill (`= … · no AI needed · 0 Wh`), popup, web coach,
+> CLI, and MCP server (`instant.test.js` includes a 500-input fuzz suite).
+
 ### Step 26 — Set-once brevity · S
 - A guided card: *"Add one line to ChatGPT Custom Instructions / Claude
   profile preferences / Gemini saved info."* It has a copy button and a link
@@ -1685,6 +1699,12 @@ This stage makes that asset visible in the product, not only in the docs.
 
 **Done when:** every number in the UI can be traced to a citation id with a
 status, and adding a deny-listed id fails CI.
+
+> **Status (2026-11-30): UI drawer & deny-list gate built; normalized `citations.json` pending.**
+> `Core.explainImpact()` in `present.js` powers the interactive *"Why this
+> number?"* drawer across `apps/web`, `apps/extension/popup.html`, and the
+> on-page pill card (`content.js`), and `scripts/check-catalog.js` enforces the
+> RESEARCH-2026 §3.1 arXiv deny-list across all data and docs.
 
 ### Step 30 — Uncertainty engine · L
 - `estimateDistribution()` runs a seeded quasi-Monte-Carlo (about 512 Halton
@@ -1810,6 +1830,11 @@ mostly packaging.
 **Done when:** `npm i @ecoprompt/core` works in Node, Deno and a bundler, and
 the CLI output matches the web app for the same input.
 
+> **Status (2026-11-30): built (local package + CLI ready for npm publish).**
+> `packages/core/package.json` ships dual CJS + zero-build ESM (`src/index.mjs`)
+> and `bin/ecoprompt.js` (`--model`, `--effort`, `--region`, `--out`,
+> `--context`, `--compare`, `--explain`, `--json`).
+
 ### Step 36 — SDK footprint wrapper · M
 - `withFootprint(client)` wraps the OpenAI and Anthropic JS SDKs. It reads the
   **real** `usage` block (input, output, cached and reasoning tokens) from
@@ -1827,6 +1852,12 @@ the CLI output matches the web app for the same input.
 **Done when:** a recorded fixture of real SDK responses produces footprints
 identical to calling `estimateImpact` with the same usage numbers.
 
+> **Status (2026-11-30): built.** `packages/core/src/sdk.js` exports
+> `withFootprint()`, `impactFromUsage()`, `extractSdkUsage()`, and
+> `resolveCatalogModelId()` for OpenAI (`chat.completions` + `responses`) and
+> Anthropic (`messages`) SDKs, discounting cached input tokens and pricing exact
+> `reasoning_tokens` with session rollup (`ecopromptSession.calls()` / `totals()` / `reset()`).
+
 ### Step 37 — MCP server · M
 - `packages/mcp` exposes `estimate_footprint`, `coach_prompt`,
   `compare_models` and `explain_number` over stdio.
@@ -1836,6 +1867,12 @@ identical to calling `estimateImpact` with the same usage numbers.
 
 **Done when:** every tool works in the MCP Inspector, and one documented
 client config works end to end.
+
+> **Status (2026-11-30): built.** `packages/mcp/src/server.js` implements a
+> zero-dependency JSON-RPC 2.0 stdio MCP server (both newline-delimited JSON and
+> `Content-Length` framing) exposing `estimate_footprint`, `coach_prompt`,
+> `compare_models`, `instant_answer`, and `explain_number`, documented in
+> `packages/mcp/README.md`.
 
 ### Step 38 — PWA with a share target, replacing the React Native app · M
 - Add `manifest.webmanifest`, a service worker (fully offline, since the

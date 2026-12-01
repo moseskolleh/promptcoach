@@ -511,6 +511,124 @@ function changeNote(before, after) {
   return note;
 }
 
+/** Prompt inserted by one-click "Summarize & start fresh" (PLAN.md Step 20). */
+const CARRY_OVER_SUMMARY_PROMPT =
+  'Summarize our conversation so far in ≤150 words so I can continue in a new chat.';
+
+/**
+ * Human-readable line for a multi-turn conversation cost estimate (PLAN.md Step 20).
+ */
+function describeConversationTurn(turnEst, turnNumber) {
+  if (!turnEst || !(turnEst.contextTokens > 0)) return null;
+  const n = Math.max(2, Math.round(turnNumber !== undefined ? turnNumber : (turnEst.turnNumber || 2)));
+  const ctxText = formatCount(turnEst.contextTokens);
+  const mult = formatRatio(turnEst.uncached.energy.wh, turnEst.turnOne.energy.wh);
+  const clamped = !!(turnEst.uncached.energy && turnEst.uncached.energy.clamped);
+  const headline = mult && turnEst.multiplierMax >= 1.15
+    ? `Turn ${n}: resending ~${ctxText} context tokens costs ${clamped ? 'at least ' : 'up to '}${mult} Turn 1 (less if cached).`
+    : `Turn ${n}: ~${ctxText} context tokens in thread (decode still dominates).`;
+  const detail =
+    `Cached KV: ${describeImpact(turnEst.cached).whText} · Uncached prefill: ${describeImpact(turnEst.uncached).whText} ` +
+    `(vs ${describeImpact(turnEst.turnOne).whText} fresh).`;
+  return {
+    turn: n,
+    turnNumber: n,
+    contextTokens: turnEst.contextTokens,
+    multiplierMax: turnEst.multiplierMax,
+    needsFreshStart: turnEst.needsFreshStart,
+    headline,
+    detail,
+    actionLabel: '🌱 Summarize & start fresh',
+    summaryPrompt: CARRY_OVER_SUMMARY_PROMPT
+  };
+}
+
+/**
+ * Structured "Why this number?" provenance chain for any Impact (PLAN.md Step 29):
+ * estimator / benchmark origin -> coefficients & hidden thinking -> serving host
+ * PUE/WUE/CIF & proxy status -> verified primary sources.
+ */
+function explainImpact(impact, engine = null) {
+  if (!impact) return null;
+  const record = engine && typeof engine.getModel === 'function' ? engine.getModel(impact.model.id) : null;
+  const desc = describeImpact(impact);
+  const f = impact.factors;
+
+  const modelLine = `${impact.model.name} (${impact.model.provider}) · ${impact.model.status} · ${impact.model.dataSource}`;
+
+  let methodLine;
+  if (impact.estimate) {
+    if (impact.estimate.method === 'active-params') {
+      const inp = impact.estimate.inputs;
+      methodLine = `Active-parameter estimator: ${inp.totalB}B total / ${inp.activeB}B active/token at ${inp.bits}-bit on ${inp.gpus}× H100 80GB (EcoLogits ${String(inp.ecologitsCommit).slice(0, 7)}, calibrated on ${inp.calibratedOn.join(' & ')}).`;
+    } else {
+      const inp = impact.estimate.inputs;
+      const names = inp.members.map((id) => (engine && engine.getModel(id) ? engine.getModel(id).name : id));
+      methodLine = `Tier estimator (${inp.tier} tier): median & spread across ${names.length} reference models (${names.join(', ')}).`;
+    }
+  } else if (record && record.coefficients) {
+    const c = record.coefficients;
+    methodLine = `Fitted linear model from 3 Jegham et al. v6 benchmark points: E_fixed = ${formatWh(c.eFixed)}, e_in = ${figure(c.eIn * 1000)} mWh/tok, e_out = ${figure(c.eOut * 1000)} mWh/tok.`;
+  } else {
+    methodLine = `Fitted linear model (${figure(impact.energy.perTokenOutMwh)} mWh per output token).`;
+  }
+
+  let thinkingLine = null;
+  if (impact.estimate && impact.estimate.thinkingTokens && impact.estimate.thinkingTokens.highTokens > 0) {
+    const t = impact.estimate.thinkingTokens;
+    const span = t.lowTokens > 0 ? `${formatCount(t.lowTokens)}–${formatCount(t.highTokens)}` : `0–${formatCount(t.highTokens)}`;
+    thinkingLine = `Reasoning (${impact.model.thinking}, effort ${f.reasoningEffort || 'standard'}): adds ${span} hidden chain-of-thought tokens priced at decode cost.`;
+  } else if (impact.model.isReasoning && f.reasoningEffort) {
+    thinkingLine = `Reasoning effort "${f.reasoningEffort}" scales fixed + decode energy.`;
+  }
+
+  const proxyProvider = f.hostProxyOf && engine && engine.grids && engine.grids.providers
+    ? engine.grids.providers[f.hostProxyOf]
+    : null;
+  const proxyNote = f.hostProxyOf
+    ? ` (proxy: borrowed from ${proxyProvider ? proxyProvider.name : f.hostProxyOf} until primary report is fetched)`
+    : '';
+  const cifNote = f.cifSource && f.cifSource.startsWith('region:') ? ` (region override: ${f.cifSource.slice(7)})` : '';
+  const infraLine =
+    `Host: ${impact.model.host}${proxyNote} · PUE ${figure(f.pue)} · WUE ${figure(f.wueOnsite)} L/kWh on-site + ` +
+    `${figure(f.wueOffsite)} L/kWh off-site · Grid ${formatCif(f.cif)}${cifNote} · Embodied ×${figure(f.embodiedFactor)}.`;
+
+  const clampLine = impact.energy.clamped
+    ? `Input clamped at ${formatCount(impact.energy.clamped.atTokens)} tokens (requested ${formatCount(impact.energy.clamped.requestedTokens)}; linear fit supported to ${formatCount(impact.energy.clamped.fittedMaxTokens)}): shown as a lower bound.`
+    : null;
+
+  let sources = [];
+  if (record && Array.isArray(record.sources) && record.sources.length) {
+    sources = record.sources.map((s) => ({
+      fact: s.fact || 'model',
+      url: s.url,
+      status: s.status,
+      checkedOn: s.checked_on,
+      label: `${s.fact || 'model'} (${s.status}${s.checked_on ? `, checked ${s.checked_on}` : ''})`
+    }));
+  } else if (record && record.performanceSource) {
+    sources = [{
+      fact: record.performanceSource,
+      url: 'https://arxiv.org/abs/2505.09598',
+      status: 'fetched',
+      checkedOn: '',
+      label: `Benchmark source: ${record.performanceSource}`
+    }];
+  }
+
+  return {
+    figureText: desc.whText,
+    gradeText: desc.gradeText,
+    modelLine,
+    methodLine,
+    thinkingLine,
+    infraLine,
+    clampLine,
+    noteReason: desc.noteReason,
+    sources
+  };
+}
+
 const PresentModule = {
   GRADE_COLORS,
   GRADE_DOTS,
@@ -529,6 +647,9 @@ const PresentModule = {
   METHOD_CHIPS,
   describeImpact,
   describeReceipt,
+  describeConversationTurn,
+  explainImpact,
+  CARRY_OVER_SUMMARY_PROMPT,
   savingClaim,
   savingPercent,
   savingPhrase,

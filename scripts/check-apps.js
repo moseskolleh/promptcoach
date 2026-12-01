@@ -322,6 +322,7 @@ const badgeHit = /img\.shields\.io\/badge\/version-([0-9.]+)-/.exec(readmeText);
 const versionMap = {
   'package.json': (parsed.get(path.join(root, 'package.json')) || {}).version,
   'packages/core/package.json': (parsed.get(path.join(root, 'packages', 'core', 'package.json')) || {}).version,
+  'packages/mcp/package.json': (parsed.get(path.join(root, 'packages', 'mcp', 'package.json')) || {}).version,
   'models.json _metadata.version': ((parsed.get(path.join(root, 'packages', 'core', 'src', 'data', 'models.json')) || {})._metadata || {}).version,
   'grids.json _metadata.version': ((parsed.get(path.join(root, 'packages', 'core', 'src', 'data', 'grids.json')) || {})._metadata || {}).version,
   'equivalents.json _metadata.version': ((parsed.get(path.join(root, 'packages', 'core', 'src', 'data', 'equivalents.json')) || {})._metadata || {}).version,

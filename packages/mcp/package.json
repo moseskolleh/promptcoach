@@ -1,0 +1,13 @@
+{
+  "name": "@ecoprompt/mcp",
+  "version": "2.2.0",
+  "description": "Zero-dependency Model Context Protocol (MCP) server for EcoPrompt Coach: lets AI coding agents and assistants estimate footprints, compare models, solve 0 Wh queries, and explain provenance.",
+  "main": "src/server.js",
+  "bin": {
+    "ecoprompt-mcp": "src/server.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@ecoprompt/core": "2.2.0"
+  }
+}

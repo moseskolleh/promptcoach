@@ -52,6 +52,10 @@
   let cardOpen = false;
   let lastAnalysis = null;
   let lastImpact = null;
+  let lastInstant = null; // Step 25: 0 Wh local answer when query needs no LLM
+  let lastTurnEstimate = null; // Step 20: multi-turn cached/uncached context estimate
+  let attachmentCount = 0; // staged file / image / PDF chips in composer region
+  let conversationState = { turns: 0, contextTokens: 0 };
   let lastRecordTs = 0;
   let lastSent = null; // { inputs, impact, ts } of the last confirmed send, for Regenerate
   let lastReceipt = null; // Step 19 receipt from the latest observed reply
@@ -72,6 +76,23 @@
         resolve((data && data.eco_settings) || {});
       });
     });
+  }
+
+  /** Read prior turns + context tokens for this thread's salted convKey. */
+  function refreshConversation() {
+    if (!chrome.runtime || !chrome.runtime.sendMessage || !siteOn()) return;
+    try {
+      chrome.runtime.sendMessage({ type: 'eco:conversation' }).then((res) => {
+        if (!res || !res.ok || !res.result) return;
+        conversationState = {
+          turns: Number(res.result.turns) || 0,
+          contextTokens: Number(res.result.contextTokens) || 0
+        };
+        if (inputEl) analyzeDraft();
+      }, () => {});
+    } catch (err) {
+      /* extension reloaded */
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -238,7 +259,8 @@
    * What a send is priced from: the history row keeps these, never the
    * text, so it can be re-scored later (PLAN.md Step 11).
    */
-  function sendInputs(analysis) {
+  function sendInputs(analysis, attachments = 0) {
+    const attachTokens = Math.max(0, attachments) * Sites.ATTACHMENT_TOKENS_FLOOR;
     return {
       host: location.hostname,
       modelId,
@@ -246,7 +268,7 @@
       // An effort read off the page beats the saved setting.
       effort: detectedEffort || settings.reasoningEffort,
       taskType: analysis.taskTypeRaw,
-      inTokens: analysis.tokens,
+      inTokens: analysis.tokens + attachTokens,
       outTokensEst: analysis.outputEstimate.estimated,
       flags: {
         multiAgent: detectedMultiAgent,
@@ -441,9 +463,96 @@
     }
   }
 
+  function renderInstantBlock(instant) {
+    const box = document.createElement('div');
+    box.className = 'epc-instant';
+    const head = document.createElement('p');
+    head.className = 'epc-instant-head';
+    head.textContent = `⚡ Instant local answer · 0 Wh: ${instant.answer}`;
+    const sub = document.createElement('p');
+    sub.className = 'epc-instant-sub';
+    sub.textContent = instant.detail;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'epc-tip-btn';
+    btn.textContent = '📋 Copy answer & clear prompt';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(instant.answer).catch(() => {});
+      }
+      applyCoachText('', `⚡ Copied "${instant.answer}" — saved 100%`);
+    });
+    box.append(head, sub, btn);
+    return box;
+  }
+
+  function renderTurnBlock(turnDesc) {
+    const box = document.createElement('div');
+    box.className = 'epc-turn';
+    const head = document.createElement('p');
+    head.className = 'epc-turn-head';
+    head.textContent = turnDesc.headline;
+    const sub = document.createElement('p');
+    sub.className = 'epc-turn-sub';
+    sub.textContent = turnDesc.detail;
+    box.append(head, sub);
+    if (conversationState.turns >= 2) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'epc-tip-btn';
+      btn.textContent = '🌱 Summarize & start fresh';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        applyCoachText(Core.CARRY_OVER_SUMMARY_PROMPT, '🌱 Carry-over summary inserted');
+      });
+      box.appendChild(btn);
+    }
+    return box;
+  }
+
+  function renderWhyDrawer(impact) {
+    const why = Core.explainImpact(impact, engine);
+    if (!why) return null;
+    const details = document.createElement('details');
+    details.className = 'epc-why';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Why this number?';
+    details.appendChild(summary);
+    for (const line of [why.modelLine, why.methodLine, why.thinkingLine, why.infraLine, why.clampLine]) {
+      if (!line) continue;
+      const p = document.createElement('p');
+      p.className = 'epc-why-line';
+      p.textContent = line;
+      details.appendChild(p);
+    }
+    if (why.sources && why.sources.length) {
+      const ul = document.createElement('ul');
+      ul.className = 'epc-why-sources';
+      for (const s of why.sources) {
+        const li = document.createElement('li');
+        if (s.url && /^https?:\/\//i.test(s.url)) {
+          const a = document.createElement('a');
+          a.href = s.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = s.label;
+          li.appendChild(a);
+        } else {
+          li.textContent = s.label;
+        }
+        ul.appendChild(li);
+      }
+      details.appendChild(ul);
+    }
+    details.addEventListener('toggle', () => positionOnFrame());
+    return details;
+  }
+
   function renderCard() {
     card.textContent = '';
     if (!modelId && lastAnalysis) {
+      if (lastInstant) card.appendChild(renderInstantBlock(lastInstant));
       const p = document.createElement('p');
       p.className = 'epc-card-empty';
       p.textContent =
@@ -452,6 +561,14 @@
       return;
     }
     if (!lastImpact || !lastAnalysis) {
+      if (attachmentCount > 0) {
+        const att = document.createElement('p');
+        att.className = 'epc-attach';
+        att.textContent =
+          `📎 ${attachmentCount} ${attachmentCount === 1 ? 'attachment' : 'attachments'} staged ` +
+          `(+~${Core.formatCount(attachmentCount * Sites.ATTACHMENT_TOKENS_FLOOR)} prefill tokens floor).`;
+        card.appendChild(att);
+      }
       if (lastReceipt) {
         card.appendChild(renderReceiptBlock(lastReceipt));
       }
@@ -461,6 +578,11 @@
       card.appendChild(p);
       return;
     }
+
+    if (lastInstant) {
+      card.appendChild(renderInstantBlock(lastInstant));
+    }
+
     const head = document.createElement('div');
     head.className = 'epc-card-head';
     const desc = Core.describeImpact(lastImpact);
@@ -474,8 +596,9 @@
     const effortNote = detectedEffort
       ? ` · ${EFFORT_NOTES[detectedEffort] || detectedEffort}${detectedMultiAgent ? ', several agents' : ''}`
       : '';
+    const totalTokens = lastInputs ? lastInputs.inTokens : lastAnalysis.tokens;
     title.textContent =
-      `${lastImpact.model.name}${SOURCE_NOTES[modelSource] || ''}${effortNote} · ${lastAnalysis.tokens} tokens`;
+      `${lastImpact.model.name}${SOURCE_NOTES[modelSource] || ''}${effortNote} · ${Core.formatCount(totalTokens)} tokens`;
     head.append(grade, title);
     card.appendChild(head);
     if (desc.estimated) {
@@ -484,6 +607,15 @@
       est.textContent = desc.chipText;
       est.title = desc.noteReason;
       card.appendChild(est);
+    }
+
+    if (attachmentCount > 0) {
+      const att = document.createElement('p');
+      att.className = 'epc-attach';
+      att.textContent =
+        `📎 ${attachmentCount} ${attachmentCount === 1 ? 'attachment' : 'attachments'} staged ` +
+        `(+~${Core.formatCount(attachmentCount * Sites.ATTACHMENT_TOKENS_FLOOR)} prefill tokens floor; vision/PDF tiles vary by page count).`;
+      card.appendChild(att);
     }
 
     if (undoState) {
@@ -509,6 +641,11 @@
     card.appendChild(metricRow('Water', c.water.primary, c.water.secondary));
     card.appendChild(metricRow('Carbon', c.carbon.primary, c.carbon.secondary));
 
+    if (lastTurnEstimate && conversationState.turns >= 1) {
+      const turnDesc = Core.describeConversationTurn(lastTurnEstimate);
+      if (turnDesc) card.appendChild(renderTurnBlock(turnDesc));
+    }
+
     const saved = lastAnalysis.politeWords.totalTokensSaved;
     if (saved > 0) {
       const trim = document.createElement('p');
@@ -522,7 +659,7 @@
     const tipCtx = {
       engine,
       modelId,
-      inTokens: lastAnalysis.tokens,
+      inTokens: totalTokens,
       outTokens: lastAnalysis.outputEstimate.estimated,
       taskMultiplier: lastAnalysis.energyMultiplier,
       effort: detectedEffort || settings.reasoningEffort,
@@ -560,6 +697,9 @@
     if (lastReceipt) {
       card.appendChild(renderReceiptBlock(lastReceipt));
     }
+
+    const whyDrawer = renderWhyDrawer(lastImpact);
+    if (whyDrawer) card.appendChild(whyDrawer);
   }
 
   function toggleCard() {
@@ -663,12 +803,23 @@
   }
 
   function analyzeDraft() {
+    const scope = composerRegion || (inputEl && composerRegionOf(inputEl)) || document.body;
+    attachmentCount = Sites.countAttachments(scope);
     const text = getDraftText(inputEl).trim();
     if (!text) {
       lastAnalysis = null;
       lastImpact = null;
-      if (receiptActive && lastReceipt) {
+      lastInstant = null;
+      lastTurnEstimate = null;
+      if (receiptActive && lastReceipt && attachmentCount === 0) {
         paintReceiptPill(lastReceipt);
+      } else if (attachmentCount > 0) {
+        pill.classList.remove('epc-pill-receipt');
+        pillGrade.textContent = '📎';
+        pillGrade.style.background = '#64748B';
+        pillGrade.title = 'Attachments add prefill tokens';
+        pillText.textContent = `${attachmentCount} attached · ~${Core.formatCount(attachmentCount * Sites.ATTACHMENT_TOKENS_FLOOR)}+ tok`;
+        pillEst.hidden = true;
       } else {
         pill.classList.remove('epc-pill-receipt');
         pillGrade.textContent = '–';
@@ -678,34 +829,67 @@
         pillEst.hidden = true;
       }
       if (cardOpen) renderCard();
+      positionUi();
       return;
     }
     if (receiptActive) clearReceiptPill();
+    lastInstant = attachmentCount === 0 && Core.solveInstantQuery ? Core.solveInstantQuery(text) : null;
     lastAnalysis = Core.analyzePrompt(text);
     if (!modelId) {
       lastImpact = null;
-      pillGrade.textContent = '–';
-      pillGrade.style.background = '#64748B';
-      pillGrade.title = '';
-      pillText.textContent = 'model not in catalog yet';
-      pillEst.hidden = true;
+      lastTurnEstimate = null;
+      if (lastInstant) {
+        pillGrade.textContent = '0';
+        pillGrade.style.background = Core.gradeColor('A');
+        pillGrade.title = 'Instant local answer — 0 Wh (no AI call needed)';
+        pillText.textContent = lastInstant.pillLabel;
+        pillEst.hidden = true;
+      } else {
+        pillGrade.textContent = '–';
+        pillGrade.style.background = '#64748B';
+        pillGrade.title = '';
+        pillText.textContent = 'model not in catalog yet';
+        pillEst.hidden = true;
+      }
       if (cardOpen) renderCard();
+      positionUi();
       return;
     }
-    lastInputs = sendInputs(lastAnalysis);
-    lastImpact = engine.estimateImpact(History.requestFor(lastInputs));
+    lastInputs = sendInputs(lastAnalysis, attachmentCount);
+    const req = History.requestFor(lastInputs);
+    lastImpact = engine.estimateImpact(req);
     if (!lastImpact) return;
-    // An estimate shows its range, in everyday units, and says it is one.
-    const desc = Core.describeImpact(lastImpact);
-    const range = lastImpact.energy.range;
-    pillGrade.textContent = desc.gradeText;
-    pillGrade.style.background = Core.gradeBackground(desc);
-    pillGrade.title = desc.gradeLabel;
-    pillText.textContent = range
-      ? conv.energyRange(range.lowWh, range.highWh).primary
-      : conv.energy(lastImpact.energy.wh).primary;
-    pillEst.hidden = !desc.estimated;
-    pillEst.title = desc.chipText || '';
+    lastTurnEstimate = conversationState.turns >= 1 && engine.estimateTurn
+      ? engine.estimateTurn({
+        ...req,
+        priorTurns: conversationState.turns,
+        contextTokens: conversationState.contextTokens
+      })
+      : null;
+
+    if (lastInstant) {
+      pillGrade.textContent = '0';
+      pillGrade.style.background = Core.gradeColor('A');
+      pillGrade.title = 'Instant local answer — 0 Wh (no AI call needed)';
+      pillText.textContent = lastInstant.pillLabel;
+      pillEst.hidden = true;
+    } else {
+      // An estimate shows its range, in everyday units, and says it is one.
+      const desc = Core.describeImpact(lastImpact);
+      const range = lastImpact.energy.range;
+      pillGrade.textContent = desc.gradeText;
+      pillGrade.style.background = Core.gradeBackground(desc);
+      pillGrade.title = desc.gradeLabel;
+      const baseText = range
+        ? conv.energyRange(range.lowWh, range.highWh).primary
+        : conv.energy(lastImpact.energy.wh).primary;
+      const attachPrefix = attachmentCount > 0 ? `📎${attachmentCount} · ` : '';
+      const turnDesc = lastTurnEstimate ? Core.describeConversationTurn(lastTurnEstimate) : null;
+      const turnPrefix = turnDesc && turnDesc.needsFreshStart ? `Turn ${turnDesc.turnNumber} · ` : '';
+      pillText.textContent = `${attachPrefix}${turnPrefix}${baseText}`;
+      pillEst.hidden = !desc.estimated;
+      pillEst.title = desc.chipText || '';
+    }
     if (cardOpen) renderCard();
     positionUi();
   }
@@ -764,6 +948,10 @@
     thinkSeconds: latestThinkSeconds,
     onComplete: ({ tokens, thinkSeconds, meta }) => {
       if (!meta || !meta.inputs) return;
+      conversationState.contextTokens = Math.max(
+        0,
+        conversationState.contextTokens + tokens - (meta.estOutAdded || 0)
+      );
       if (settings.recordHistory !== false && siteOn()) {
         try {
           chrome.runtime.sendMessage({
@@ -825,6 +1013,9 @@
     lastRecordTs = ts;
     undoState = null;
     lastSent = { inputs, impact, ts };
+    const estOutAdded = inputs.outTokensEst || 0;
+    conversationState.turns += 1;
+    conversationState.contextTokens += (inputs.inTokens || 0) + estOutAdded;
     if (settings.recordHistory !== false && siteOn()) {
       // The service worker is the only writer (PLAN.md Step 11). The row holds
       // the send's inputs and figures, never its text.
@@ -836,7 +1027,7 @@
       }
     }
     const baseline = Number.isFinite(assistantBaseline) ? assistantBaseline : Math.max(0, assistantNodes().length - 1);
-    responseObserver.watch(baseline, { inputs, impact, ts }, { allowSameNode });
+    responseObserver.watch(baseline, { inputs, impact, ts, estOutAdded }, { allowSameNode });
   }
 
   function onKeyDown(event) {
@@ -988,7 +1179,12 @@
       composerObserver = null;
       composerRegion = nextComposer;
       if (composerRegion) {
-        composerObserver = new MutationObserver((records) => { if (outsideDraft(records)) scheduleScan(); });
+        composerObserver = new MutationObserver((records) => {
+          if (outsideDraft(records)) {
+            scheduleScan();
+            scheduleAnalyze();
+          }
+        });
         composerObserver.observe(composerRegion, { childList: true, subtree: true });
       }
     }
@@ -1026,6 +1222,12 @@
     whenIdle(() => {
       const navigated = location.href !== lastHref;
       lastHref = location.href;
+      if (navigated) {
+        conversationState = { turns: 0, contextTokens: 0 };
+        lastReceipt = null;
+        clearReceiptPill();
+        refreshConversation();
+      }
       if (navigated || !inputEl || !inputEl.isConnected || !isVisible(inputEl) || (pickerEl && !pickerEl.isConnected)) {
         scheduleScan();
       } else if (adapter && inputVia !== 'adapter') {
@@ -1061,6 +1263,7 @@
     settings = globalThis.EcoPromptSettings.resolve(await loadSettings(), engine);
     catalogIds = engine.listModels({ includeReference: true }).map((m) => m.id);
     resolveModel();
+    refreshConversation();
 
     buildUi();
     applyPillVisibility();

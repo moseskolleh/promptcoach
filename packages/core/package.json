@@ -3,12 +3,26 @@
   "version": "2.2.0",
   "description": "Shared calculation engine for EcoPrompt Coach: per-token energy, water, and carbon estimates for LLM queries with relatable everyday equivalents.",
   "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.mjs",
+      "require": "./src/index.js",
+      "default": "./src/index.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "ecoprompt": "bin/ecoprompt.js"
+  },
   "scripts": {
     "test": "node --test test/*.test.js"
   },
   "license": "MIT",
-  "types": "src/index.d.ts",
   "files": [
-    "src"
+    "src",
+    "bin"
   ]
 }

@@ -298,6 +298,33 @@
       },
 
       /**
+       * Return `{ turns, contextTokens }` accumulated so far in the thread at
+       * `pageUrl` (matched via salted SHA-256 `convKey`, never storing the URL
+       * or text — PLAN.md Step 20).
+       */
+      conversationSummary(pageUrl) {
+        return queue(async () => {
+          const convKey = pageUrl ? await conversationKey(pageUrl) : null;
+          if (!convKey) return { turns: 0, contextTokens: 0 };
+          const keys = await allDayKeys();
+          if (!keys.length) return { turns: 0, contextTokens: 0 };
+          const got = await store.get(keys);
+          let turns = 0;
+          let contextTokens = 0;
+          for (const key of keys) {
+            const rows = Array.isArray(got[key]) ? got[key] : [];
+            for (const r of rows) {
+              if (!r || r.v !== 2 || r.convKey !== convKey) continue;
+              turns += 1;
+              const outTok = isCount(r.outTokensObs) ? r.outTokensObs : r.outTokensEst;
+              contextTokens += (isCount(r.inTokens) ? r.inTokens : 0) + (isCount(outTok) ? outTok : 0);
+            }
+          }
+          return { turns, contextTokens };
+        });
+      },
+
+      /**
        * Move the pre-v2 'eco_history' array into day keys as v1 rows, once.
        * The marker is written with the rows, so a crash before the old key
        * is removed can't add them twice.

@@ -88,6 +88,40 @@
     return Number.isFinite(total) && total > 0 ? Math.round(total) : null;
   }
 
+  // Conservative per-attachment prefill floor (~1 vision tile / short PDF excerpt).
+  const ATTACHMENT_TOKENS_FLOOR = 750;
+
+  const ATTACHMENT_SELECTORS = [
+    '[data-demo-attachment]',
+    '[data-testid*="attachment" i]',
+    '[data-testid*="file-thumbnail" i]',
+    '[data-testid*="upload-preview" i]',
+    'button[aria-label*="Remove file" i]',
+    'button[aria-label*="Remove attachment" i]',
+    '[role="button"][aria-label*="Remove file" i]',
+    '[role="button"][aria-label*="Remove attachment" i]'
+  ].join(', ');
+
+  /**
+   * Count staged file / image / PDF attachments inside a composer region
+   * without reading file contents or filenames. Dedupes nested matches so an
+   * attachment card containing a remove button counts once.
+   */
+  function countAttachments(scope) {
+    if (!scope || typeof scope.querySelectorAll !== 'function') return 0;
+    const raw = queryAll(scope, ATTACHMENT_SELECTORS).filter((el) => {
+      if (!el || typeof el.closest !== 'function') return true;
+      return !el.closest('.epc-pill, .epc-card');
+    });
+    const deduped = raw.filter((el) => !raw.some((other) => other !== el && typeof other.contains === 'function' && other.contains(el)));
+    if (deduped.length > 0) return deduped.length;
+    let fileCount = 0;
+    for (const inp of queryAll(scope, 'input[type="file"]')) {
+      if (inp && inp.files && inp.files.length > 0) fileCount += inp.files.length;
+    }
+    return fileCount;
+  }
+
   const defaultTimers = () => ({
     setTimeout: root.setTimeout.bind(root),
     clearTimeout: root.clearTimeout.bind(root),
@@ -328,12 +362,14 @@
   }
 
   root.EcoPromptSites = Object.freeze({
+    ATTACHMENT_TOKENS_FLOOR,
     forHost,
     queryAll,
     matches,
     isSendButton,
     isRegenerateButton,
     parseThinkSeconds,
+    countAttachments,
     createSendConfirmer,
     createResponseObserver,
     writeComposer,

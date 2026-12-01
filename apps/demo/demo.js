@@ -239,6 +239,7 @@
     // Clear one tick later so the EcoPrompt extension's own keydown/click
     // listeners (registered after ours) still see the draft and record it.
     setTimeout(() => {
+      clearDemoAttachments();
       setText('');
       composer.focus();
     }, 0);
@@ -253,6 +254,44 @@
   // ---------------------------------------------------------------------
 
   const composerRow = composer.closest('.demo-composer-row') || composer.parentElement;
+
+  const attachBtn = document.createElement('button');
+  attachBtn.type = 'button';
+  attachBtn.className = 'demo-attach';
+  attachBtn.setAttribute('data-demo-attach', '');
+  attachBtn.setAttribute('aria-label', 'Attach sample PDF');
+  attachBtn.title = 'Attach sample PDF (tests EcoPrompt attachment detection)';
+  attachBtn.textContent = '📎';
+  composerRow.insertBefore(attachBtn, composer);
+
+  let attachmentSeq = 0;
+  function clearDemoAttachments() {
+    for (const chip of composerRow.querySelectorAll('[data-demo-attachment]')) {
+      chip.remove();
+    }
+  }
+
+  attachBtn.addEventListener('click', () => {
+    attachmentSeq += 1;
+    const chip = document.createElement('span');
+    chip.className = 'demo-attachment';
+    chip.setAttribute('data-demo-attachment', '');
+    const name = document.createElement('span');
+    name.textContent = attachmentSeq % 2 === 1 ? `📄 report-${attachmentSeq}.pdf` : `🖼️ screenshot-${attachmentSeq}.png`;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'demo-attachment-remove';
+    remove.setAttribute('aria-label', 'Remove attachment');
+    remove.textContent = '×';
+    remove.addEventListener('click', () => {
+      chip.remove();
+      composer.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    chip.append(name, remove);
+    composerRow.insertBefore(chip, composer);
+    composer.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
   const slashMenu = document.createElement('div');
   slashMenu.className = 'demo-slash-menu';
   slashMenu.setAttribute('role', 'listbox');

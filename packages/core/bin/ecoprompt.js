@@ -1,0 +1,177 @@
+#!/usr/bin/env node
+// EcoPrompt Coach CLI (PLAN.md Step 35)
+//
+// Usage:
+//   npx ecoprompt "Explain how photosynthesis works" --model gpt-6-luna
+//   npx ecoprompt "How many km is 26.2 miles?"
+//   npx ecoprompt "Summarize this..." --compare --json
+'use strict';
+
+const core = require('../src/index.js');
+
+function parseArgs(argv) {
+  const opts = {
+    modelId: core.DEFAULT_MODEL_ID,
+    effort: null,
+    region: 'default',
+    outTokens: null,
+    contextTokens: 0,
+    json: false,
+    compare: false,
+    explain: false,
+    help: false,
+    positional: []
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '-h' || a === '--help') opts.help = true;
+    else if (a === '--json') opts.json = true;
+    else if (a === '--compare') opts.compare = true;
+    else if (a === '--explain') opts.explain = true;
+    else if ((a === '-m' || a === '--model') && argv[i + 1]) opts.modelId = argv[++i];
+    else if ((a === '-e' || a === '--effort') && argv[i + 1]) opts.effort = argv[++i];
+    else if ((a === '-r' || a === '--region') && argv[i + 1]) opts.region = argv[++i];
+    else if ((a === '-o' || a === '--out') && argv[i + 1]) opts.outTokens = Number(argv[++i]);
+    else if (a === '--context' && argv[i + 1]) opts.contextTokens = Number(argv[++i]);
+    else opts.positional.push(a);
+  }
+  return opts;
+}
+
+function usage() {
+  return [
+    'EcoPrompt Coach CLI — AI energy, water & carbon footprint in everyday units',
+    '',
+    'Usage:',
+    '  ecoprompt "<prompt>" [--model <id>] [--effort <level>] [--region <key>] [--out <tokens>] [--context <tokens>] [--compare] [--explain] [--json]',
+    '',
+    'Examples:',
+    '  ecoprompt "Explain how photosynthesis works" --model gpt-6-luna',
+    '  ecoprompt "How many km is 26.2 miles?"',
+    '  ecoprompt "Write an essay on Rome" --compare --explain'
+  ].join('\n');
+}
+
+function runCli(argv = process.argv.slice(2)) {
+  const opts = parseArgs(argv);
+  const prompt = opts.positional.join(' ').trim();
+  if (opts.help || !prompt) {
+    return { code: opts.help ? 0 : 1, output: usage() };
+  }
+
+  const { engine, converters } = core.createDefaultEngine();
+  if (!engine.getModel(opts.modelId)) {
+    return { code: 1, output: `Unknown model "${opts.modelId}". Run with a valid catalog id (default: ${core.DEFAULT_MODEL_ID}).` };
+  }
+
+  const analysis = core.analyzePrompt(prompt);
+  const instant = core.solveInstantQuery(prompt);
+  const outTokens = Number.isFinite(opts.outTokens) && opts.outTokens > 0
+    ? Math.round(opts.outTokens)
+    : analysis.outputEstimate.estimated;
+  const req = core.impactRequest({
+    modelId: opts.modelId,
+    inTokens: analysis.tokens,
+    outTokens,
+    taskMultiplier: analysis.energyMultiplier,
+    effort: opts.effort,
+    region: opts.region
+  });
+  const impact = engine.estimateImpact(req);
+  const desc = core.describeImpact(impact);
+  const rel = converters.forImpact(impact);
+  const turn = opts.contextTokens > 0
+    ? engine.estimateTurn({
+        modelId: opts.modelId,
+        newInputTokens: analysis.tokens,
+        contextTokens: opts.contextTokens,
+        outputTokens: outTokens,
+        options: req.options
+      })
+    : null;
+  const explanation = opts.explain ? core.explainImpact(impact, engine) : null;
+  const comparison = opts.compare
+    ? engine.compareModels({ inputTokens: analysis.tokens, outputTokens: outTokens, options: req.options })
+    : null;
+
+  if (opts.json) {
+    return {
+      code: 0,
+      output: JSON.stringify({
+        instant,
+        analysis,
+        impact,
+        description: desc,
+        relatable: rel,
+        turn,
+        explanation,
+        comparison: comparison
+          ? {
+              best: comparison.best && comparison.best.model.id,
+              worst: comparison.worst && comparison.worst.model.id,
+              results: comparison.results.map((r) => ({
+                id: r.model.id,
+                name: r.model.name,
+                grade: core.describeImpact(r).gradeText,
+                whText: core.describeImpact(r).whText
+              }))
+            }
+          : null
+      }, null, 2)
+    };
+  }
+
+  const lines = [];
+  if (instant) {
+    lines.push(`⚡ Instant answer (0 Wh — no LLM needed): ${instant.answer}${instant.detail ? `  [${instant.detail}]` : ''}`, '');
+  }
+  lines.push(
+    `🌱 ${impact.model.name} · Grade ${desc.gradeText}${desc.chipText ? ` (${desc.chipText})` : ''}`,
+    `   Tokens: ${analysis.tokens} in / ~${outTokens} out · Task: ${analysis.taskType}`,
+    `   ⚡ Energy: ${rel.energy.primary} (${rel.energy.secondary})`,
+    `   💧 Water:  ${rel.water.primary} (${rel.water.secondary})`,
+    `   🌍 Carbon: ${rel.carbon.primary} (${rel.carbon.secondary})`
+  );
+
+  if (turn) {
+    const tDesc = core.describeConversationTurn(turn, 2);
+    if (tDesc) lines.push(`   🔁 ${tDesc.headline}`);
+  }
+
+  if (explanation) {
+    lines.push(
+      '',
+      'Why this number:',
+      `  • ${explanation.methodLine}`,
+      ...(explanation.thinkingLine ? [`  • ${explanation.thinkingLine}`] : []),
+      `  • ${explanation.infraLine}`,
+      ...(explanation.clampLine ? [`  • ${explanation.clampLine}`] : [])
+    );
+  }
+
+  if (comparison && comparison.best && comparison.worst) {
+    lines.push('', 'Top efficient models for this prompt:');
+    for (const r of comparison.results.slice(0, 4)) {
+      const d = core.describeImpact(r);
+      lines.push(`  • [${d.gradeText}] ${r.model.name}: ${d.whText}`);
+    }
+  }
+
+  if (analysis.tips.length) {
+    lines.push('', 'Coaching tips:');
+    for (const tip of analysis.tips.slice(0, 3)) {
+      lines.push(`  • ${tip.title}: ${tip.description}`);
+    }
+  }
+
+  return { code: 0, output: lines.join('\n') };
+}
+
+module.exports = { parseArgs, runCli };
+
+if (require.main === module) {
+  const { code, output } = runCli();
+  if (code === 0) console.log(output);
+  else console.error(output);
+  process.exit(code);
+}

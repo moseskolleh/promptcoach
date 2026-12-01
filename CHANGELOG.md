@@ -5,6 +5,19 @@ the ones in [PLAN.md](PLAN.md).
 
 ## 2.2.0 (2026-11-30)
 
+### Instant `0 Wh` local answers, attachment detection & multi-turn meter (PLAN.md Steps 20, 25)
+
+- **Instant `0 Wh` answers (`instant.js`):** zero-`eval` shunting-yard expression parser, percentage calculator (`"15% of 84.50"`), physical unit converter (length, mass, volume, speed, data size, and `°C / °F / K`), and offline world clock (`Intl.DateTimeFormat` over 45+ city timezones). Surfaces `= 42.16 km · no AI needed · 0 Wh` directly in the floating pill, extension popup, web coach, CLI, and MCP server with one-click *Copy answer & clear prompt*.
+- **Attachment / screenshot / PDF footprint detection (`Sites.countAttachments`):** detects staged file, screenshot, and PDF chips in the composer region without reading file contents or filenames, adding a conservative `+750` prefill-token floor per attachment and badging the pill (`📎 N`). Includes an interactive `📎` attachment simulator in `apps/demo`.
+- **Multi-turn conversation meter (`ImpactEngine.estimateTurn`, `eco:conversation`):** tracks accumulated input + observed output tokens per thread (`convKey`), computes cached (`0.25×` prefill) vs. uncached (`1.0×` prefill) turn bounds (documented in `docs/METHODOLOGY.md §2.4`), and offers a one-click *🌱 Summarize & start fresh* carry-over prompt on long threads.
+
+### "Why this number?" provenance drawer, CLI, SDK wrapper & MCP server (PLAN.md Steps 29, 35–37)
+
+- **Interactive *"Why this number?"* provenance drawer (`explainImpact`):** expands on the web coach, extension popup, and on-page pill card to show the full derivation chain — active-parameter / tier / benchmarked coefficients, hidden-thinking token band, host PUE / WUE / CIF (including proxy attribution), clamp notices, and clickable primary source links.
+- **`@ecoprompt/core` CLI & ESM exports:** added `npx ecoprompt` (`packages/core/bin/ecoprompt.js` supporting `--model`, `--effort`, `--region`, `--out`, `--context`, `--compare`, `--explain`, `--json`, and stdin) plus dual CJS + zero-build ESM exports (`index.mjs`).
+- **SDK footprint wrapper (`sdk.js`):** `withFootprint(client)` and `impactFromUsage(engine, response)` wrap OpenAI (`chat.completions` + `responses`) and Anthropic (`messages`) SDKs to compute exact-token footprints (discounting cached input tokens and pricing exact `reasoning_tokens` without double-counting) plus session rollups.
+- **Zero-dependency MCP server (`@ecoprompt/mcp`):** JSON-RPC 2.0 stdio server (`packages/mcp/src/server.js`) exposing `estimate_footprint`, `coach_prompt`, `compare_models`, `instant_answer`, and `explain_number` over both newline-delimited JSON and `Content-Length` framing.
+
 ### One-click Apply & Undo in the chat box (PLAN.md Step 23)
 
 - **Actionable tips in the on-page pill card:** *✂️ Trim it for me*, *➕ Add "≤100 words"*, and *➗ Halve the length* (`output_budget_long`, via `halveLengthBudget()` in `present.js`) rewrite the host composer directly across both `<textarea>` and `[contenteditable]` editors (`Sites.writeComposer()`).

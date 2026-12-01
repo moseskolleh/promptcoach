@@ -368,11 +368,33 @@ export class ImpactEngine {
   getRegionCif(regionKey?: string | null): number | null;
   listRegions(): Region[];
   estimateImpact(request: ImpactRequest): Impact | null;
+  estimateTurn(request: {
+    modelId: string;
+    newInputTokens: number;
+    contextTokens?: number;
+    outputTokens: number;
+    cacheDiscount?: number;
+    options?: ImpactOptions;
+  }): TurnEstimate | null;
   gradeFor(energyWh: number): GradeResult;
   /** Omitting modelIds compares what listModels() would list. */
   compareModels(request: { modelIds?: string[]; includeReference?: boolean; inputTokens: number; outputTokens: number; options?: ImpactOptions }): Comparison;
   /** Totals over impacts, history records, or earlier totals (a day's summary). */
   aggregate(impacts: Array<Impact | HistoryLike | Totals | null | undefined> | null | undefined): Totals;
+}
+
+export interface TurnEstimate {
+  modelId: string;
+  newInputTokens: number;
+  contextTokens: number;
+  outputTokens: number;
+  cacheDiscount: number;
+  turnOne: Impact;
+  cached: Impact;
+  uncached: Impact;
+  multiplierMin: number;
+  multiplierMax: number;
+  needsFreshStart: boolean;
 }
 
 export function fitCoefficients(bench: BenchPoint[]): Coefficients;
@@ -751,6 +773,90 @@ export function tipAction(
 ): TipAction | null;
 /** A text action's effect for its toast: " — 12% less energy (C → B)", or ''. */
 export function changeNote(before: Impact | null | undefined, after: Impact | null | undefined): string;
+
+export const CARRY_OVER_SUMMARY_PROMPT: string;
+export interface ConversationTurnDescription {
+  turn: number;
+  turnNumber: number;
+  contextTokens: number;
+  multiplierMax: number;
+  needsFreshStart: boolean;
+  headline: string;
+  detail: string;
+  actionLabel: string;
+  summaryPrompt: string;
+}
+export function describeConversationTurn(turnEst: TurnEstimate | null | undefined, turnNumber?: number): ConversationTurnDescription | null;
+
+export interface ImpactExplanation {
+  figureText: string;
+  gradeText: string;
+  modelLine: string;
+  methodLine: string;
+  thinkingLine: string | null;
+  infraLine: string;
+  clampLine: string | null;
+  noteReason: string | null;
+  sources: Array<{ fact: string; url: string; status: string; checkedOn: string; label: string }>;
+}
+export function explainImpact(impact: Impact | null | undefined, engine?: ImpactEngine | null): ImpactExplanation | null;
+
+// ----------------------------------------------------------------- instant.js
+// Instant 0 Wh offline answers (PLAN.md Step 25).
+
+export interface InstantResult {
+  kind: 'math' | 'unit' | 'time';
+  answer: string;
+  detail: string | null;
+  pillLabel: string;
+  energyWh?: 0;
+}
+export function evalSafeExpression(rawExpr: string): number | null;
+export function evaluateArithmetic(text: string): InstantResult | null;
+export function convertUnits(text: string): InstantResult | null;
+export function resolveWorldTime(text: string, now?: Date): InstantResult | null;
+export function solveInstantQuery(text: string, opts?: { now?: Date }): InstantResult | null;
+export const CITY_TIMEZONES: Readonly<Record<string, string>>;
+
+// --------------------------------------------------------------------- sdk.js
+// Exact-token SDK footprint wrapper (PLAN.md Step 36).
+
+export interface SdkUsage {
+  rawModel: string | null;
+  inputTokens: number;
+  uncachedInputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  totalDecodeTokens: number;
+}
+export function extractSdkUsage(response: unknown): SdkUsage | null;
+export function resolveCatalogModelId(engine: ImpactEngine, rawModel?: string | null, fallbackModelId?: string): string;
+export function impactFromUsage(
+  engine: ImpactEngine,
+  response: unknown,
+  opts?: { modelId?: string; fallbackModelId?: string; cacheDiscount?: number; regionKey?: string; options?: ImpactOptions }
+): { impact: Impact; usage: SdkUsage; modelId: string } | null;
+
+export interface SdkSession {
+  calls(): number;
+  totals(): Totals;
+  relatableTotals(label?: string): { energy: Relatable; water: Relatable; carbon: Relatable; sentence: string };
+  reset(): void;
+}
+export function withFootprint<T extends object>(
+  client: T,
+  opts?: {
+    engine?: ImpactEngine;
+    converters?: Converters;
+    modelId?: string;
+    fallbackModelId?: string;
+    cacheDiscount?: number;
+    regionKey?: string;
+    options?: ImpactOptions;
+    onFootprint?: (record: { impact: Impact; usage: SdkUsage; modelId: string; relatable: { energy: Relatable; water: Relatable; carbon: Relatable } }, session: SdkSession) => void;
+  }
+): T & { ecopromptSession: SdkSession };
 
 // --------------------------------------------------------------------- entry
 

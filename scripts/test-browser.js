@@ -386,6 +386,10 @@ function buildExtensionPayload() {
             const result = await writer.observe(msg.observation, bundled.engine);
             return { ok: true, result };
           }
+          if (msg.type === 'eco:conversation') {
+            const result = await writer.conversationSummary(location.href);
+            return { ok: true, result };
+          }
           if (msg.type === 'eco:rescore') {
             const result = await writer.rescore(bundled.engine);
             return { ok: true, result };
@@ -439,7 +443,7 @@ async function main() {
       }
     });
 
-    await run('ChatGPT demo (contenteditable): slash/feedback non-sends, Apply + Undo, send, observed receipt, and Regenerate', async () => {
+    await run('ChatGPT demo (contenteditable): slash/feedback non-sends, Apply + Undo, send, observed receipt, Regenerate, and multi-turn Summarize & start fresh', async () => {
       const page = await browser.newPage(`http://127.0.0.1:${port}/demo/chatgpt.html`);
       try {
         await page.evalJs(payload);
@@ -529,16 +533,68 @@ async function main() {
         await page.evalJs('document.querySelector("[data-demo-regenerate]").click()');
         await page.waitFor('window.__epcTestBridge.rows().length === 2 && window.__epcTestBridge.rows()[1].outTokensObs !== null', 10000);
         assert.strictEqual(await page.evalJs('Object.values(window.__epcTestBridge.localStore["agg:daily"])[0].observed.queries'), 2);
+
+        // Step 20 & 29: Type a follow-up turn -> verify Turn 3 context block, Summarize & start fresh button, and Why this number? drawer!
+        await page.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.textContent = 'Can you give me one concrete example of the Calvin cycle?';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('document.querySelector(".epc-turn") !== null');
+        const turnCheck = await page.evalJs(`({
+          turnHead: document.querySelector('.epc-turn-head').textContent,
+          hasWhy: document.querySelector('.epc-why summary') !== null
+        })`);
+        assert.match(turnCheck.turnHead, /^Turn 3:.*context tokens/);
+        assert.strictEqual(turnCheck.hasWhy, true);
+
+        const carryOverDraft = await page.evalJs(`(() => {
+          const btn = Array.from(document.querySelectorAll('.epc-turn .epc-tip-btn')).find((b) => b.textContent.includes('Summarize'));
+          btn.click();
+          return document.querySelector('[data-demo-composer]').innerText.trim();
+        })()`);
+        assert.match(carryOverDraft, /Summarize our conversation so far in ≤150 words/);
       } finally {
         await page.close();
       }
     });
 
-    await run('Gemini textarea & Claude contenteditable demos: Apply + Undo round-trip on both composer types', async () => {
+    await run('Gemini textarea & Claude contenteditable demos: Instant 0 Wh answer, Attachment detection, and Apply + Undo', async () => {
       const gemini = await browser.newPage(`http://127.0.0.1:${port}/demo/gemini.html`);
       try {
         await gemini.evalJs(payload);
         await gemini.waitFor('document.querySelector(".epc-pill") && getComputedStyle(document.querySelector(".epc-pill")).display !== "none"');
+
+        // Step 25: Instant 0 Wh local answer in the pill + Copy & clear!
+        await gemini.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.value = 'How many km is 26.2 miles?';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await gemini.waitFor('document.querySelector(".epc-pill-grade").textContent === "0"');
+        const instantPill = await gemini.evalJs('document.querySelector(".epc-pill-text").textContent');
+        assert.strictEqual(instantPill, '= 42.16 km · no AI needed · 0 Wh');
+
+        await gemini.evalJs('document.querySelector(".epc-pill").click()');
+        await gemini.waitFor('document.querySelector(".epc-instant") !== null');
+        const cleared = await gemini.evalJs(`(() => {
+          document.querySelector('.epc-instant .epc-tip-btn').click();
+          return document.querySelector('[data-demo-composer]').value;
+        })()`);
+        assert.strictEqual(cleared, '');
+
+        // Feature 1: Click 📎 attach button -> pill shows attachment badge and card shows +~750 prefill tokens!
+        await gemini.evalJs(`(() => {
+          document.querySelector('[data-demo-attach]').click();
+          const c = document.querySelector('[data-demo-composer]');
+          c.value = 'Summarize this attached report briefly.';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await gemini.waitFor('document.querySelector(".epc-pill-text").textContent.startsWith("📎1 · ")');
+        assert.ok(await gemini.evalJs('document.querySelector(".epc-attach") !== null'));
+        // Remove attachment chip -> badge clears!
+        await gemini.evalJs('document.querySelector(".demo-attachment-remove").click()');
+        await gemini.waitFor('!document.querySelector(".epc-pill-text").textContent.startsWith("📎")');
 
         const original = 'Hello! Would you kindly summarize this paragraph? Thanks a lot!';
         await gemini.evalJs(`(() => {
@@ -546,12 +602,10 @@ async function main() {
           c.value = ${JSON.stringify(original)};
           c.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
-        await gemini.waitFor('document.querySelector(".epc-pill-grade").textContent !== "–"');
-
-        await gemini.evalJs('document.querySelector(".epc-pill").click()');
         await gemini.waitFor('document.querySelector(".epc-tip-btn") !== null');
         const trimmed = await gemini.evalJs(`(() => {
-          document.querySelector('.epc-tip-btn').click();
+          const btn = Array.from(document.querySelectorAll('.epc-tip-btn')).find((b) => b.textContent.includes('Trim'));
+          btn.click();
           return document.querySelector('[data-demo-composer]').value;
         })()`);
         assert.ok(!/kindly|thanks/i.test(trimmed), `not trimmed on textarea: ${trimmed}`);
@@ -588,16 +642,27 @@ async function main() {
       }
     });
 
-    await run('Web app: Coach + Compare agree, share-link hashchange applies, and privacy page renders', async () => {
+    await run('Web app: Coach + Compare + Instant 0 Wh + Why this number? drawer + privacy page render cleanly', async () => {
       const page = await browser.newPage(`http://127.0.0.1:${port}/index.html`);
       try {
         await page.waitFor('typeof window.EcoPromptCore === "object"');
         await page.evalJs(`(() => {
           const input = document.getElementById('prompt-input');
+          input.value = 'How many km is 26.2 miles?';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('!document.getElementById("instant-banner").classList.contains("hidden")');
+        const instantAns = await page.evalJs('document.getElementById("instant-answer").textContent');
+        assert.match(instantAns, /42\.16 km/);
+        const whyMethod = await page.evalJs('document.getElementById("why-method").textContent');
+        assert.ok(whyMethod.length > 10);
+
+        await page.evalJs(`(() => {
+          const input = document.getElementById('prompt-input');
           input.value = 'Generate image of a mountain lake at dawn in watercolor style.';
           input.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
-        await page.waitFor('!document.getElementById("results-body").classList.contains("hidden")');
+        await page.waitFor('document.getElementById("instant-banner").classList.contains("hidden")');
         const taskLabel = await page.evalJs('document.getElementById("prompt-task-type").textContent');
         assert.match(taskLabel, /Image generation/);
       } finally {

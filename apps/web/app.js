@@ -222,6 +222,10 @@ const EXAMPLE_PROMPTS = [
     text: "What's the weather forecast for Amsterdam tomorrow?"
   },
   {
+    label: '⚡ Instant 0 Wh math',
+    text: 'How many km is 26.2 miles?'
+  },
+  {
     label: '🔬 Deep research',
     text: 'Do deep research across multiple sources on the environmental impact of data centers and compile a report.'
   }
@@ -642,6 +646,16 @@ function updateCoach() {
   emptyEl.classList.add('hidden');
   bodyEl.classList.remove('hidden');
 
+  const instant = EcoPromptCore.solveInstantQuery ? EcoPromptCore.solveInstantQuery(text) : null;
+  if (instant) {
+    $('instant-banner').classList.remove('hidden');
+    $('instant-answer').textContent = `⚡ Instant local answer · 0 Wh: ${instant.answer}`;
+    $('instant-detail').textContent = `${instant.detail} — no AI model call needed.`;
+    $('instant-copy-btn').dataset.answer = instant.answer;
+  } else {
+    $('instant-banner').classList.add('hidden');
+  }
+
   // Grade
   const desc = describeImpact(impact);
   paintGrade($('grade-badge'), desc, $('grade-letter'));
@@ -683,6 +697,36 @@ function updateCoach() {
     (proxy ? ` · borrowed from ${proxy.name} until ${impact.model.provider}'s own figures are read` : '');
 
   setSegmentWidths(impact);
+
+  const why = EcoPromptCore.explainImpact ? EcoPromptCore.explainImpact(impact, state.engine) : null;
+  if (why) {
+    $('why-drawer').classList.remove('hidden');
+    $('why-model').textContent = why.modelLine;
+    $('why-method').textContent = why.methodLine;
+    $('why-thinking').textContent = why.thinkingLine || '';
+    $('why-thinking').classList.toggle('hidden', !why.thinkingLine);
+    $('why-infra').textContent = why.infraLine;
+    $('why-clamp').textContent = why.clampLine || '';
+    $('why-clamp').classList.toggle('hidden', !why.clampLine);
+    const srcList = $('why-sources');
+    clearChildren(srcList);
+    for (const s of why.sources || []) {
+      const li = document.createElement('li');
+      if (s.url && /^https?:\/\//i.test(s.url)) {
+        const a = el('a', '', s.label);
+        a.href = s.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        li.appendChild(a);
+      } else {
+        li.textContent = s.label;
+      }
+      srcList.appendChild(li);
+    }
+  } else {
+    $('why-drawer').classList.add('hidden');
+  }
+
   renderTips(analysis);
   updateStickyPill();
 
@@ -901,6 +945,13 @@ function initCoach() {
     const ok = await copyToClipboard(trimmed);
     const saved = state.analysis ? state.analysis.politeWords.totalTokensSaved : 0;
     showToast(ok ? `✂️ Trimmed prompt copied — ~${saved} tokens lighter` : 'Copy failed — clipboard unavailable');
+  });
+
+  $('instant-copy-btn').addEventListener('click', async () => {
+    const ans = $('instant-copy-btn').dataset.answer || '';
+    if (!ans) return;
+    const ok = await copyToClipboard(ans);
+    showToast(ok ? `⚡ Copied "${ans}" — 0 Wh used!` : `Instant answer: ${ans}`);
   });
 
   $('share-link-btn').addEventListener('click', async () => {

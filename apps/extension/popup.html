@@ -57,6 +57,12 @@
 
       <!-- Live analysis -->
       <div class="analysis hidden" id="coach-analysis">
+        <div class="instant-banner card hidden" id="popup-instant">
+          <p class="instant-head" id="popup-instant-head"></p>
+          <p class="instant-sub" id="popup-instant-sub"></p>
+          <button type="button" class="btn btn-secondary btn-compact" id="popup-instant-copy">Copy answer</button>
+        </div>
+
         <div class="analysis-head">
           <div class="grade-badge" id="grade-badge" title="">A</div>
           <div class="analysis-chips">
@@ -97,6 +103,16 @@
             </div>
           </div>
         </div>
+
+        <details class="why-drawer card" id="coach-why">
+          <summary>Why this number?</summary>
+          <p class="why-line" id="why-model"></p>
+          <p class="why-line" id="why-method"></p>
+          <p class="why-line hidden" id="why-thinking"></p>
+          <p class="why-line" id="why-infra"></p>
+          <p class="why-line hidden" id="why-clamp"></p>
+          <ul class="why-sources" id="why-sources"></ul>
+        </details>
 
         <button class="btn btn-primary hidden" id="trim-btn">Trim &amp; copy optimized prompt</button>
 

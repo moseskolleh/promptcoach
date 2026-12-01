@@ -187,6 +187,41 @@ body {
   white-space: nowrap;
   color: var(--ink);
 }
+.demo-attach {
+  flex: 0 0 auto;
+  align-self: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+.demo-attach:hover { color: var(--ink); background: var(--hover); }
+.demo-attachment {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--hover);
+}
+.demo-attachment-remove {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.demo-attachment-remove:hover { color: var(--ink); }
 .demo-msg-actions {
   align-self: flex-start;
   margin-left: auto;
