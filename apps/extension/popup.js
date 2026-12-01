@@ -1,29 +1,28 @@
 // EcoPrompt Coach — popup
-// Three tabs: Coach (live prompt analysis), Compare (model comparison),
-// Impact (personal dashboard from recorded history).
+// Three tabs: Coach (live prompt analysis + one-click tip actions),
+// Compare (model comparison), Impact (personal dashboard from recorded history).
 
 'use strict';
 
 (() => {
   const Core = window.EcoPromptCore;
-
-  // An estimate's grade range ("B–E") is coloured from its low grade to its
-  // high one (PLAN.md Step 8); a model with no grade yet is muted.
   const gradeBackground = (desc) => Core.gradeBackground(desc) || 'var(--muted)';
 
   const DEFAULT_SETTINGS = globalThis.EcoPromptDefaults;
+  const SettingsHelper = globalThis.EcoPromptSettings;
   const Days = globalThis.EcoPromptDays;
   const History = globalThis.EcoPromptHistory;
 
-  // Shared popup state (Coach <-> Compare share prompt/token inputs).
   const state = {
     engine: null,
     conv: null,
     settings: { ...DEFAULT_SETTINGS },
     models: [],
-    modelDescs: {}, // modelId -> Core.describeImpact at Core.QUICK_QUERY
+    modelDescs: {},
     prompt: '',
     analysis: null,
+    impact: null,
+    undoState: null,
     inputTokens: 100,
     outputTokens: 300,
     compareIds: []
@@ -32,10 +31,39 @@
   const $ = (id) => document.getElementById(id);
 
   // --------------------------------------------------------------------------
+  // Theme synchronization (system | dark | light via chrome.storage.sync)
+  // --------------------------------------------------------------------------
+
+  function resolvedTheme(pref) {
+    const isLight = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+    return SettingsHelper.resolveTheme(pref, isLight);
+  }
+
+  function applyTheme(pref) {
+    const mode = resolvedTheme(pref);
+    document.documentElement.setAttribute('data-theme', mode);
+    const btn = $('theme-toggle-btn');
+    if (btn) {
+      const label = mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+    }
+  }
+
+  function toggleTheme() {
+    const current = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    const next = current === 'dark' ? 'light' : 'dark';
+    state.settings = { ...state.settings, theme: next };
+    applyTheme(next);
+    chrome.storage.sync.get('eco_settings', (data) => {
+      chrome.storage.sync.set({ eco_settings: { ...((data && data.eco_settings) || {}), theme: next } });
+    });
+  }
+
+  // --------------------------------------------------------------------------
   // Bootstrapping: data, settings, session state
   // --------------------------------------------------------------------------
 
-  /** The saved settings as stored; EcoPromptSettings.resolve applies them. */
   function loadSettings() {
     return new Promise((resolve) => {
       chrome.storage.sync.get('eco_settings', (data) => {
@@ -51,7 +79,7 @@
         chrome.storage.session.get('eco_popup_state', (data) => {
           resolve((data && data.eco_popup_state) || {});
         });
-      } catch (e) {
+      } catch (_e) {
         resolve({});
       }
     });
@@ -68,12 +96,11 @@
           compareIds: state.compareIds
         }
       });
-    } catch (e) {
-      /* session storage unavailable — non-fatal */
+    } catch (_e) {
+      /* session storage unavailable */
     }
   }
 
-  /** The popup's inputs for Core.impactRequest: effort, region, embodied. */
   function popupInputs(extra = {}) {
     return {
       effort: $('effort-select').value || state.settings.reasoningEffort,
@@ -84,7 +111,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // Tab switching
+  // Tab switching (with keyboard ArrowLeft/ArrowRight navigation)
   // --------------------------------------------------------------------------
 
   function switchTab(name) {
@@ -106,7 +133,6 @@
   // Coach tab
   // --------------------------------------------------------------------------
 
-  /** Quick grade per model at the typical short query, at the selected effort. */
   function refreshQuickGrades() {
     state.modelDescs = Core.quickGrades(state.engine, state.models, popupInputs());
   }
@@ -137,11 +163,9 @@
   function onModelChange() {
     const id = $('model-select').value;
     const model = state.models.find((m) => m.id === id);
-    // Grade-colored dot reflects the selected model's quick grade.
     const desc = state.modelDescs[id];
     $('model-grade-dot').style.background = gradeBackground(desc);
     $('model-grade-dot').title = desc ? `${desc.gradeLabel} for a typical short query` : '';
-    // Reasoning-effort control only applies to reasoning models.
     $('effort-select').classList.toggle('hidden', !(model && model.isReasoning));
     renderCoach();
     saveSession();
@@ -150,22 +174,51 @@
   let coachTimer = null;
   function onPromptInput() {
     state.prompt = $('prompt-input').value;
+    state.undoState = null;
     clearTimeout(coachTimer);
     coachTimer = setTimeout(() => {
       renderCoach();
       saveSession();
-    }, 300);
+    }, 240);
+  }
+
+  function syncUndoBanner() {
+    const box = $('popup-undo');
+    if (!state.undoState) {
+      box.classList.add('hidden');
+      return;
+    }
+    $('popup-undo-text').textContent = state.undoState.message;
+    box.classList.remove('hidden');
+  }
+
+  function applyPopupPromptEdit(newText, toastPrefix) {
+    const prevText = state.prompt;
+    const before = state.impact;
+    state.prompt = newText;
+    $('prompt-input').value = newText;
+    renderCoach();
+    saveSession();
+    state.undoState = {
+      prevText,
+      message: toastPrefix + Core.changeNote(before, state.impact)
+    };
+    syncUndoBanner();
   }
 
   function renderCoach() {
     const text = state.prompt.trim();
     const emptyEl = $('coach-empty');
     const analysisEl = $('coach-analysis');
+    $('clear-prompt-btn').classList.toggle('hidden', state.prompt.length === 0);
 
     if (!text) {
       state.analysis = null;
+      state.impact = null;
+      $('composer-meta').textContent = '0 tokens';
       emptyEl.classList.remove('hidden');
       analysisEl.classList.add('hidden');
+      syncUndoBanner();
       return;
     }
     emptyEl.classList.add('hidden');
@@ -175,13 +228,14 @@
     state.analysis = analysis;
     state.inputTokens = analysis.tokens;
     state.outputTokens = analysis.outputEstimate.estimated;
+    $('composer-meta').textContent = `${analysis.tokens} ${analysis.tokens === 1 ? 'token' : 'tokens'} · ${analysis.taskType}`;
 
     const instant = Core.solveInstantQuery ? Core.solveInstantQuery(text) : null;
     const instantBox = $('popup-instant');
     if (instant) {
       instantBox.classList.remove('hidden');
-      $('popup-instant-head').textContent = `⚡ Instant local answer · 0 Wh: ${instant.answer}`;
-      $('popup-instant-sub').textContent = instant.detail;
+      $('popup-instant-head').textContent = instant.answer;
+      $('popup-instant-sub').textContent = `${instant.detail} — no AI call needed.`;
       $('popup-instant-copy').dataset.answer = instant.answer;
     } else {
       instantBox.classList.add('hidden');
@@ -193,10 +247,9 @@
       outTokens: analysis.outputEstimate.estimated,
       taskMultiplier: analysis.energyMultiplier
     })));
+    state.impact = impact;
     if (!impact) return;
 
-    // Header: grade + chips. An estimate shows a grade range, its method
-    // and "likely high" (PLAN.md Step 8).
     const desc = Core.describeImpact(impact);
     const badge = $('grade-badge');
     badge.textContent = desc.gradeText;
@@ -207,19 +260,17 @@
     estChip.classList.toggle('hidden', !desc.estimated);
     estChip.textContent = desc.chipText || '';
     estChip.title = desc.estimated ? desc.noteReason : '';
-    $('chip-tokens').textContent = `${analysis.tokens} tokens in`;
+    $('chip-tokens').textContent = `${analysis.tokens} in`;
     $('chip-task').textContent = analysis.taskType;
     $('chip-output').textContent =
       `~${analysis.outputEstimate.estimated} out (${analysis.outputEstimate.min}–${analysis.outputEstimate.max})`;
 
-    // Metric rows: relatable primary + technical secondary
     const c = state.conv.forImpact(impact);
     $('energy-primary').textContent = c.energy.primary;
     $('energy-secondary').textContent = c.energy.secondary;
     const conf = impact.energy.confidence;
     const range = $('energy-range');
     if (desc.estimated) {
-      // The secondary line is already the range; say where it comes from.
       range.textContent = desc.methodChip;
       range.title = desc.noteReason;
     } else {
@@ -233,29 +284,27 @@
     $('carbon-primary').textContent = c.carbon.primary;
     $('carbon-secondary').textContent = c.carbon.secondary;
 
-    // Right-size suggestion (PLAN.md Step 27)
     const rightSize = Core.rightSizeSuggestion
       ? Core.rightSizeSuggestion({
-          engine: state.engine,
-          ...popupInputs({
-            modelId: $('model-select').value,
-            inTokens: analysis.tokens,
-            outTokens: analysis.outputEstimate.estimated,
-            taskTypeRaw: analysis.taskTypeRaw,
-            taskMultiplier: analysis.energyMultiplier
-          })
+        engine: state.engine,
+        ...popupInputs({
+          modelId: $('model-select').value,
+          inTokens: analysis.tokens,
+          outTokens: analysis.outputEstimate.estimated,
+          taskTypeRaw: analysis.taskTypeRaw,
+          taskMultiplier: analysis.energyMultiplier
         })
+      })
       : null;
     const rsEl = $('coach-rightsize');
     if (rightSize) {
       rsEl.classList.remove('hidden');
-      rsEl.textContent = `💡 ${rightSize.headline}`;
+      rsEl.textContent = rightSize.headline;
     } else {
       rsEl.classList.add('hidden');
       rsEl.textContent = '';
     }
 
-    // Provenance drawer (PLAN.md Step 29)
     const why = Core.explainImpact ? Core.explainImpact(impact, state.engine) : null;
     if (why) {
       $('coach-why').classList.remove('hidden');
@@ -288,7 +337,6 @@
       $('coach-why').classList.add('hidden');
     }
 
-    // Trim button
     const trimBtn = $('trim-btn');
     if (analysis.politeWords.totalTokensSaved > 0) {
       trimBtn.classList.remove('hidden');
@@ -300,13 +348,22 @@
       trimBtn.classList.add('hidden');
     }
 
-    renderTips(analysis.tips);
+    syncUndoBanner();
+    renderTips(analysis);
   }
 
-  function renderTips(tips) {
+  function renderTips(analysis) {
     const list = $('tips-list');
     list.textContent = '';
-    for (const tip of tips) {
+    const tipCtx = {
+      engine: state.engine,
+      modelId: $('model-select').value,
+      inTokens: analysis.tokens,
+      outTokens: analysis.outputEstimate.estimated,
+      taskMultiplier: analysis.energyMultiplier,
+      ...popupInputs()
+    };
+    for (const tip of analysis.tips) {
       const li = document.createElement('li');
       li.className = `tip tip-${tip.priority || 'low'}`;
       const title = document.createElement('div');
@@ -317,8 +374,27 @@
       desc.textContent = tip.description;
       const impact = document.createElement('span');
       impact.className = 'tip-impact';
-      impact.textContent = tip.impact;
-      li.append(title, desc, impact);
+      impact.textContent = tip.impact ? `→ ${tip.impact}` : '';
+      li.append(title, desc);
+      if (tip.impact) li.appendChild(impact);
+
+      const action = Core.tipAction ? Core.tipAction(tip, tipCtx) : null;
+      if (action) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-secondary btn-compact tip-action-btn';
+        btn.textContent = action.label;
+        btn.addEventListener('click', () => {
+          if (action.kind === 'model' && action.model) {
+            $('model-select').value = action.model.id;
+            state.undoState = null;
+            onModelChange();
+          } else if (action.kind === 'text') {
+            applyPopupPromptEdit(action.apply(state.prompt), action.toast);
+          }
+        });
+        li.appendChild(btn);
+      }
       list.appendChild(li);
     }
   }
@@ -330,8 +406,7 @@
       await navigator.clipboard.writeText(optimized);
       btn.classList.add('is-copied');
       btn.textContent = 'Copied! Paste it into your chat';
-    } catch (e) {
-      // Clipboard can be blocked — fall back to replacing the textarea content.
+    } catch (_e) {
       $('prompt-input').value = optimized;
       state.prompt = optimized;
       btn.classList.add('is-copied');
@@ -347,6 +422,12 @@
   // --------------------------------------------------------------------------
   // Compare tab
   // --------------------------------------------------------------------------
+
+  function defaultComparePair() {
+    const currentId = $('model-select').value;
+    const small = state.models.find((m) => m.sizeClass === 'Small' && m.id !== currentId) || state.models[0];
+    return [...new Set([currentId, small.id].filter(Boolean))];
+  }
 
   function populateChecklist() {
     const wrap = $('model-checklist');
@@ -369,13 +450,15 @@
         box.value = m.id;
         box.checked = state.compareIds.includes(m.id);
         box.addEventListener('change', () => onCheckChange(box));
-        const dot = document.createElement('span');
-        dot.className = 'grade-dot';
-        dot.style.background = gradeBackground(state.modelDescs[m.id]);
         const name = document.createElement('span');
         name.className = 'check-name';
         name.textContent = m.name + (m.isReasoning ? ' · reasoning' : '');
-        row.append(box, dot, name);
+        const desc = state.modelDescs[m.id];
+        const pill = document.createElement('span');
+        pill.className = 'check-grade';
+        pill.textContent = desc ? desc.gradeText : '?';
+        pill.style.background = gradeBackground(desc);
+        row.append(box, name, pill);
         wrap.appendChild(row);
       }
     }
@@ -399,6 +482,7 @@
 
   function enforceCheckLimit() {
     const full = state.compareIds.length >= 4;
+    $('compare-count').textContent = `${state.compareIds.length} / 4`;
     document.querySelectorAll('#model-checklist .check-row').forEach((row) => {
       const box = row.querySelector('input');
       const disabled = full && !box.checked;
@@ -414,8 +498,6 @@
   }
 
   function renderCompare() {
-    // Sync token inputs with the Coach prompt analysis — but never overwrite
-    // the field the user is currently typing in.
     if (document.activeElement !== $('compare-in')) {
       $('compare-in').value = state.inputTokens;
     }
@@ -423,9 +505,8 @@
       $('compare-out').value = state.outputTokens;
     }
     $('compare-context').textContent = state.analysis
-      ? `Using your Coach prompt: ${state.analysis.tokens} tokens in, ` +
-        `~${state.analysis.outputEstimate.estimated} expected out (${state.analysis.taskType}).`
-      : 'No prompt yet — adjust the token counts below, or write one in the Coach tab.';
+      ? `Synced to Coach: ${state.analysis.tokens} in, ~${state.analysis.outputEstimate.estimated} out (${state.analysis.taskType}).`
+      : 'Adjust token counts below, or draft a prompt in the Coach tab.';
 
     const banner = $('savings-banner');
     const tableWrap = $('compare-table-wrap');
@@ -448,21 +529,17 @@
       ))
     });
 
-    // Savings banner: a percentage only where the ranges allow one
-    // (PLAN.md Step 27).
     const { best, worst } = comparison;
     const claim = best && worst && best !== worst ? Core.savingClaim(best, worst) : null;
     if (claim) {
       banner.classList.remove('hidden');
       banner.textContent = claim.claim === 'percent'
-        ? `Save ${Core.savingPercent(claim)} by switching from ${worst.model.name} ` +
-          `to ${best.model.name}`
-        : `${best.model.name} probably uses less than ${worst.model.name}; their estimated ranges overlap`;
+        ? `Save ${Core.savingPercent(claim)} by switching from ${worst.model.name} to ${best.model.name}`
+        : `${best.model.name} probably uses less than ${worst.model.name}; estimated ranges overlap`;
     } else {
       banner.classList.add('hidden');
     }
 
-    // Table
     const tbody = $('compare-tbody');
     tbody.textContent = '';
     for (const impact of comparison.results) {
@@ -476,7 +553,7 @@
       nameTd.textContent = impact.model.name;
       if (desc.estimated) {
         const est = document.createElement('span');
-        est.className = 'cell-secondary cell-est';
+        est.className = 'cell-secondary';
         est.textContent = desc.chipText;
         est.title = desc.noteReason;
         nameTd.appendChild(est);
@@ -487,7 +564,6 @@
       pill.textContent = desc.gradeText;
       pill.title = desc.gradeLabel;
       pill.style.background = gradeBackground(desc);
-      pill.classList.toggle('is-span', desc.gradeText.length > 1);
       gradeTd.appendChild(pill);
       tr.append(nameTd, gradeTd);
       for (const metric of [
@@ -509,8 +585,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // Impact tab: from the daily totals ('agg:daily') alone. The rows are read
-  // only to export them (PLAN.md Step 11).
+  // Impact tab
   // --------------------------------------------------------------------------
 
   let lastImpactRecap = null;
@@ -547,15 +622,12 @@
     empty.classList.add('hidden');
     dash.classList.remove('hidden');
 
-    // Calendar days, so a daylight-saving change can't shift the edges.
     const week = Days.lastDays(Date.now(), 7).map((d) => ({ ...d, date: History.dateOf(d.start) }));
     const today = week[6].date;
     const todayTotals = History.totalsBetween(agg, today, today);
     const weekTotals = History.totalsBetween(agg, week[0].date, today);
     const allTotals = History.totalsBetween(agg, dates[0], dates[dates.length - 1]);
 
-    // Period cards: query counts + short energy line
-    // With an estimate among them, totals are a range.
     const periodSub = (totals) => {
       if (!totals.queries) return 'no queries';
       const r = totals.range;
@@ -568,7 +640,6 @@
     $('period-all').textContent = String(allTotals.queries);
     $('period-all-sub').textContent = periodSub(allTotals);
 
-    // Narrative sentence + relatable stat cards for the week
     const totalsForCards = weekTotals.queries ? weekTotals : allTotals;
     const periodLabel = weekTotals.queries ? 'this week' : 'all time';
     const t = state.conv.forTotals(totalsForCards, periodLabel);
@@ -608,7 +679,7 @@
     const sCard = $('savings-card');
     if (summary && summary.totalWh > 0 && summary.headline) {
       sCard.classList.remove('hidden');
-      $('savings-headline').textContent = `🌱 ${summary.headline}`;
+      $('savings-headline').textContent = summary.headline;
     } else {
       sCard.classList.add('hidden');
     }
@@ -719,7 +790,7 @@
       const bar = document.createElement('div');
       bar.className = 'chart-bar';
       const pct = Math.round((day.energyWh / maxWh) * 100);
-      bar.style.height = `${Math.max(2, pct)}%`;
+      bar.style.height = `${Math.max(4, pct)}%`;
       if (!day.queries) bar.classList.add('is-empty');
       if (day.today) bar.classList.add('is-today');
       bar.title = day.queries
@@ -734,10 +805,7 @@
   }
 
   function renderStreak(agg, today0, todayTotals) {
-    // Streak: consecutive days (ending today, or yesterday if today is quiet
-    // so far) whose average per-query energy earns grade A.
     let streak = 0;
-    // Walk back one calendar day at a time.
     let dayStart = todayTotals.queries ? today0 : Days.startOfDay(today0 - 1);
     for (let i = 0; i < 3650; i++) {
       const totals = agg[History.dateOf(dayStart)];
@@ -749,7 +817,6 @@
     $('streak-value').textContent = `${streak}-day streak`;
   }
 
-  /** Ask the service worker, history's only writer, to do something. */
   function askWorker(type) {
     return chrome.runtime.sendMessage({ type }).then((res) => {
       if (!res || !res.ok) throw new Error((res && res.error) || 'no answer');
@@ -762,25 +829,18 @@
     askWorker('eco:clear').then(renderImpact, () => {});
   }
 
-  /** Re-estimate stored queries from their inputs with the current catalog. */
   async function onRescoreClick() {
     const status = $('rescore-status');
     status.textContent = 'Re-scoring…';
     try {
       const { rescored, kept } = await askWorker('eco:rescore');
       status.textContent = `Re-scored ${rescored} ${rescored === 1 ? 'query' : 'queries'} with today's catalog.` +
-        (kept ? ` ${kept} older ${kept === 1 ? 'one keeps its' : 'ones keep their'} saved figures: no inputs were stored.` : '');
+        (kept ? ` ${kept} older ${kept === 1 ? 'one keeps its' : 'ones keep their'} saved figures.` : '');
       renderImpact();
-    } catch (err) {
+    } catch (_err) {
       status.textContent = 'Could not re-score: try again after reopening the popup.';
     }
   }
-
-  // --------------------------------------------------------------------------
-  // History export — the raw per-query records, for spreadsheets, team
-  // roll-ups and sustainability reporting. Nothing leaves the machine unless
-  // the user shares the file.
-  // --------------------------------------------------------------------------
 
   function csvCell(value) {
     const s = value === undefined || value === null ? '' : String(value);
@@ -865,14 +925,9 @@
   }
 
   // --------------------------------------------------------------------------
-  // Pause on this site: no pill, nothing recorded (PLAN.md Step 11)
+  // Site attach status & pause switch
   // --------------------------------------------------------------------------
 
-  /**
-   * Attached / Not attached on the tab's site, as its content script reports
-   * it, with the site adapter's last check (PLAN.md Step 15). No reply means
-   * the script isn't running there yet.
-   */
   function showAttachStatus(tab, host) {
     const Sites = globalThis.EcoPromptSites;
     if (!Sites.forHost(host) && !Core.hostDefault(host).known) return;
@@ -882,7 +937,6 @@
       box.dataset.state = line.state;
       $('attach-status-text').textContent = line.text;
       $('attach-status-detail').textContent = line.detail;
-      // Paused is the site switch's to say.
       box.hidden = line.state === 'paused';
     };
     if (!tab || tab.id === undefined || !chrome.tabs.sendMessage) {
@@ -891,11 +945,10 @@
     }
     try {
       chrome.tabs.sendMessage(tab.id, { type: 'eco:status' }, (status) => {
-        // No content script on the page: Chrome reports it in lastError.
         void (chrome.runtime && chrome.runtime.lastError);
         render(status || null);
       });
-    } catch (err) {
+    } catch (_err) {
       render(null);
     }
   }
@@ -907,19 +960,15 @@
       try {
         const url = new URL((tabs && tabs[0] && tabs[0].url) || '');
         if (url.protocol === 'https:' || url.protocol === 'http:') host = url.hostname.toLowerCase();
-      } catch (err) {
-        /* no page, or one the popup may not read */
+      } catch (_err) {
+        /* unreadable tab */
       }
       if (host) showAttachStatus(tabs[0], host);
-      // Only on a chat site the content script runs on.
       if (!host || !Core.hostDefault(host).known) return;
       const box = $('site-switch');
-      const sync = () => {
-        box.checked = !globalThis.EcoPromptSettings.isSitePaused(state.settings, host);
-      };
       $('site-switch-host').textContent = host.replace(/^www\./, '');
       $('site-switch-row').hidden = false;
-      sync();
+      box.checked = !SettingsHelper.isSitePaused(state.settings, host);
       box.addEventListener('change', () => {
         const paused = (state.settings.pausedSites || []).filter((s) => s !== host && !host.endsWith(`.${s}`));
         if (!box.checked) paused.push(host);
@@ -938,17 +987,15 @@
   async function init() {
     const [saved, session] = await Promise.all([loadSettings(), loadSession()]);
 
-    // No fetch, no fitting: the bundle carries both (PLAN.md Step 13).
     const bundled = Core.createBundledEngine();
     state.engine = bundled.engine;
-    const settings = globalThis.EcoPromptSettings.resolve(saved, state.engine);
+    const settings = SettingsHelper.resolve(saved, state.engine);
     state.settings = settings;
-    globalThis.EcoPromptSettings.showNotice($('model-notice'));
+    applyTheme(settings.theme);
+    SettingsHelper.showNotice($('model-notice'));
     state.conv = bundled.converters;
     state.models = state.engine.listModels();
 
-    // Restore the effort first: the quick grades below are computed at the
-    // effort the select shows (PLAN.md Step 10).
     $('effort-select').value = session.effort || settings.reasoningEffort;
     if (!$('effort-select').value) $('effort-select').value = 'standard';
     refreshQuickGrades();
@@ -956,9 +1003,7 @@
     populateModelSelect();
     populateChecklist();
 
-    // Restore session / settings defaults
     const modelSelect = $('model-select');
-    // A model kept from before an update moves to its current successor.
     const wanted = state.engine.migrateModelId(session.modelId || settings.defaultModel).modelId;
     if (state.models.some((m) => m.id === wanted)) modelSelect.value = wanted;
     if (session.prompt) {
@@ -972,20 +1017,49 @@
       state.compareIds = kept.slice(0, 4);
       populateChecklist();
     } else {
-      // Sensible default comparison: current model + an efficient small model.
-      const small = state.models.find((m) => m.id === 'gemini-3.5-flash-lite') || state.models[0];
-      state.compareIds = [...new Set([modelSelect.value, small.id])];
+      state.compareIds = defaultComparePair();
       populateChecklist();
     }
 
-    // Events
-    document.querySelectorAll('.tab').forEach((tab) =>
-      tab.addEventListener('click', () => switchTab(tab.dataset.tab))
-    );
+    // Header actions
+    $('theme-toggle-btn').addEventListener('click', toggleTheme);
+    $('header-settings-btn').addEventListener('click', () => chrome.runtime.openOptionsPage());
+
+    // Tabs + Arrow key support
+    const tabList = Array.from(document.querySelectorAll('.tab'));
+    tabList.forEach((tab, idx) => {
+      tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+      tab.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const next = tabList[(idx + (e.key === 'ArrowRight' ? 1 : -1) + tabList.length) % tabList.length];
+          next.focus();
+          switchTab(next.dataset.tab);
+        }
+      });
+    });
+
     $('prompt-input').addEventListener('input', onPromptInput);
+    $('clear-prompt-btn').addEventListener('click', () => {
+      state.prompt = '';
+      state.undoState = null;
+      $('prompt-input').value = '';
+      renderCoach();
+      saveSession();
+      $('prompt-input').focus();
+    });
+    $('popup-undo-btn').addEventListener('click', () => {
+      if (!state.undoState) return;
+      const prev = state.undoState.prevText;
+      state.undoState = null;
+      state.prompt = prev;
+      $('prompt-input').value = prev;
+      renderCoach();
+      saveSession();
+    });
+
     $('model-select').addEventListener('change', onModelChange);
     $('effort-select').addEventListener('change', () => {
-      // The quick grades follow the effort, in the picker and the checklist.
       const selected = $('model-select').value;
       refreshQuickGrades();
       populateModelSelect();
@@ -1001,13 +1075,21 @@
       try {
         await navigator.clipboard.writeText(ans);
         btn.textContent = 'Copied!';
-      } catch (e) {
+      } catch (_e) {
         btn.textContent = ans;
       }
       setTimeout(() => { btn.textContent = 'Copy answer'; }, 1500);
     });
+
     $('compare-in').addEventListener('input', onTokensInput);
     $('compare-out').addEventListener('input', onTokensInput);
+    $('compare-reset-btn').addEventListener('click', () => {
+      state.compareIds = defaultComparePair();
+      populateChecklist();
+      renderCompare();
+      saveSession();
+    });
+
     $('reset-btn').addEventListener('click', onResetClick);
     $('rescore-btn').addEventListener('click', onRescoreClick);
     $('reset-calibration-btn').addEventListener('click', () => {
@@ -1034,7 +1116,7 @@
     $('brevity-copy-btn').addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(Core.BREVITY_INSTRUCTION_LINE || '');
-      } catch (e) {
+      } catch (_e) {
         /* clipboard unavailable */
       }
       const brevitySetAt = Date.now();
@@ -1059,6 +1141,15 @@
       e.preventDefault();
       chrome.runtime.openOptionsPage();
     });
+
+    if (chrome.storage && chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'sync' && changes.eco_settings && changes.eco_settings.newValue) {
+          state.settings = SettingsHelper.resolve(changes.eco_settings.newValue, state.engine);
+          applyTheme(state.settings.theme);
+        }
+      });
+    }
 
     onModelChange();
     renderCoach();

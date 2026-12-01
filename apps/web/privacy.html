@@ -3,62 +3,100 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0a0a0a">
   <title>Privacy Policy — EcoPrompt Coach</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <script src="theme-init.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <svg class="icon-sprite" aria-hidden="true">
+    <symbol id="i-sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4.2"/>
+      <path d="M12 2.5v2.3M12 19.2v2.3M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.3M19.2 12h2.3M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24">
+      <path d="M20.2 14.8A8.5 8.5 0 1 1 9.2 3.8a6.8 6.8 0 0 0 11 11z"/>
+    </symbol>
+  </svg>
+
   <header class="site-header">
-    <div class="header-inner">
+    <nav class="header-inner" aria-label="Privacy navigation">
       <a class="brand" href="index.html">
-        <span class="brand-mark" aria-hidden="true">🌱</span>
-        <span class="brand-name">EcoPrompt Coach</span>
+        <svg class="brand-mark-svg" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="16" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.32"/>
+          <circle cx="20" cy="20" r="11" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.58"/>
+          <path d="M20 11.8C24.6 14.5 26 19.5 23.7 23.9C22.2 26.6 19.5 27.8 17 27C14.8 26.2 13.9 23.9 14.3 21.3C15 17.2 17.3 14.1 20 11.8Z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M17.4 26.4C18.1 22.4 19.2 18.7 20.6 15.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <span class="brand-name">EcoPrompt <span class="ca-accent">Coach</span></span>
       </a>
-      <nav class="site-nav" aria-label="Privacy navigation">
-        <a href="index.html">← Back to Coach</a>
-      </nav>
-    </div>
+      <div class="header-actions">
+        <a class="btn btn-ghost btn-sm" href="index.html">← Back to Coach</a>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch to light theme" aria-pressed="true">
+          <span class="theme-icon-moon" aria-hidden="true"><svg class="icon"><use href="#i-moon"/></svg></span>
+          <span class="theme-icon-sun" aria-hidden="true"><svg class="icon"><use href="#i-sun"/></svg></span>
+        </button>
+      </div>
+    </nav>
   </header>
 
-  <main class="section" style="max-width: 760px; margin: 0 auto; padding: 2.5rem 1.25rem 4rem;">
-    <h1>Privacy Policy</h1>
-    <p style="color: var(--muted); margin-bottom: 1.5rem;">Last updated: 2026-11-30 · Applies to the EcoPrompt Coach browser extension and web app.</p>
+  <main class="prose-shell">
+    <div>
+      <span class="mono-label">Zero telemetry · Zero servers</span>
+      <h1>Privacy Policy</h1>
+      <p class="prose-meta">Last updated: 2026-11-30 · Applies to the EcoPrompt Coach browser extension and web app.</p>
+    </div>
 
-    <div class="card" style="padding: 1.25rem 1.5rem; margin-bottom: 2rem; border-left: 4px solid var(--grade-a);">
+    <div class="prose-callout">
       <strong>In one sentence:</strong> EcoPrompt Coach runs 100% locally on your device — it has no backend server, makes zero network requests, collects no analytics or telemetry, and never stores or transmits the text of your prompts or AI replies.
     </div>
 
-    <h2>1. What EcoPrompt Coach reads on supported AI chat pages</h2>
-    <p>When active on supported chat sites (ChatGPT, Claude, Gemini, Copilot, Mistral, DeepSeek, Perplexity, Poe, Grok, and Meta AI), the extension reads page elements locally inside your browser tab to:</p>
-    <ul>
-      <li><strong>Estimate your draft's footprint before you send:</strong> counts tokens in the chat composer, detects task cues and courtesy phrases locally, and reads the visible model/effort picker label.</li>
-      <li><strong>Apply optional one-click edits or your opt-in Budget Dial:</strong> updates your draft in the chat box only when you click an action button (such as <em>Trim it for me</em> or <em>Add "≤100 words"</em>) or enable the per-site <em>Budget Dial</em>.</li>
-      <li><strong>Measure observed reply length (Receipts &amp; local calibration):</strong> after you send a prompt, watches the assistant reply until streaming completes, counts output tokens, and immediately discards the text.</li>
-    </ul>
-    <p><strong>Prompt text and reply text are never saved in extension history or transmitted anywhere.</strong></p>
+    <section class="prose-section">
+      <h2>1. What EcoPrompt Coach reads on supported AI chat pages</h2>
+      <p>When active on supported chat sites (ChatGPT, Claude, Gemini, Copilot, Mistral, DeepSeek, Perplexity, Poe, Grok, and Meta AI), the extension reads page elements locally inside your browser tab to:</p>
+      <ul>
+        <li><strong>Estimate your draft's footprint before you send:</strong> counts tokens in the chat composer, detects task cues and courtesy phrases locally, and reads the visible model/effort picker label.</li>
+        <li><strong>Apply optional one-click edits or your opt-in Budget Dial:</strong> updates your draft in the chat box only when you click an action button (such as <em>Trim it for me</em> or <em>Add "≤100 words"</em>) or enable the per-site <em>Budget Dial</em>.</li>
+        <li><strong>Measure observed reply length (Receipts &amp; local calibration):</strong> after you send a prompt, watches the assistant reply until streaming completes, counts output tokens, and immediately discards the text.</li>
+      </ul>
+      <p><strong>Prompt text and reply text are never saved in extension history or transmitted anywhere.</strong></p>
+    </section>
 
-    <h2>2. What is stored on your device</h2>
-    <ul>
-      <li><strong>Query history &amp; calibration (<code>chrome.storage.local</code>):</strong> when <em>Record my queries</em> is enabled, stores numeric and categorical inputs only — timestamp, hostname, model ID, effort level, task type, input/output token counts, grid region key, a locally salted one-way hash of the conversation path (never the raw URL), derived energy/water/carbon figures, and an on-device EWMA of output-token ratios (<code>cal:output</code>, zero text).</li>
-      <li><strong>Preferences (<code>chrome.storage.sync</code>):</strong> default model, grid region, reasoning effort, paused sites, per-site Budget Dial mode (off by default), pill toggle, and history retention window.</li>
-      <li><strong>Web Prompt Library (<code>localStorage</code>):</strong> prompts you explicitly save in the web app stay in your browser's local storage until you delete them.</li>
-    </ul>
+    <section class="prose-section">
+      <h2>2. What is stored on your device</h2>
+      <ul>
+        <li><strong>Query history &amp; calibration (<code>chrome.storage.local</code>):</strong> when <em>Record my queries</em> is enabled, stores numeric and categorical inputs only — timestamp, hostname, model ID, effort level, task type, input/output token counts, grid region key, a locally salted one-way hash of the conversation path (never the raw URL), derived energy/water/carbon figures, and an on-device EWMA of output-token ratios (<code>cal:output</code>, zero text).</li>
+        <li><strong>Preferences (<code>chrome.storage.sync</code>):</strong> default model, grid region, reasoning effort, theme preference, paused sites, per-site Budget Dial mode (off by default), pill toggle, and history retention window.</li>
+        <li><strong>Web Prompt Library (<code>localStorage</code>):</strong> prompts you explicitly save in the web app stay in your browser's local storage until you delete them.</li>
+      </ul>
+    </section>
 
-    <h2>3. Permissions</h2>
-    <ul>
-      <li><code>storage</code> — stores your preferences and local query footprint totals on your device.</li>
-      <li><code>activeTab</code> — lets the popup display attachment status and pause controls for the current chat tab.</li>
-      <li><code>alarms</code> — resets the toolbar badge's daily counter at local midnight and enforces your history retention setting.</li>
-    </ul>
+    <section class="prose-section">
+      <h2>3. Permissions</h2>
+      <ul>
+        <li><code>storage</code> — stores your preferences and local query footprint totals on your device.</li>
+        <li><code>activeTab</code> — lets the popup display attachment status and pause controls for the current chat tab.</li>
+        <li><code>alarms</code> — resets the toolbar badge's daily counter at local midnight and enforces your history retention setting.</li>
+      </ul>
+    </section>
 
-    <h2>4. Your controls &amp; contact</h2>
-    <p>You can pause EcoPrompt on any site from the popup, disable query recording or shorten retention in Settings, click <strong>Reset calibration</strong> or <strong>Reset data</strong> in the Impact tab, or download personal CSV/JSON exports and aggregate-only <strong>Export team file</strong> summaries (<code>ecoprompt-team-v1</code>: calendar-day granularity, zero prompt text, per-member rows hidden below 5 contributors in the offline web rollup).</p>
-    <p>Questions: <a href="https://github.com/moseskolleh/promptcoach/issues" target="_blank" rel="noopener">GitHub Issues</a> or <a href="mailto:geomentaqua@gmail.com">geomentaqua@gmail.com</a>.</p>
+    <section class="prose-section">
+      <h2>4. Your controls &amp; contact</h2>
+      <p>You can pause EcoPrompt on any site from the popup, disable query recording or shorten retention in Settings, click <strong>Reset calibration</strong> or <strong>Reset data</strong> in the Impact tab, or download personal CSV/JSON exports and aggregate-only <strong>Export team file</strong> summaries (<code>ecoprompt-team-v1</code>: calendar-day granularity, zero prompt text, per-member rows hidden below 5 contributors in the offline web rollup).</p>
+      <p>Questions: <a href="https://github.com/moseskolleh/promptcoach/issues" target="_blank" rel="noopener">GitHub Issues</a> or <a href="mailto:geomentaqua@gmail.com">geomentaqua@gmail.com</a>.</p>
+    </section>
   </main>
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <p><a href="index.html">EcoPrompt Coach</a> · <a href="https://github.com/moseskolleh/promptcoach/blob/main/PRIVACY.md" target="_blank" rel="noopener">Markdown source</a></p>
+      <p class="footer-brand">EcoPrompt <span class="ca-accent">Coach</span></p>
+      <div class="footer-links">
+        <a href="index.html">Web Coach</a>
+        <a href="demo/index.html">Playground</a>
+        <a href="https://github.com/moseskolleh/promptcoach/blob/main/PRIVACY.md" target="_blank" rel="noopener">Markdown source</a>
+      </div>
     </div>
   </footer>
 </body>

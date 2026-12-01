@@ -1,10 +1,10 @@
 // EcoPrompt Coach demo — shared mock-chat logic for all five skins.
 //
 // The page provides either a <textarea> or a [contenteditable] composer plus
-// a send button; this script wires up sending, fake streaming replies, and
-// the example-prompt drawer. Programmatic composer changes always dispatch
-// an 'input' event so the EcoPrompt extension re-analyzes exactly as if the
-// user had typed.
+// a send button; this script wires up sending, fake streaming replies,
+// cross-skin navigation, desktop + mobile drawer toggling, and the
+// example-prompt drawer. Programmatic composer changes always dispatch
+// an 'input' event so the EcoPrompt extension re-analyzes live.
 
 'use strict';
 
@@ -16,6 +16,61 @@
   if (!composer || !sendBtn || !thread) return;
 
   const isTextarea = composer.tagName === 'TEXTAREA';
+
+  // ---------------------------------------------------------------------
+  // Playground chrome enhancements: 1-click skin switcher & ext indicator
+  // ---------------------------------------------------------------------
+
+  const topbar = document.querySelector('.demo-topbar');
+  if (topbar) {
+    const skins = [
+      { file: 'chatgpt.html', label: 'NovaChat' },
+      { file: 'claude.html', label: 'Clarion' },
+      { file: 'gemini.html', label: 'Lumina' },
+      { file: 'meta.html', label: 'Orbit' },
+      { file: 'grok.html', label: 'Quasar' }
+    ];
+    const currentFile = (location.pathname.split('/').pop() || '').toLowerCase();
+    const skinNav = document.createElement('nav');
+    skinNav.className = 'demo-skin-nav';
+    skinNav.setAttribute('aria-label', 'Switch mock chat skin');
+    for (const s of skins) {
+      const a = document.createElement('a');
+      a.className = 'demo-skin-link';
+      a.href = s.file;
+      a.textContent = s.label;
+      if (currentFile === s.file) a.setAttribute('aria-current', 'page');
+      skinNav.appendChild(a);
+    }
+
+    const extPill = document.createElement('a');
+    extPill.className = 'demo-ext-pill';
+    extPill.href = 'index.html#setup';
+    extPill.textContent = 'Checking pill…';
+    extPill.title = 'EcoPrompt extension content script status';
+
+    const spacer = topbar.querySelector('.demo-spacer');
+    if (spacer) {
+      topbar.insertBefore(skinNav, spacer);
+      spacer.insertAdjacentElement('afterend', extPill);
+    }
+
+    const syncExtPill = () => {
+      const active = Boolean(document.querySelector('.epc-pill'));
+      extPill.setAttribute('data-active', String(active));
+      extPill.textContent = active ? 'Eco-pill active' : 'Setup extension';
+      return active;
+    };
+    setTimeout(() => {
+      if (!syncExtPill() && typeof MutationObserver === 'function') {
+        const obs = new MutationObserver(() => {
+          if (syncExtPill()) obs.disconnect();
+        });
+        obs.observe(document.documentElement, { childList: true });
+        setTimeout(() => obs.disconnect(), 5000);
+      }
+    }, 650);
+  }
 
   // ---------------------------------------------------------------------
   // Composer helpers
@@ -39,8 +94,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // Canned assistant replies — chosen so testers see believable answers
-  // that also reinforce the coaching (short when the prompt is budgeted).
+  // Canned assistant replies
   // ---------------------------------------------------------------------
 
   const BUDGETED = /\b\d{1,4}\s*words?\b|yes\s+or\s+no|one\s+(?:sentence|paragraph|word)|briefly|bullet\s+points?\s+only|be\s+concise/i;
@@ -190,7 +244,6 @@
         if (streaming || !lastUserPrompt) return;
         setTimeout(() => streamReply(pickResponse(lastUserPrompt)), 150);
       });
-      // Like the real sites' thumbs: labelled "send", sends nothing to the model.
       const feedback = document.createElement('button');
       feedback.type = 'button';
       feedback.className = 'demo-feedback';
@@ -219,7 +272,6 @@
     const tokens = fullText.split(/(\s+)/);
     let i = 0;
     activeTimer = setInterval(() => {
-      // 2–3 tokens per tick reads like real streaming without dragging.
       bubble.textContent += tokens.slice(i, i + 3).join('');
       i += 3;
       thread.scrollTop = thread.scrollHeight;
@@ -236,8 +288,6 @@
     lastUserPrompt = text;
     if (greeting) greeting.remove();
     addMessage('user', text);
-    // Clear one tick later so the EcoPrompt extension's own keydown/click
-    // listeners (registered after ours) still see the draft and record it.
     setTimeout(() => {
       clearDemoAttachments();
       setText('');
@@ -247,10 +297,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // Slash commands, as the real sites have them. Enter on an open menu
-  // picks a command and sends nothing: "/summarize" inserts a template,
-  // "/image" empties the composer and switches mode. The extension must
-  // record neither (PLAN.md Step 15).
+  // Attachments & Slash commands
   // ---------------------------------------------------------------------
 
   const composerRow = composer.closest('.demo-composer-row') || composer.parentElement;
@@ -353,7 +400,6 @@
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
-      // While a reply streams, send() refuses: a blocked send.
       send();
     }
   });
@@ -363,7 +409,7 @@
   });
 
   // ---------------------------------------------------------------------
-  // Example-prompt drawer
+  // Example-prompt drawer (works on BOTH desktop & mobile!)
   // ---------------------------------------------------------------------
 
   const drawer = document.querySelector('[data-demo-drawer]');
@@ -371,6 +417,18 @@
 
   function buildDrawer() {
     if (!drawer || !window.DEMO_EXAMPLES) return;
+
+    const hints = document.createElement('div');
+    hints.className = 'demo-drawer-hints';
+    const b1 = document.createElement('strong');
+    b1.textContent = 'Shortcuts: ';
+    hints.append(
+      b1,
+      document.createTextNode('Click 📎 in the composer to simulate file prefill tokens, or type / for '),
+      document.createTextNode('/summarize and /image slash menus.')
+    );
+    drawer.appendChild(hints);
+
     for (const group of window.DEMO_EXAMPLES) {
       const section = document.createElement('section');
       section.className = 'demo-ex-group';
@@ -394,7 +452,10 @@
         btn.addEventListener('click', () => {
           setText(item.prompt);
           composer.focus();
-          if (window.innerWidth < 900) drawer.classList.remove('open');
+          if (window.innerWidth <= 900) {
+            drawer.classList.remove('open');
+            if (drawerToggle) drawerToggle.setAttribute('aria-expanded', 'false');
+          }
         });
         section.appendChild(btn);
       }
@@ -403,25 +464,36 @@
   }
 
   if (drawerToggle && drawer) {
-    drawerToggle.addEventListener('click', () => drawer.classList.toggle('open'));
+    drawerToggle.setAttribute('aria-expanded', String(window.innerWidth > 900));
+    drawerToggle.addEventListener('click', () => {
+      if (window.innerWidth <= 900) {
+        const isOpen = drawer.classList.toggle('open');
+        drawerToggle.setAttribute('aria-expanded', String(isOpen));
+      } else {
+        const collapsed = document.body.classList.toggle('drawer-collapsed');
+        drawerToggle.setAttribute('aria-expanded', String(!collapsed));
+      }
+    });
   }
   buildDrawer();
   autoGrow();
 
   // ---------------------------------------------------------------------
-  // Model and mode switchers — mimic the real sites' model dropdown and
-  // effort or mode picker. Clicking cycles through the options; the
-  // EcoPrompt extension reads the labels (via its MutationObserver) and
-  // re-estimates for the selected model and effort.
+  // Model and mode switchers (textContent stays pure; step badge via CSS)
   // ---------------------------------------------------------------------
 
   for (const switcher of document.querySelectorAll('[data-demo-models]')) {
     const options = switcher.dataset.demoModels.split('|').map((s) => s.trim()).filter(Boolean);
     const ariaPrefix = switcher.dataset.demoAria || 'Model selector, current model is';
     let index = Math.max(0, options.indexOf(switcher.textContent.trim()));
+    const syncStep = () => {
+      switcher.setAttribute('data-step', `${index + 1}/${options.length}`);
+    };
+    syncStep();
     switcher.addEventListener('click', () => {
       index = (index + 1) % options.length;
       switcher.textContent = options[index];
+      syncStep();
       if (switcher.getAttribute('aria-label')) {
         switcher.setAttribute('aria-label', `${ariaPrefix} ${options[index]}`);
       }

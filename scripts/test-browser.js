@@ -26,7 +26,8 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
-  '.png': 'image/png'
+  '.png': 'image/png',
+  '.woff2': 'font/woff2'
 };
 
 function findChrome() {
@@ -799,6 +800,106 @@ async function main() {
         assert.strictEqual(title, 'Privacy Policy');
       } finally {
         await priv.close();
+      }
+    });
+
+    await run('UI Overhaul: Dark & Light moseskolleh.github.io themes, cross-page sync, host-adaptive pill, and demo drawer', async () => {
+      // 1. Web app toggles cleanly between Light (#f4f6f0 / #1a7a1a) and Dark (#000000 / #7cfc00) and persists across pages
+      const web = await browser.newPage(`http://127.0.0.1:${port}/index.html`);
+      try {
+        await web.waitFor('typeof window.EcoPromptCore === "object"');
+        const readTheme = `(() => ({
+          theme: document.documentElement.getAttribute('data-theme'),
+          bg: getComputedStyle(document.body).backgroundColor,
+          accent: getComputedStyle(document.documentElement).getPropertyValue('--primary-green').trim().toLowerCase(),
+          saved: localStorage.getItem('theme')
+        }))()`;
+        const first = await web.evalJs(readTheme);
+        assert.ok(first.theme === 'dark' || first.theme === 'light');
+        await web.evalJs('document.getElementById("theme-toggle").click()');
+        const second = await web.evalJs(readTheme);
+        assert.notStrictEqual(second.theme, first.theme);
+        assert.strictEqual(second.saved, second.theme);
+
+        // Verify both exact moseskolleh.github.io palettes
+        const darkState = first.theme === 'dark' ? first : second;
+        const lightState = first.theme === 'light' ? first : second;
+        assert.strictEqual(darkState.bg, 'rgb(0, 0, 0)');
+        assert.strictEqual(darkState.accent, '#7cfc00');
+        assert.strictEqual(lightState.bg, 'rgb(244, 246, 240)');
+        assert.strictEqual(lightState.accent, '#1a7a1a');
+
+        // Ensure saved theme is 'dark' before opening privacy.html
+        if (second.theme !== 'dark') {
+          await web.evalJs('document.getElementById("theme-toggle").click()');
+        }
+
+        // Explorer "Coach" button switches model and updates Coach
+        const switched = await web.evalJs(`(() => {
+          const btn = document.querySelector('#explorer-grid .explorer-actions button:first-child');
+          btn.click();
+          return Boolean(btn && document.getElementById('model-select').value);
+        })()`);
+        assert.strictEqual(switched, true);
+      } finally {
+        await web.close();
+      }
+
+      // 2. Privacy page inherits saved 'dark' theme via theme-init.js and toggles to light
+      const priv = await browser.newPage(`http://127.0.0.1:${port}/privacy.html`);
+      try {
+        const inherited = await priv.evalJs('document.documentElement.getAttribute("data-theme")');
+        assert.strictEqual(inherited, 'dark');
+        const toggled = await priv.evalJs(`(() => {
+          document.querySelector('[data-theme-toggle]').click();
+          return document.documentElement.getAttribute('data-theme');
+        })()`);
+        assert.strictEqual(toggled, 'light');
+      } finally {
+        await priv.close();
+      }
+
+      // 3. Demo hub inherits 'light', toggles to 'dark'; ChatGPT dark skin vs Claude light skin auto-adapt .epc-pill
+      const hub = await browser.newPage(`http://127.0.0.1:${port}/demo/index.html`);
+      try {
+        const hubInitial = await hub.evalJs('document.documentElement.getAttribute("data-theme")');
+        assert.strictEqual(hubInitial, 'light');
+        const hubToggled = await hub.evalJs(`(() => {
+          document.getElementById('demo-theme-toggle').click();
+          return document.documentElement.getAttribute('data-theme');
+        })()`);
+        assert.strictEqual(hubToggled, 'dark');
+      } finally {
+        await hub.close();
+      }
+
+      const darkChat = await browser.newPage(`http://127.0.0.1:${port}/demo/chatgpt.html`);
+      try {
+        await darkChat.evalJs(payload);
+        await darkChat.waitFor('document.querySelector(".epc-pill") !== null');
+        const pillTheme = await darkChat.evalJs('document.querySelector(".epc-pill").getAttribute("data-epc-theme")');
+        assert.strictEqual(pillTheme, 'dark');
+
+        // Drawer toggle works on both desktop (>900px) and narrow viewports (<=900px)
+        const drawerToggled = await darkChat.evalJs(`(() => {
+          document.querySelector('[data-demo-drawer-toggle]').click();
+          return window.innerWidth > 900
+            ? document.body.classList.contains('drawer-collapsed')
+            : document.querySelector('[data-demo-drawer]').classList.contains('open');
+        })()`);
+        assert.strictEqual(drawerToggled, true);
+      } finally {
+        await darkChat.close();
+      }
+
+      const lightChat = await browser.newPage(`http://127.0.0.1:${port}/demo/claude.html`);
+      try {
+        await lightChat.evalJs(payload);
+        await lightChat.waitFor('document.querySelector(".epc-pill") !== null');
+        const pillTheme = await lightChat.evalJs('document.querySelector(".epc-pill").getAttribute("data-epc-theme")');
+        assert.strictEqual(pillTheme, 'light');
+      } finally {
+        await lightChat.close();
       }
     });
 
