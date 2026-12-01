@@ -402,3 +402,67 @@
     color: #6ee7b7;
   }
 }
+
+.epc-cal-note {
+  margin: -2px 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #059669;
+}
+
+.epc-rightsize {
+  margin: 8px 0 4px;
+  padding: 7px 10px;
+  border-left: 3px solid #10b981;
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.09);
+  font-size: 12px;
+  font-weight: 600;
+  color: #065f46;
+}
+
+.epc-dial {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.epc-dial-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.epc-dial-btns {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.epc-dial-btn {
+  padding: 3px 7px;
+  border: 1px solid rgba(15, 23, 42, 0.15);
+  border-radius: 6px;
+  background: transparent;
+  color: #475569;
+  font: 600 10px/1.2 -apple-system, 'Segoe UI', Roboto, Inter, sans-serif;
+  cursor: pointer;
+}
+
+.epc-dial-btn.is-active {
+  background: #10b981;
+  border-color: #10b981;
+  color: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  .epc-cal-note { color: #6ee7b7; }
+  .epc-rightsize { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+  .epc-dial { border-top-color: rgba(241, 245, 249, 0.08); }
+  .epc-dial-label { color: #cbd5e1; }
+  .epc-dial-btn { color: #cbd5e1; border-color: rgba(241, 245, 249, 0.18); }
+  .epc-dial-btn.is-active { background: #10b981; border-color: #10b981; color: #ffffff; }
+}

@@ -24,6 +24,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png'
 };
@@ -394,6 +395,10 @@ function buildExtensionPayload() {
             const result = await writer.rescore(bundled.engine);
             return { ok: true, result };
           }
+          if (msg.type === 'eco:resetCalibration') {
+            const result = await writer.resetCalibration();
+            return { ok: true, result };
+          }
           return { ok: false };
         },
         rows() {
@@ -637,21 +642,56 @@ async function main() {
           return document.querySelector('[data-demo-composer]').innerText.trim();
         })()`);
         assert.strictEqual(halved, 'Write an essay about Rome in 1000 words.');
+
+        // Step 24: Enable Budget Dial (≤100w) -> visibly appends budget on send when unbudgeted!
+        await claude.evalJs(`(() => {
+          const dialBtn = Array.from(document.querySelectorAll('.epc-dial-btn')).find((b) => b.textContent.includes('100w'));
+          dialBtn.click();
+          const c = document.querySelector('[data-demo-composer]');
+          c.textContent = 'Explain how ocean tides work.';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelector('[data-demo-send]').click();
+        })()`);
+        await claude.waitFor('window.__epcTestBridge.rows().length === 1');
+        const dialSent = await claude.evalJs(`({
+          userBubble: Array.from(document.querySelectorAll('.demo-msg-user .demo-bubble')).pop().innerText.trim(),
+          row: window.__epcTestBridge.rows()[0]
+        })`);
+        assert.match(dialSent.userBubble, /≤100 words/);
+        assert.strictEqual(dialSent.row.flags && dialSent.row.flags.budgetDial, 'brief');
+
+        // Step 31: Unknown newer generation in model picker ("Opus 5.6") -> shows "≥" floor grade!
+        await claude.evalJs(`(() => {
+          const picker = document.querySelector('[data-testid="model-selector-dropdown"]');
+          picker.textContent = 'Opus 5.6';
+          const c = document.querySelector('[data-demo-composer]');
+          c.textContent = 'Summarize the Industrial Revolution.';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await claude.waitFor('document.querySelector(".epc-pill-grade").textContent.startsWith("≥ ")');
+        const floorInfo = await claude.evalJs(`(() => {
+          if (getComputedStyle(document.querySelector('.epc-card')).display === 'none') {
+            document.querySelector('.epc-pill').click();
+          }
+          return {
+            grade: document.querySelector('.epc-pill-grade').textContent,
+            title: document.querySelector('.epc-card-title').textContent
+          };
+        })()`);
+        assert.match(floorInfo.grade, /^≥ [A-E]$/);
+        assert.match(floorInfo.title, /isn't in catalog yet: showing at least/);
       } finally {
         await claude.close();
       }
     });
 
-    await run('Web app: Coach + Compare + Instant 0 Wh + Why this number? drawer + privacy page render cleanly', async () => {
-      const page = await browser.newPage(`http://127.0.0.1:${port}/index.html`);
+    await run('Web app: Coach + PWA Share Target + SVG Eco-Labels + Zero-Backend Team Rollup + Privacy page', async () => {
+      // Step 38: PWA Share Target GET query params pre-fill Coach!
+      const page = await browser.newPage(`http://127.0.0.1:${port}/index.html?text=How+many+km+is+26.2+miles%3F`);
       try {
-        await page.waitFor('typeof window.EcoPromptCore === "object"');
-        await page.evalJs(`(() => {
-          const input = document.getElementById('prompt-input');
-          input.value = 'How many km is 26.2 miles?';
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-        })()`);
         await page.waitFor('!document.getElementById("instant-banner").classList.contains("hidden")');
+        const sharedVal = await page.evalJs('document.getElementById("prompt-input").value');
+        assert.strictEqual(sharedVal, 'How many km is 26.2 miles?');
         const instantAns = await page.evalJs('document.getElementById("instant-answer").textContent');
         assert.match(instantAns, /42\.16 km/);
         const whyMethod = await page.evalJs('document.getElementById("why-method").textContent');
@@ -665,8 +705,45 @@ async function main() {
         await page.waitFor('document.getElementById("instant-banner").classList.contains("hidden")');
         const taskLabel = await page.evalJs('document.getElementById("prompt-task-type").textContent');
         assert.match(taskLabel, /Image generation/);
+
+        // Step 42: Load 3 team files -> per-member table stays hidden (<5 privacy threshold), then 5 -> visible!
+        const rollupCheck = await page.evalJs(`(async () => {
+          const mkFile = (idx) => {
+            const payload = window.EcoPromptCore.buildTeamFile([{
+              ts: Date.UTC(2026, 10, 10 + idx, 12, 0, 0),
+              host: 'chatgpt.com',
+              modelId: window.EcoPromptCore.DEFAULT_MODEL_ID,
+              energyWh: 0.3,
+              waterMl: 0.7,
+              carbonG: 0.12,
+              grade: 'A'
+            }], { exportedDate: '2026-11-30' });
+            return new File([JSON.stringify(payload)], 'team-' + idx + '.json', { type: 'application/json' });
+          };
+          await loadTeamJsonFiles([mkFile(1), mkFile(2), mkFile(3)]);
+          const hiddenAt3 = document.getElementById('team-contributors-wrap').classList.contains('hidden');
+          const summaryAt3 = document.getElementById('team-summary-text').textContent;
+          await loadTeamJsonFiles([mkFile(4), mkFile(5)]);
+          const visibleAt5 = !document.getElementById('team-contributors-wrap').classList.contains('hidden');
+          const rowsAt5 = document.querySelectorAll('#team-contributors-tbody tr').length;
+          return { hiddenAt3, summaryAt3, visibleAt5, rowsAt5 };
+        })()`);
+        assert.strictEqual(rollupCheck.hiddenAt3, true);
+        assert.match(rollupCheck.summaryAt3, /3 contributors/);
+        assert.strictEqual(rollupCheck.visibleAt5, true);
+        assert.strictEqual(rollupCheck.rowsAt5, 5);
       } finally {
         await page.close();
+      }
+
+      // Step 39: Static EU-style SVG eco-label renders cleanly.
+      const svgPage = await browser.newPage(`http://127.0.0.1:${port}/labels/claude-sonnet-5-5.svg`);
+      try {
+        const svgText = await svgPage.evalJs('document.documentElement.textContent');
+        assert.match(svgText, /ECOPROMPT · AI ENERGY LABEL/);
+        assert.match(svgText, /Claude Sonnet 5\.5/);
+      } finally {
+        await svgPage.close();
       }
 
       const priv = await browser.newPage(`http://127.0.0.1:${port}/privacy.html`);

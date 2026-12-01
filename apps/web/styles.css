@@ -1110,3 +1110,118 @@ input[type="range"]::-moz-range-thumb {
 .why-sources li { margin-bottom: 0.25rem; }
 .why-sources a { color: var(--primary); text-decoration: none; font-weight: 600; }
 .why-sources a:hover { text-decoration: underline; }
+
+/* ---------- Right-size banner + Explorer badge button ---------- */
+.rightsize-banner {
+  margin: 0.9rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--primary);
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+.explorer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.explorer-actions .explorer-compare-btn { margin-top: 0; }
+
+/* ---------- Zero-Backend Team & Personal History Rollup ---------- */
+.team-dropzone {
+  text-align: center;
+  padding: 1.75rem 1.25rem;
+  border: 2px dashed var(--border);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.team-dropzone.is-dragover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.team-drop-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.team-drop-sub {
+  margin: 0.45rem auto 1rem;
+  max-width: 58ch;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.team-drop-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.team-dashboard {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1.25rem;
+}
+.team-summary-banner {
+  margin: 0;
+  padding: 0.9rem 1.1rem;
+  border-left: 4px solid var(--primary);
+  font-size: 0.95rem;
+  color: var(--ink);
+}
+.team-stat-cards {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.team-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1.25rem;
+}
+.team-grade-bars {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+.team-grade-row {
+  display: grid;
+  grid-template-columns: 2.2rem 1fr auto;
+  align-items: center;
+  gap: 0.7rem;
+}
+.team-bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-alt, rgba(148, 163, 184, 0.18));
+  overflow: hidden;
+}
+.team-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+.team-grade-val {
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.team-family-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+.team-family-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+.team-family-meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.team-contributors-card h3 { margin-top: 0; }
+

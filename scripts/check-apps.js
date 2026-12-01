@@ -65,7 +65,7 @@ for (const file of jsFiles) {
 // 2. JSON: every .json under apps/ and packages/ must parse.
 // ---------------------------------------------------------------------------
 const jsonFiles = ['apps', 'packages'].flatMap((d) =>
-  walk(path.join(root, d), (f) => f.endsWith('.json'))
+  walk(path.join(root, d), (f) => f.endsWith('.json') || f.endsWith('.webmanifest'))
 );
 jsonFiles.push(path.join(root, 'package.json'));
 const parsed = new Map();
@@ -271,13 +271,17 @@ for (const file of appSources) {
 // ---------------------------------------------------------------------------
 // 9. No fetch at start-up (PLAN.md Step 13): vendor/core.bundle.js carries the
 //    catalog and its precomputed coefficients, so no app script fetches.
+//    Exception: apps/web/sw.js is the offline PWA service worker (Step 38),
+//    which may only forward `fetch(event.request)` on cache miss.
 // ---------------------------------------------------------------------------
 for (const file of appSources.filter((f) => /\.(js|ts|tsx)$/.test(f))) {
   checks++;
+  const isSw = rel(file) === path.join('apps', 'web', 'sw.js');
   fs.readFileSync(file, 'utf8').split('\n').forEach((text, i) => {
-    if (/(?<!\w)fetch\s*\(/.test(text.replace(/\/\/.*$/, ''))) {
-      fail(`${rel(file)}:${i + 1}: the core bundle carries the data; no app script fetches at start-up`);
-    }
+    const code = text.replace(/\/\/.*$/, '');
+    if (!/(?<!\w)fetch\s*\(/.test(code)) return;
+    if (isSw && /\bfetch\s*\(\s*event\.request\s*\)/.test(code)) return;
+    fail(`${rel(file)}:${i + 1}: the core bundle carries the data; no app script fetches at start-up`);
   });
 }
 
@@ -333,10 +337,26 @@ const versionMap = {
 checks += Object.keys(versionMap).length;
 for (const p of versionProblems(versionMap)) fail(p);
 
-for (const reqFile of ['PRIVACY.md', path.join('apps', 'web', 'privacy.html')]) {
+for (const reqFile of [
+  'PRIVACY.md',
+  path.join('apps', 'web', 'privacy.html'),
+  path.join('apps', 'web', 'manifest.webmanifest'),
+  path.join('apps', 'web', 'sw.js')
+]) {
   checks++;
   if (!fs.existsSync(path.join(root, reqFile))) {
-    fail(`missing ${reqFile} (required for browser store submission)`);
+    fail(`missing ${reqFile}`);
+  }
+}
+
+const currentModels = JSON.parse(
+  fs.readFileSync(path.join(root, 'packages', 'core', 'src', 'data', 'models.json'), 'utf8')
+).models.filter((m) => m.status === 'current');
+for (const m of currentModels) {
+  checks++;
+  const svgRel = path.join('apps', 'web', 'labels', `${m.model_id}.svg`);
+  if (!fs.existsSync(path.join(root, svgRel))) {
+    fail(`missing eco-label SVG ${svgRel} — run: node scripts/generate-labels.js`);
   }
 }
 

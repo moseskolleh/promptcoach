@@ -1546,6 +1546,12 @@ the clamp.
 **Done when:** on a synthetic history where one site answers 2× longer than
 the prior, the calibrated error falls below 20% within 10 turns.
 
+> **Status (2026-12-01): built.** `packages/core/src/calibration.js` maintains
+> an on-device clipped EWMA ($\alpha = 0.3$, outlier clip $[0.25\times, 4\times]$)
+> over `log(observed / estimated)` per `(provider family × task type)` in
+> `cal:output`, activating after 5 observed replies (`METHODOLOGY §8.1`) with
+> median error reporting and **Reset calibration** in the Impact tab.
+
 ### Step 22 — Honest numbers everywhere · S
 **Changed in v4:** Step 8 already ships the range, the method chip and the
 grade range for every current model. This step covers the rest.
@@ -1556,6 +1562,11 @@ grade range for every current model. This step covers the rest.
 - The badge and totals prefer observed values where they exist.
 
 **Done when:** no UI path shows a clamped or routed figure without its label.
+
+> **Status (2026-12-01): built.** `describeImpact()` formats `energy.clamped`
+> and `grade.provisional` as `"at least …"` and `"≥ …"`, routed hosts show
+> `router: model not visible`, and `writer.observe()` updates stored rows and
+> `agg:daily` with observed token figures.
 
 ---
 
@@ -1602,6 +1613,12 @@ after Apply.
 
 **Done when:** the dial is off by default, never double-budgets, and the
 Impact tab reports its measured saving from receipts.
+
+> **Status (2026-12-01): built.** `applyBudgetDial()` in `present.js` and the
+> per-host `.epc-dial` bar (`Off · ≤100w · ≤250w · ≤500w`) visibly append the
+> budget into the composer before send, skipping existing budgets, fenced code,
+> slash commands, translations, and `0 Wh` instant queries, and recording
+> `flags.budgetDial` on sent history rows.
 
 ### Step 25 — Instant zero-AI answers · M
 Today, zero-AI detection tells you to open a calculator. Instead, **be** the
@@ -1659,6 +1676,11 @@ before/after comparison works on synthetic data.
 **Done when:** each suggestion's claimed saving equals the engine's comparison
 for the same tokens, no percentage is claimed between overlapping ranges,
 and the suggestions are silent for code and agentic tasks.
+
+> **Status (2026-12-01): built.** `rightSizeSuggestion()` in `present.js`
+> recommends effort downshifts and Small-tier alternatives across the floating
+> pill card, popup, and web coach using `savingClaim()`, while staying silent
+> on code, debugging, image, and agentic tasks.
 
 ### Step 28 — Savings ledger, goals and weekly recap · M
 - Count savings **only from measured actions**: Apply, the Budget Dial, zero-AI
@@ -1743,6 +1765,11 @@ labels that Step 6's generated list fails closed on.
 
 **Done when:** every unknown-generation label in the detection test table
 produces a floor with "≥" grading, and none produces a point estimate.
+
+> **Status (2026-12-01): built.** `detectModelFromLabels()` returns
+> `floorModelId` alongside `unknownGeneration: true` (`modelId: null`), and
+> `estimateImpact(..., { floorOnly: true })` evaluates a `"≥"` grade floor from
+> the newest catalog predecessor of the same line (`METHODOLOGY §8.2`).
 
 *(v3's Step 23, "Effort as a continuum", is now Step 3.)*
 
@@ -1886,6 +1913,12 @@ client config works end to end.
 **Done when:** the PWA passes Chrome's installability criteria, sharing text on
 Android opens the coach pre-filled, and the app works in airplane mode.
 
+> **Status (2026-12-01): built.** `apps/web/manifest.webmanifest` (with
+> `share_target`) and `apps/web/sw.js` (cache-first offline shell including
+> `ignoreSearch` navigation fallback) make `apps/web` installable and functional
+> offline, `?text=` / `?title=` / `?url=` pre-fills the Coach, and `apps/mobile`
+> is archived to `docs/legacy/mobile`.
+
 ### Step 39 — Embeddable eco-labels · S
 - The Pages deploy renders `labels/<model>.svg`, EU-energy-label style: the
   grade at a typical prompt, the range, `data_source` and the catalog
@@ -1897,6 +1930,12 @@ Android opens the coach pre-filled, and the app works in airplane mode.
 
 **Done when:** every current catalog model has a label regenerated on each
 deploy, and a snapshot test guards the SVG.
+
+> **Status (2026-12-01): built.** `scripts/generate-labels.js` generates static
+> `apps/web/labels/<model>.svg` badges for all 23 `current` models (and runs in
+> `.github/workflows/deploy-pages.yml` on every deploy), checked by
+> `check-apps.js` and `features-stage3.test.js`, with one-click Markdown badge
+> copy in the web Model Explorer.
 
 ### Step 40 — Store launches · M
 - ROADMAP 2.1–2.4: Chrome, then Edge and Firefox.
@@ -1929,6 +1968,12 @@ not build a server.
 **Done when:** the file schema is published and a test proves no text field
 can appear in it.
 
+> **Status (2026-12-01): built.** `buildTeamFile()` in `packages/core/src/team.js`
+> produces `ecoprompt-team-v1` JSON with calendar-day granularity, zero prompt
+> text, zero URLs, and a synchronous FIPS 180-4 SHA-256 `contentHash`, wired to
+> **Export team file** in the extension popup and documented field-by-field in
+> `docs/METHODOLOGY.md §8a`.
+
 ### Step 42 — Zero-backend team dashboard · M
 - A web-app page where a team lead drops in *N* team files and gets team
   totals, trends, savings and a sustainability-report-ready CSV.
@@ -1942,6 +1987,11 @@ can appear in it.
 
 **Done when:** 20 synthetic team files aggregate correctly offline, and
 per-person rows never render for teams smaller than 5.
+
+> **Status (2026-12-01): built.** `mergeTeamFiles()` and `teamReportToCsv()` in
+> `packages/core/src/team.js` power the `#teams` rollup dashboard in `apps/web`,
+> accepting both `ecoprompt-team-v1` files and personal extension JSON exports
+> while hiding `perContributor` whenever fewer than 5 contributors are loaded.
 
 ### Step 43 — Hosted relay only on demonstrated demand · gate
 Build an optional relay (aggregates only) + SSO **only if** several teams use
@@ -1989,6 +2039,9 @@ US, and miles or kilometers depends on the reader.
 - Open Graph and Twitter tags, so a shared coach link unfurls as a card. The
   web app has neither today.
 - Growth that doesn't need telemetry (ROADMAP 5.1).
+
+> **Status (2026-12-01): Open Graph & Twitter card meta tags built** in
+> `apps/web/index.html`; weekly recap PNG canvas pending Step 28.
 
 ---
 

@@ -233,6 +233,28 @@
     $('carbon-primary').textContent = c.carbon.primary;
     $('carbon-secondary').textContent = c.carbon.secondary;
 
+    // Right-size suggestion (PLAN.md Step 27)
+    const rightSize = Core.rightSizeSuggestion
+      ? Core.rightSizeSuggestion({
+          engine: state.engine,
+          ...popupInputs({
+            modelId: $('model-select').value,
+            inTokens: analysis.tokens,
+            outTokens: analysis.outputEstimate.estimated,
+            taskTypeRaw: analysis.taskTypeRaw,
+            taskMultiplier: analysis.energyMultiplier
+          })
+        })
+      : null;
+    const rsEl = $('coach-rightsize');
+    if (rightSize) {
+      rsEl.classList.remove('hidden');
+      rsEl.textContent = `💡 ${rightSize.headline}`;
+    } else {
+      rsEl.classList.add('hidden');
+      rsEl.textContent = '';
+    }
+
     // Provenance drawer (PLAN.md Step 29)
     const why = Core.explainImpact ? Core.explainImpact(impact, state.engine) : null;
     if (why) {
@@ -491,15 +513,19 @@
 
   function loadDailyTotals() {
     return new Promise((resolve) => {
-      chrome.storage.local.get(History.AGG_KEY, (data) => {
+      chrome.storage.local.get([History.AGG_KEY, History.CAL_KEY], (data) => {
         const agg = data && data[History.AGG_KEY];
-        resolve(agg && typeof agg === 'object' ? agg : {});
+        const cal = data && data[History.CAL_KEY];
+        resolve({
+          agg: agg && typeof agg === 'object' ? agg : {},
+          cal: cal && typeof cal === 'object' ? cal : null
+        });
       });
     });
   }
 
   async function renderImpact() {
-    const agg = await loadDailyTotals();
+    const { agg, cal } = await loadDailyTotals();
     const empty = $('impact-empty');
     const dash = $('impact-dashboard');
 
@@ -546,8 +572,21 @@
     $('stat-carbon-sub').textContent = t.carbon.secondary;
 
     renderObserved(totalsForCards.observed || allTotals.observed || null);
+    renderCalibration(cal);
     renderWeekChart(agg, week);
     renderStreak(agg, week[6].start, todayTotals);
+  }
+
+  function renderCalibration(calRaw) {
+    const card = $('calibration-card');
+    const acc = Core.calibrationAccuracy ? Core.calibrationAccuracy(calRaw) : null;
+    if (!acc || !acc.headline) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+    $('calibration-headline').textContent = acc.headline;
+    $('reset-calibration-btn').classList.toggle('hidden', !acc.totalSamples);
   }
 
   function renderObserved(obs) {
@@ -713,6 +752,9 @@
     const date = new Date().toISOString().slice(0, 10);
     if (format === 'csv') {
       downloadBlob(new Blob([historyToCsv(history)], { type: 'text/csv' }), `ecoprompt-history-${date}.csv`);
+    } else if (format === 'team') {
+      const teamFile = Core.buildTeamFile(history, { exportedDate: date });
+      downloadBlob(new Blob([JSON.stringify(teamFile, null, 2)], { type: 'application/json' }), `ecoprompt-team-${date}.json`);
     } else {
       const payload = {
         exported_at: new Date().toISOString(),
@@ -870,7 +912,11 @@
     $('compare-out').addEventListener('input', onTokensInput);
     $('reset-btn').addEventListener('click', onResetClick);
     $('rescore-btn').addEventListener('click', onRescoreClick);
+    $('reset-calibration-btn').addEventListener('click', () => {
+      askWorker('eco:resetCalibration').then(renderImpact, () => {});
+    });
     initSiteSwitch();
+    $('export-team-btn').addEventListener('click', () => exportHistory('team'));
     $('export-csv-btn').addEventListener('click', () => exportHistory('csv'));
     $('export-json-btn').addEventListener('click', () => exportHistory('json'));
     $('settings-link').addEventListener('click', (e) => {

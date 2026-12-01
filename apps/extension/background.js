@@ -73,6 +73,7 @@ const HANDLERS = {
     if (sender.tab) throw new Error('not from the extension');
     return writer.rescore(loadEngine());
   },
+  'eco:resetCalibration': (msg, sender) => (sender.tab ? Promise.reject(new Error('not from the extension')) : writer.resetCalibration()),
   'eco:clear': (msg, sender) => (sender.tab ? Promise.reject(new Error('not from the extension')) : writer.clear())
 };
 
