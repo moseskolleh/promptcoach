@@ -96,12 +96,8 @@
     node.dataset.grade = desc.gradeLow;
     node.classList.toggle('is-span', desc.gradeText.length > 1);
     if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) {
-      node.style.setProperty('--grade-from', `var(--grade-${desc.gradeLow.toLowerCase()})`);
-      node.style.setProperty('--grade-to', `var(--grade-${desc.gradeHigh.toLowerCase()})`);
       node.dataset.span = 'true';
     } else {
-      node.style.removeProperty('--grade-from');
-      node.style.removeProperty('--grade-to');
       delete node.dataset.span;
     }
     node.setAttribute('aria-label', desc.gradeLabel);
@@ -358,7 +354,7 @@
       const desc = impact ? describeImpact(impact) : null;
       const opt = document.createElement('option');
       opt.value = m.id;
-      opt.textContent = `${EcoPromptCore.gradeDot(desc && impact.grade.grade)} ${m.name} — grade ${desc ? desc.gradeText : '?'}` +
+      opt.textContent = `${m.name} · Grade ${desc ? desc.gradeText : '?'}` +
         `${m.isReasoning ? ' · reasoning' : ''}${desc && desc.estimated ? ' · estimated' : ''}`;
       return opt;
     };
@@ -1114,7 +1110,7 @@
         chip.setAttribute('aria-pressed', String(state.compareIds.includes(m.id)));
         const impact = shortQueryImpact(m.id);
         const dot = el('span', 'chip-grade-dot');
-        if (impact) dot.style.background = EcoPromptCore.gradeColor(impact.grade.grade);
+        if (impact) dot.dataset.grade = impact.grade.grade;
         chip.append(dot, document.createTextNode(m.status === 'current' ? m.name : `${m.name} (older)`));
         chip.addEventListener('click', () => toggleCompareModel(m.id));
         chipsWrap.appendChild(chip);
@@ -1337,8 +1333,7 @@
         rangeBar.setAttribute('width', String(endW));
         rangeBar.setAttribute('height', String(barH));
         rangeBar.setAttribute('rx', '4');
-        rangeBar.setAttribute('class', 'chart-span');
-        rangeBar.setAttribute('fill', EcoPromptCore.gradeColor(d.gradeHigh || d.gradeLow));
+        rangeBar.setAttribute('class', i === 0 ? 'chart-span is-best' : 'chart-span');
         svg.appendChild(rangeBar);
       }
       const bar = document.createElementNS(NS, 'rect');
@@ -1347,8 +1342,7 @@
       bar.setAttribute('width', String(chartBarWidths.get(r.model.id) || 8));
       bar.setAttribute('height', String(barH));
       bar.setAttribute('rx', '4');
-      bar.setAttribute('class', 'chart-bar');
-      bar.setAttribute('fill', EcoPromptCore.gradeColor(d.gradeLow));
+      bar.setAttribute('class', i === 0 ? 'chart-bar is-best' : 'chart-bar');
       svg.appendChild(bar);
       bars.push({ bar, targetW });
       chartBarWidths.set(r.model.id, targetW);
@@ -1918,7 +1912,7 @@
       const track = el('div', 'team-bar-track');
       const fill = el('div', 'team-bar-fill');
       fill.style.width = `${count ? Math.max(4, pct) : 0}%`;
-      fill.style.background = EcoPromptCore.gradeColor(g);
+      fill.dataset.grade = g;
       track.appendChild(fill);
       const val = el('span', 'team-grade-val', `${EcoPromptCore.formatCount(count)} (${pct}%)`);
       row.append(pill, track, val);

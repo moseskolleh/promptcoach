@@ -809,7 +809,8 @@
     const grade = document.createElement('span');
     grade.className = 'epc-card-grade';
     grade.textContent = desc.gradeText;
-    grade.style.background = Core.gradeBackground(desc);
+    grade.dataset.grade = desc.gradeLow || '';
+    if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) grade.dataset.span = 'true';
     grade.title = desc.gradeLabel;
     const title = document.createElement('span');
     title.className = 'epc-card-title';
@@ -1009,11 +1010,23 @@
 
   const RECEIPT_PILL_MS = 8000;
 
+  function setGradeAttrs(el, desc) {
+    el.style.background = '';
+    if (!desc) {
+      delete el.dataset.grade;
+      delete el.dataset.span;
+      return;
+    }
+    el.dataset.grade = desc.gradeLow || '';
+    if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) el.dataset.span = 'true';
+    else delete el.dataset.span;
+  }
+
   function paintReceiptPill(receipt) {
     pill.classList.add('epc-pill-receipt');
     pillGrade.classList.remove('is-idle');
     pillGrade.textContent = receipt.gradeText;
-    pillGrade.style.background = Core.gradeBackground(receipt);
+    setGradeAttrs(pillGrade, receipt);
     pillGrade.title = receipt.gradeLabel;
     pillText.textContent = `Receipt · ${receipt.pillText}`;
     pillEst.hidden = !receipt.estimated;
@@ -1074,7 +1087,7 @@
         pill.classList.remove('epc-pill-receipt');
         pillGrade.classList.add('is-idle');
         pillGrade.textContent = '📎';
-        pillGrade.style.background = '';
+        setGradeAttrs(pillGrade, null);
         pillGrade.title = 'Attachments add prefill tokens';
         pillText.textContent = `${attachmentCount} attached · ~${Core.formatCount(attachmentCount * Sites.ATTACHMENT_TOKENS_FLOOR)}+ tok`;
         pillEst.hidden = true;
@@ -1082,7 +1095,7 @@
         pill.classList.remove('epc-pill-receipt');
         pillGrade.classList.add('is-idle');
         pillGrade.textContent = '–';
-        pillGrade.style.background = '';
+        setGradeAttrs(pillGrade, null);
         pillGrade.title = '';
         pillText.textContent = 'EcoPrompt';
         pillEst.hidden = true;
@@ -1100,14 +1113,14 @@
       if (lastInstant) {
         pillGrade.classList.remove('is-idle');
         pillGrade.textContent = '0';
-        pillGrade.style.background = Core.gradeColor('A');
+        setGradeAttrs(pillGrade, { gradeLow: '0' });
         pillGrade.title = 'Instant local answer — 0 Wh (no AI call needed)';
         pillText.textContent = lastInstant.pillLabel;
         pillEst.hidden = true;
       } else {
         pillGrade.classList.add('is-idle');
         pillGrade.textContent = '–';
-        pillGrade.style.background = '';
+        setGradeAttrs(pillGrade, null);
         pillGrade.title = '';
         pillText.textContent = 'model not in catalog yet';
         pillEst.hidden = true;
@@ -1131,7 +1144,7 @@
     if (lastInstant) {
       pillGrade.classList.remove('is-idle');
       pillGrade.textContent = '0';
-      pillGrade.style.background = Core.gradeColor('A');
+      setGradeAttrs(pillGrade, { gradeLow: '0' });
       pillGrade.title = 'Instant local answer — 0 Wh (no AI call needed)';
       pillText.textContent = lastInstant.pillLabel;
       pillEst.hidden = true;
@@ -1141,7 +1154,7 @@
       const range = lastImpact.energy.range;
       pillGrade.classList.remove('is-idle');
       pillGrade.textContent = desc.gradeText;
-      pillGrade.style.background = Core.gradeBackground(desc);
+      setGradeAttrs(pillGrade, desc);
       pillGrade.title = desc.gradeLabel;
       const baseText = range
         ? conv.energyRange(range.lowWh, range.highWh).primary

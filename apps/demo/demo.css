@@ -51,11 +51,10 @@
   --text-primary: #ffffff;
   --text-secondary: #b0b0b0;
   --text-dim: #8f8f8f;
-  --amber: #e0a800;
-  --amber-soft: rgba(224, 168, 0, 0.1);
   --border: rgba(124, 252, 0, 0.18);
   --border-strong: rgba(124, 252, 0, 0.42);
   --divider: rgba(255, 255, 255, 0.07);
+  --divider-strong: rgba(255, 255, 255, 0.2);
 
   --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
   --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -75,11 +74,10 @@
   --text-primary: #161914;
   --text-secondary: #54584f;
   --text-dim: #5f635a;
-  --amber: #8a6100;
-  --amber-soft: rgba(138, 97, 0, 0.08);
   --border: rgba(34, 139, 34, 0.25);
   --border-strong: rgba(26, 122, 26, 0.48);
   --divider: rgba(22, 25, 20, 0.08);
+  --divider-strong: rgba(22, 25, 20, 0.22);
 }
 
 @media (prefers-color-scheme: light) {
@@ -96,11 +94,10 @@
     --text-primary: #161914;
     --text-secondary: #54584f;
     --text-dim: #5f635a;
-    --amber: #8a6100;
-    --amber-soft: rgba(138, 97, 0, 0.08);
     --border: rgba(34, 139, 34, 0.25);
     --border-strong: rgba(26, 122, 26, 0.48);
     --divider: rgba(22, 25, 20, 0.08);
+    --divider-strong: rgba(22, 25, 20, 0.22);
   }
 }
 
@@ -316,7 +313,7 @@ body.landing .hub-nav a.hub-nav-pill:hover {
 }
 
 .hub-callout[data-ext-state="missing"] {
-  border-left-color: var(--amber);
+  border-left-color: var(--divider-strong);
 }
 
 .hub-callout-badge {
@@ -328,7 +325,7 @@ body.landing .hub-nav a.hub-nav-pill:hover {
 }
 
 .hub-callout[data-ext-state="missing"] .hub-callout-badge {
-  color: var(--amber);
+  color: var(--text-secondary);
 }
 
 .hub-callout-title {
@@ -403,8 +400,8 @@ body.landing .hub-nav a.hub-nav-pill:hover {
 }
 
 .skin-dot.is-dark-skin { background: #212121; }
-.skin-dot.is-warm-skin { background: #d97757; }
-.skin-dot.is-light-skin { background: #2ea3e0; }
+.skin-dot.is-warm-skin { background: #6b6b63; }
+.skin-dot.is-light-skin { background: #d6dcd0; }
 .skin-dot.is-black-skin { background: #000000; }
 
 .skin-host {
@@ -516,7 +513,7 @@ body.landing .hub-nav a.hub-nav-pill:hover {
 .setup-note {
   background: var(--darker-bg);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--amber);
+  border-left: 3px solid var(--primary-green);
   border-radius: 6px;
   padding: 12px 14px;
   font-size: 0.84rem;
