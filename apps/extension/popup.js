@@ -176,6 +176,17 @@
     state.inputTokens = analysis.tokens;
     state.outputTokens = analysis.outputEstimate.estimated;
 
+    const instant = Core.solveInstantQuery ? Core.solveInstantQuery(text) : null;
+    const instantBox = $('popup-instant');
+    if (instant) {
+      instantBox.classList.remove('hidden');
+      $('popup-instant-head').textContent = `⚡ Instant local answer · 0 Wh: ${instant.answer}`;
+      $('popup-instant-sub').textContent = instant.detail;
+      $('popup-instant-copy').dataset.answer = instant.answer;
+    } else {
+      instantBox.classList.add('hidden');
+    }
+
     const impact = state.engine.estimateImpact(Core.impactRequest(popupInputs({
       modelId: $('model-select').value,
       inTokens: analysis.tokens,
@@ -221,6 +232,37 @@
     $('water-secondary').textContent = c.water.secondary;
     $('carbon-primary').textContent = c.carbon.primary;
     $('carbon-secondary').textContent = c.carbon.secondary;
+
+    // Provenance drawer (PLAN.md Step 29)
+    const why = Core.explainImpact ? Core.explainImpact(impact, state.engine) : null;
+    if (why) {
+      $('coach-why').classList.remove('hidden');
+      $('why-model').textContent = why.modelLine;
+      $('why-method').textContent = why.methodLine;
+      $('why-thinking').textContent = why.thinkingLine || '';
+      $('why-thinking').classList.toggle('hidden', !why.thinkingLine);
+      $('why-infra').textContent = why.infraLine;
+      $('why-clamp').textContent = why.clampLine || '';
+      $('why-clamp').classList.toggle('hidden', !why.clampLine);
+      const srcList = $('why-sources');
+      srcList.textContent = '';
+      for (const s of why.sources || []) {
+        const li = document.createElement('li');
+        if (s.url && /^https?:\/\//i.test(s.url)) {
+          const a = document.createElement('a');
+          a.href = s.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = s.label;
+          li.appendChild(a);
+        } else {
+          li.textContent = s.label;
+        }
+        srcList.appendChild(li);
+      }
+    } else {
+      $('coach-why').classList.add('hidden');
+    }
 
     // Trim button
     const trimBtn = $('trim-btn');
@@ -812,6 +854,18 @@
       onModelChange();
     });
     $('trim-btn').addEventListener('click', onTrimClick);
+    $('popup-instant-copy').addEventListener('click', async () => {
+      const btn = $('popup-instant-copy');
+      const ans = btn.dataset.answer || '';
+      if (!ans) return;
+      try {
+        await navigator.clipboard.writeText(ans);
+        btn.textContent = 'Copied!';
+      } catch (e) {
+        btn.textContent = ans;
+      }
+      setTimeout(() => { btn.textContent = 'Copy answer'; }, 1500);
+    });
     $('compare-in').addEventListener('input', onTokensInput);
     $('compare-out').addEventListener('input', onTokensInput);
     $('reset-btn').addEventListener('click', onResetClick);

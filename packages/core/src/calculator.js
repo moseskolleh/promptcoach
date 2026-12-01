@@ -694,6 +694,8 @@ class ImpactEngine {
         tier: m.tier || null,
         thinkingPairOf: m.thinking_pair_of || null,
         supersededBy: m.superseded_by || null,
+        sources: Array.isArray(m.sources) ? m.sources : [],
+        performanceSource: m.performance_source || null,
         estimate: null
       };
       // Estimated entries are filled in below, once the benchmarked ones
@@ -1177,6 +1179,44 @@ class ImpactEngine {
               )
             }
           : null
+    };
+  }
+
+  /**
+   * Estimate a turn inside a multi-turn conversation where `contextTokens` of
+   * earlier history are resent alongside `newInputTokens` (PLAN.md Step 20,
+   * METHODOLOGY §2.4). Returns a range between KV-cached context (`cached`)
+   * and full prefill re-computation (`uncached`), plus `turnOne` (a fresh chat).
+   */
+  estimateTurn({ modelId, newInputTokens, inputTokens, contextTokens = 0, outputTokens, priorTurns, cacheDiscount = 0.25, options = {} }) {
+    const newIn = finiteOrZero(newInputTokens !== undefined ? newInputTokens : inputTokens);
+    const ctx = finiteOrZero(contextTokens);
+    const discount = typeof cacheDiscount === 'number' && Number.isFinite(cacheDiscount) && cacheDiscount >= 0 && cacheDiscount <= 1
+      ? cacheDiscount
+      : 0.25;
+    const turnOne = this.estimateImpact({ modelId, inputTokens: newIn, outputTokens, options });
+    if (!turnOne) return null;
+    const cached = this.estimateImpact({ modelId, inputTokens: newIn + ctx * discount, outputTokens, options });
+    const uncached = this.estimateImpact({ modelId, inputTokens: newIn + ctx, outputTokens, options });
+    const baseWh = turnOne.energy.wh;
+    const multiplierMin = baseWh > 0 ? cached.energy.wh / baseWh : 1;
+    const multiplierMax = baseWh > 0 ? uncached.energy.wh / baseWh : 1;
+    const turnNumber = Number.isFinite(priorTurns) && priorTurns >= 0 ? Math.round(priorTurns) + 1 : (ctx > 0 ? 2 : 1);
+    const clamped = !!(uncached.energy && uncached.energy.clamped);
+    return {
+      modelId,
+      turnNumber,
+      newInputTokens: newIn,
+      contextTokens: ctx,
+      outputTokens: finiteOrZero(outputTokens),
+      cacheDiscount: discount,
+      turnOne,
+      cached,
+      uncached,
+      clamped,
+      multiplierMin,
+      multiplierMax,
+      needsFreshStart: ctx >= 8000 || multiplierMax >= 2 || turnNumber >= 8
     };
   }
 

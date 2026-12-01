@@ -145,6 +145,14 @@
             </div>
 
             <div class="results-body hidden" id="results-body">
+              <div class="instant-banner card-soft hidden" id="instant-banner" role="status">
+                <div class="instant-banner-body">
+                  <p class="instant-answer" id="instant-answer"></p>
+                  <p class="instant-detail" id="instant-detail"></p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="instant-copy-btn">📋 Copy answer</button>
+              </div>
+
               <div class="grade-row">
                 <div class="grade-badge" id="grade-badge" data-grade="A">
                   <span class="grade-letter" id="grade-letter">A</span>
@@ -194,6 +202,16 @@
                   <li><span class="dot dot-output" aria-hidden="true"></span>Output <span id="legend-output"></span></li>
                 </ul>
               </div>
+
+              <details class="why-drawer card-soft" id="why-drawer">
+                <summary>🔬 Why this number?</summary>
+                <p class="why-line" id="why-model"></p>
+                <p class="why-line" id="why-method"></p>
+                <p class="why-line hidden" id="why-thinking"></p>
+                <p class="why-line" id="why-infra"></p>
+                <p class="why-line hidden" id="why-clamp"></p>
+                <ul class="why-sources" id="why-sources"></ul>
+              </details>
 
               <div class="tips-panel" id="tips-panel">
                 <h3>💡 How to shrink this footprint</h3>

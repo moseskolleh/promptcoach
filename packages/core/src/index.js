@@ -8,6 +8,8 @@ const calculator = require('./calculator');
 const analyzer = require('./analyzer');
 const conversions = require('./conversions');
 const present = require('./present');
+const instant = require('./instant');
+const sdk = require('./sdk');
 
 const models = require('./data/models.json');
 const grids = require('./data/grids.json');
@@ -31,6 +33,8 @@ module.exports = {
   ...analyzer,
   ...conversions,
   ...present,
+  ...instant,
+  ...sdk,
   data: { models, grids, equivalents },
   createDefaultEngine
 };

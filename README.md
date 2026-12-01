@@ -41,10 +41,11 @@ Full math + citations: **[docs/METHODOLOGY.md](docs/METHODOLOGY.md)**.
 
 | Directory | What it is |
 |---|---|
-| [`packages/core`](packages/core) | The shared engine: per-token energy model fitted from published benchmarks, active-parameter & tier estimators for unmeasured 2026 models, water + carbon accounting with explicit boundaries, relatable-equivalents converter, presentation layer, prompt analyzer & coach. Zero dependencies, TypeScript typings, fully tested (`npm test`). |
-| [`apps/extension`](apps/extension) | Chrome/Firefox extension (MV3): live eco-grade pill on ChatGPT/Claude/Gemini/Copilot/Mistral/DeepSeek/Perplexity/Poe/Grok/Meta AI with **one-click Apply + Undo** right in the chat box, **post-reply Receipts** measuring real streamed answer length, popup coach + model comparison + personal impact dashboard (estimated vs. observed) with CSV/JSON export. |
-| [`apps/web`](apps/web) | Responsive web app (static, no build step, works offline/`file://`): coach, model comparison, model explorer, prompt library, methodology digest, privacy policy. **[Live ↗](https://moseskolleh.github.io/promptcoach/)** |
-| [`apps/demo`](apps/demo) | Extension test playground: five mock chat interfaces (ChatGPT, Claude, Gemini, Grok, Meta AI) with fake streaming replies, stop/regenerate controls, slash menus, and an example-prompt bank. **[Live ↗](https://moseskolleh.github.io/promptcoach/demo/)** |
+| [`packages/core`](packages/core) | The shared engine, `ecoprompt` CLI & SDK wrapper (`withFootprint`): per-token energy model fitted from published benchmarks, active-parameter & tier estimators for unmeasured 2026 models, multi-turn cached/uncached bounds, offline `0 Wh` instant math/unit/time solver, provenance explainer, CJS + ESM + TypeScript typings. Zero dependencies (`npm test`). |
+| [`packages/mcp`](packages/mcp) | Zero-dependency Model Context Protocol (MCP) stdio server exposing `estimate_footprint`, `coach_prompt`, `compare_models`, `instant_answer`, and `explain_number` to coding agents and assistants. |
+| [`apps/extension`](apps/extension) | Chrome/Firefox extension (MV3): live eco-grade pill on ChatGPT/Claude/Gemini/Copilot/Mistral/DeepSeek/Perplexity/Poe/Grok/Meta AI with **instant `0 Wh` local answers**, **attachment token detection**, **multi-turn conversation meter** (*Summarize & start fresh*), **one-click Apply + Undo**, **post-reply Receipts**, *"Why this number?"* provenance drawer, and personal impact dashboard. |
+| [`apps/web`](apps/web) | Responsive web app (static, no build step, works offline/`file://`): coach with instant `0 Wh` answers & *"Why this number?"* provenance drawer, model comparison, model explorer, prompt library, methodology digest, privacy policy. **[Live ↗](https://moseskolleh.github.io/promptcoach/)** |
+| [`apps/demo`](apps/demo) | Extension test playground: five mock chat interfaces (ChatGPT, Claude, Gemini, Grok, Meta AI) with fake streaming replies, file/screenshot attachment simulation (`📎`), stop/regenerate controls, slash menus, and an example-prompt bank. **[Live ↗](https://moseskolleh.github.io/promptcoach/demo/)** |
 | [`apps/mobile`](apps/mobile) | Mobile app **structure** (Expo/React Native skeleton, deliberately parked pending PWA share-target in Step 38). |
 | [`PRIVACY.md`](PRIVACY.md) | Client-side-only privacy policy (hosted at `/privacy.html` for store review): zero network calls, zero telemetry, prompt/reply text never stored. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Step-by-step release history mapped to `PLAN.md`. |
@@ -55,17 +56,24 @@ Full math + citations: **[docs/METHODOLOGY.md](docs/METHODOLOGY.md)**.
 | [`docs/RESEARCH-2026.md`](docs/RESEARCH-2026.md) | The 2026 evidence audit: what was verified, what collapsed under fact-checking, and the citations that must not be shipped. |
 | [`docs/CATALOG-REFRESH.md`](docs/CATALOG-REFRESH.md) | The monthly model-catalog refresh: which pages to check, how to record sources, and what CI refuses. |
 
-One engine, every surface: extension, web, and mobile all run the exact same
-`@ecoprompt/core` code and data, so the numbers always agree.
+One engine, every surface: extension, web, CLI, SDK wrapper, and MCP server all
+run the exact same `@ecoprompt/core` code and data, so the numbers always agree.
 
 ## Quick start
 
 ```bash
-# Run engine, property & corpus tests + catalog/schema/freshness/static gates
+# Run engine, property, corpus, CLI, SDK & MCP tests + static/catalog gates
 npm test
 
 # Run headless Chrome E2E tests against apps/demo and apps/web (zero npm deps)
 npm run test:browser
+
+# Run the CLI directly (or pipe a prompt via stdin; add --explain, --compare, --json)
+npm run cli -- "How many km is 26.2 miles?"
+npm run cli -- "Summarize this report in 100 words" --model claude-sonnet-5-5 --explain
+
+# Start the zero-dependency MCP server over stdio (for Claude Code, Cursor, etc.)
+npm run mcp
 
 # Try the web app — hosted at https://moseskolleh.github.io/promptcoach/
 npx serve apps/web          # or run locally: open http://localhost:3000
@@ -114,9 +122,9 @@ What is verified working, by running it rather than by reading it:
 
 | | |
 |---|---|
-| **Engine & unit tests** | ✅ v2.2.0: 23 current 2026 models (estimated) + 23 reference entries, **164/164 tests pass** (incl. 1,200-prompt property suite & golden corpus) |
-| **Static & data gates** | ✅ **1,505 static checks** across 48 scripts, 24 JSON files, 10 pages (`npm run check`), plus schema, 90d/365d freshness, single-version & citation gates (`npm run check:catalog`) |
-| **Browser E2E** | ✅ Zero-dependency headless Chrome E2E suite (`npm run test:browser`) verifying Apply + Undo, send confirmation, observed reply receipts & Regenerate |
+| **Engine, CLI, SDK & MCP** | ✅ v2.2.0: 23 current 2026 models (estimated) + 23 reference entries, CJS + ESM exports, `ecoprompt` CLI, `withFootprint` OpenAI/Anthropic SDK wrapper, and `@ecoprompt/mcp` stdio server |
+| **Static & data gates** | ✅ **1,540+ static checks** across 52 scripts, 25 JSON files, 10 pages (`npm run check`), plus schema, 90d/365d freshness, single-version & citation gates (`npm run check:catalog`) |
+| **Browser E2E** | ✅ Zero-dependency headless Chrome E2E suite (`npm run test:browser`) verifying instant `0 Wh` answers, attachment detection, multi-turn context, *"Why this number?"* provenance, Apply + Undo & Receipts |
 | **CI** | ✅ Node 20 + 22 on `main` pushes and PRs, including bundle sync and browser E2E |
 | **Web app + demo + privacy** | ✅ Live on GitHub Pages (`/`, `/demo/`, `/privacy.html`), redeployed on every push to `main` |
 | **Chrome/Firefox extension** | ⚠️ Store-ready (`PRIVACY.md` + MV3 manifest at `2.2.0`), pending live-site selector verification (`lastVerified`) & store submission |
@@ -138,9 +146,9 @@ Three things are worth knowing before you rely on a number:
   [RESEARCH-2026.md](docs/RESEARCH-2026.md) is the evidence audit behind it.
 
 **Next up** — verify the 10 live site adapters in authenticated sessions, submit
-the extension to Chrome Web Store & Firefox Add-ons, add multi-turn conversation
-metering (Step 20), personal output calibration (Step 21), and offline 0 Wh
-calculator/unit answers (Step 25). Full breakdown: [**ROADMAP.md**](ROADMAP.md)
+the extension to Chrome Web Store & Firefox Add-ons, add personal EWMA output
+calibration (Step 21), the per-site Budget Dial (Step 24), and the PWA share
+target (Step 38). Full breakdown: [**ROADMAP.md**](ROADMAP.md)
 and [**PLAN.md**](PLAN.md).
 
 ## Provenance

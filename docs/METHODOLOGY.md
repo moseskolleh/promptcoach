@@ -101,7 +101,36 @@ retained as order-of-magnitude estimates pending dedicated benchmarks).
 
 ### 2.4 Multi-turn context
 
-*Not yet written. It lands with the conversation meter (PLAN.md Step 20).*
+Every message in a chat thread resends the earlier turns (user prompts plus
+assistant replies) as context prefill alongside the new message:
+
+```
+T_context = Σ_{k=1}^{n-1} (T_{in,k} + T_{out,k})
+```
+
+Hosted chat interfaces do not disclose whether a turn hit a warm KV-cache on
+the serving cluster or re-prefilled the thread from scratch (for example,
+after cache TTL expiry or load-balancer failover). Rather than guessing one
+regime, `ImpactEngine.estimateTurn()` returns an explicit **range**:
+
+- **Cached bound (`cachedImpact`):** discounts prior context prefill by
+  `cacheDiscount = 0.25` (`T_{in,eff} = T_{in,new} + 0.25 · T_context`),
+  reflecting the memory-bandwidth read of a warm KV-cache vs. full attention
+  prefill.
+- **Uncached bound (`uncachedImpact`):** prices full re-prefill
+  (`T_{in,eff} = T_{in,new} + T_context`).
+- **Linear-fit clamp:** the existing 50,000-token input extrapolation limit
+  (`INPUT_FIT_EXTRAPOLATION_LIMIT`) applies independently to both bounds, so a
+  very long thread reports `clamped: true` ("at least …") instead of projecting
+  an unsupported linear prefill curve.
+
+In the extension, threads are grouped locally by a salted SHA-256 prefix
+(`convKey`) of the page origin + path — neither the URL nor any message text is
+stored. Observed reply lengths (`outTokensObs`) replace pre-send estimates as
+each turn finishes streaming. Once `T_context ≥ 8,000` tokens or the uncached
+turn cost reaches `≥ 2×` a standalone message (`turnNumber ≥ 8`), the coach
+surfaces a one-click **Summarize & start fresh** prompt (`≤150 words`) so the
+user can carry essential context into a clean thread.
 
 ### 2.5 Estimating models nobody has measured
 

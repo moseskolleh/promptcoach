@@ -244,6 +244,90 @@
   color: #64748b;
 }
 
+.epc-instant {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-left: 3px solid #10b981;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.11);
+}
+
+.epc-instant-head {
+  margin: 0;
+  font-weight: 700;
+  font-size: 12px;
+  color: #065f46;
+}
+
+.epc-instant-sub {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: #475569;
+}
+
+.epc-attach {
+  margin: 0 0 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(59, 130, 246, 0.1);
+  color: #1e40af;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.epc-turn {
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border-left: 3px solid #3b82f6;
+  border-radius: 6px;
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.epc-turn-head {
+  margin: 0;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.epc-turn-sub {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: #475569;
+}
+
+.epc-why {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  font-size: 11px;
+  color: #475569;
+}
+
+.epc-why summary {
+  font-weight: 700;
+  cursor: pointer;
+  color: #0f172a;
+}
+
+.epc-why-line {
+  margin: 5px 0 0;
+  line-height: 1.4;
+}
+
+.epc-why-sources {
+  margin: 6px 0 0;
+  padding-left: 16px;
+}
+
+.epc-why-sources a {
+  color: #059669;
+  text-decoration: none;
+}
+
+.epc-why-sources a:hover {
+  text-decoration: underline;
+}
+
 @media (prefers-color-scheme: dark) {
   .epc-pill,
   .epc-card {
@@ -258,20 +342,43 @@
   .epc-metric-label,
   .epc-metric-sub,
   .epc-card-empty,
-  .epc-receipt-sub {
+  .epc-receipt-sub,
+  .epc-instant-sub,
+  .epc-turn-sub,
+  .epc-why {
     color: #94a3b8;
   }
   .epc-pill-est,
   .epc-card-est {
     color: #fbbf24;
   }
-  .epc-metric {
-    border-bottom-color: rgba(241, 245, 249, 0.08);
+  .epc-metric,
+  .epc-why {
+    border-color: rgba(241, 245, 249, 0.08);
+  }
+  .epc-why summary {
+    color: #f1f5f9;
+  }
+  .epc-why-sources a {
+    color: #34d399;
   }
   .epc-card-trim,
   .epc-undo {
     color: #6ee7b7;
     background: rgba(16, 185, 129, 0.16);
+  }
+  .epc-instant {
+    background: rgba(16, 185, 129, 0.15);
+  }
+  .epc-instant-head {
+    color: #6ee7b7;
+  }
+  .epc-attach {
+    background: rgba(59, 130, 246, 0.18);
+    color: #93c5fd;
+  }
+  .epc-turn {
+    background: rgba(59, 130, 246, 0.14);
   }
   .epc-undo-btn {
     color: #6ee7b7;

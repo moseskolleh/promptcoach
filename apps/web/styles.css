@@ -1076,3 +1076,37 @@ input[type="range"]::-moz-range-thumb {
   cursor: pointer;
 }
 .toast-action:hover { filter: brightness(1.1); }
+
+/* ---------- Instant 0 Wh banner + Why this number? drawer ---------- */
+.instant-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+  padding: 0.85rem 1rem;
+  border-left: 4px solid var(--primary);
+  background: var(--primary-soft);
+}
+.instant-banner-body { flex: 1 1 220px; }
+.instant-answer { margin: 0; font-weight: 800; font-size: 1rem; color: var(--ink); }
+.instant-detail { margin: 0.2rem 0 0; font-size: 0.85rem; color: var(--muted); }
+.btn-sm { padding: 0.4em 0.9em; font-size: 0.85rem; }
+
+.why-drawer {
+  margin: 1rem 0;
+  padding: 0.85rem 1rem;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.why-drawer summary {
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+.why-line { margin: 0.5rem 0 0; line-height: 1.5; }
+.why-sources { margin: 0.55rem 0 0.1rem; padding-left: 1.25rem; }
+.why-sources li { margin-bottom: 0.25rem; }
+.why-sources a { color: var(--primary); text-decoration: none; font-weight: 600; }
+.why-sources a:hover { text-decoration: underline; }
