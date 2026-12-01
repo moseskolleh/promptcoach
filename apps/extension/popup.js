@@ -6,7 +6,18 @@
 
 (() => {
   const Core = window.EcoPromptCore;
-  const gradeBackground = (desc) => Core.gradeBackground(desc) || 'var(--muted)';
+  function setGradeAttrs(el, desc) {
+    if (!el) return;
+    el.style.background = '';
+    if (!desc) {
+      delete el.dataset.grade;
+      delete el.dataset.span;
+      return;
+    }
+    el.dataset.grade = desc.gradeLow || '';
+    if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) el.dataset.span = 'true';
+    else delete el.dataset.span;
+  }
 
   const DEFAULT_SETTINGS = globalThis.EcoPromptDefaults;
   const SettingsHelper = globalThis.EcoPromptSettings;
@@ -164,7 +175,7 @@
     const id = $('model-select').value;
     const model = state.models.find((m) => m.id === id);
     const desc = state.modelDescs[id];
-    $('model-grade-dot').style.background = gradeBackground(desc);
+    setGradeAttrs($('model-grade-dot'), desc);
     $('model-grade-dot').title = desc ? `${desc.gradeLabel} for a typical short query` : '';
     $('effort-select').classList.toggle('hidden', !(model && model.isReasoning));
     renderCoach();
@@ -253,7 +264,7 @@
     const desc = Core.describeImpact(impact);
     const badge = $('grade-badge');
     badge.textContent = desc.gradeText;
-    badge.style.background = gradeBackground(desc);
+    setGradeAttrs(badge, desc);
     badge.classList.toggle('is-span', desc.gradeText.length > 1);
     badge.title = desc.estimated ? desc.gradeLabel : `Eco-score ${impact.grade.score}/100`;
     const estChip = $('chip-est');
@@ -457,7 +468,7 @@
         const pill = document.createElement('span');
         pill.className = 'check-grade';
         pill.textContent = desc ? desc.gradeText : '?';
-        pill.style.background = gradeBackground(desc);
+        setGradeAttrs(pill, desc);
         row.append(box, name, pill);
         wrap.appendChild(row);
       }
@@ -563,7 +574,7 @@
       pill.className = 'grade-pill';
       pill.textContent = desc.gradeText;
       pill.title = desc.gradeLabel;
-      pill.style.background = gradeBackground(desc);
+      setGradeAttrs(pill, desc);
       gradeTd.appendChild(pill);
       tr.append(nameTd, gradeTd);
       for (const metric of [

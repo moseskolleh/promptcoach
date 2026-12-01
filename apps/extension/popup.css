@@ -48,23 +48,10 @@
   --text-dim: #8f8f8f;
   --muted: #8f8f8f;
 
-  --amber: #e0a800;
-  --amber-soft: rgba(224, 168, 0, 0.1);
-  --blue: #2ea3e0;
-  --blue-soft: rgba(46, 163, 224, 0.12);
-  --danger: #ff6b6b;
-  --danger-soft: rgba(255, 107, 107, 0.1);
-
   --border: rgba(124, 252, 0, 0.18);
   --border-strong: rgba(124, 252, 0, 0.42);
   --divider: rgba(255, 255, 255, 0.07);
-
-  /* Core grade palette — locked to packages/core/src/present.js */
-  --grade-a: #10B981;
-  --grade-b: #84CC16;
-  --grade-c: #F59E0B;
-  --grade-d: #F97316;
-  --grade-e: #EF4444;
+  --divider-strong: rgba(255, 255, 255, 0.2);
 
   --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
   --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -87,16 +74,10 @@
   --text-dim: #5f635a;
   --muted: #5f635a;
 
-  --amber: #8a6100;
-  --amber-soft: rgba(138, 97, 0, 0.08);
-  --blue: #1c6fa6;
-  --blue-soft: rgba(28, 111, 166, 0.09);
-  --danger: #b03030;
-  --danger-soft: rgba(176, 48, 48, 0.08);
-
   --border: rgba(34, 139, 34, 0.25);
   --border-strong: rgba(26, 122, 26, 0.48);
   --divider: rgba(22, 25, 20, 0.08);
+  --divider-strong: rgba(22, 25, 20, 0.22);
 }
 
 @media (prefers-color-scheme: light) {
@@ -114,15 +95,10 @@
     --text-secondary: #54584f;
     --text-dim: #5f635a;
     --muted: #5f635a;
-    --amber: #8a6100;
-    --amber-soft: rgba(138, 97, 0, 0.08);
-    --blue: #1c6fa6;
-    --blue-soft: rgba(28, 111, 166, 0.09);
-    --danger: #b03030;
-    --danger-soft: rgba(176, 48, 48, 0.08);
     --border: rgba(34, 139, 34, 0.25);
     --border-strong: rgba(26, 122, 26, 0.48);
     --divider: rgba(22, 25, 20, 0.08);
+    --divider-strong: rgba(22, 25, 20, 0.22);
   }
 }
 
@@ -375,7 +351,7 @@ body {
 
 .attach-status[data-state="unattached"],
 .attach-status[data-state="stale"] {
-  border-left-color: var(--amber);
+  border-left-color: var(--divider-strong);
 }
 
 .attach-status-text {
@@ -493,10 +469,21 @@ body {
 }
 
 .grade-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
+  background: var(--text-dim);
+}
+
+.grade-dot[data-grade="A"],
+.grade-dot[data-grade="B"] {
+  background: var(--primary-green);
+}
+
+.grade-dot[data-grade="D"],
+.grade-dot[data-grade="E"] {
+  background: var(--text-primary);
 }
 
 .select {
@@ -621,8 +608,9 @@ body {
   font-family: var(--font-display);
   font-size: 1.45rem;
   font-weight: 500;
-  color: #ffffff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  background: var(--darker-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--divider-strong);
   flex-shrink: 0;
 }
 
@@ -630,6 +618,36 @@ body {
   font-size: 1.05rem;
   font-family: var(--font-mono);
   white-space: nowrap;
+}
+
+.grade-badge[data-grade="A"],
+.grade-badge[data-grade="B"],
+.check-grade[data-grade="A"],
+.check-grade[data-grade="B"],
+.grade-pill[data-grade="A"],
+.grade-pill[data-grade="B"] {
+  background: var(--primary-soft);
+  color: var(--primary-green);
+  border-color: var(--border-strong);
+}
+
+.grade-badge[data-grade="D"],
+.grade-badge[data-grade="E"],
+.check-grade[data-grade="D"],
+.check-grade[data-grade="E"],
+.grade-pill[data-grade="D"],
+.grade-pill[data-grade="E"] {
+  background: var(--text-primary);
+  color: var(--darker-bg);
+  border-color: var(--text-primary);
+}
+
+.grade-badge[data-span="true"],
+.check-grade[data-span="true"],
+.grade-pill[data-span="true"] {
+  background: var(--darker-bg);
+  color: var(--text-primary);
+  border-color: var(--divider-strong);
 }
 
 .analysis-chips {
@@ -644,19 +662,20 @@ body {
   padding: 2px 7px;
   border-radius: 999px;
   background: var(--card-bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--divider-strong);
   color: var(--text-secondary);
 }
 
 .chip-task {
   color: var(--primary-green);
+  border-color: var(--border-strong);
   background: var(--primary-soft);
 }
 
 .chip-est {
-  color: var(--amber);
-  border-color: var(--amber);
-  background: var(--amber-soft);
+  color: var(--text-secondary);
+  border-color: var(--divider-strong);
+  background: var(--darker-bg);
   border-style: dashed;
 }
 
@@ -689,9 +708,12 @@ body {
   margin-top: 1px;
 }
 
-.icon-energy { color: var(--primary-green); background: var(--primary-soft); }
-.icon-water { color: var(--blue); background: var(--blue-soft); }
-.icon-carbon { color: var(--amber); background: var(--amber-soft); }
+.icon-energy,
+.icon-water,
+.icon-carbon {
+  color: var(--primary-green);
+  background: var(--primary-soft);
+}
 
 .metric-text {
   display: flex;
@@ -709,7 +731,7 @@ body {
 .metric-secondary {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-secondary);
+  color: var(--primary-green);
   font-variant-numeric: tabular-nums;
 }
 
@@ -786,12 +808,14 @@ body {
 
 .btn-danger-outline {
   background: transparent;
-  color: var(--danger);
-  border-color: var(--danger);
+  color: var(--text-secondary);
+  border-color: var(--divider-strong);
 }
 
 .btn-danger-outline:hover {
-  background: var(--danger-soft);
+  color: var(--text-primary);
+  border-color: var(--text-primary);
+  background: var(--card-bg-2);
 }
 
 .btn-compact {
@@ -841,7 +865,7 @@ body {
 .tip {
   background: var(--card-bg);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--primary-green);
+  border-left: 3px solid var(--divider-strong);
   border-radius: 6px;
   padding: 9px 10px;
   display: flex;
@@ -849,9 +873,14 @@ body {
   gap: 4px;
 }
 
-.tip-critical { border-left-color: var(--danger); }
-.tip-high { border-left-color: var(--amber); }
-.tip-medium { border-left-color: var(--blue); }
+.tip-critical,
+.tip-high {
+  border-left-color: var(--primary-green);
+}
+
+.tip-medium {
+  border-left-color: var(--divider-strong);
+}
 
 .tip-title {
   font-weight: 600;
@@ -968,8 +997,9 @@ body {
   font-size: 10px;
   padding: 1px 6px;
   border-radius: 4px;
-  color: #ffffff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  background: var(--darker-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--divider-strong);
   flex-shrink: 0;
 }
 
@@ -1043,8 +1073,9 @@ body {
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 600;
-  color: #ffffff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  background: var(--darker-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--divider-strong);
   white-space: nowrap;
 }
 
@@ -1074,9 +1105,11 @@ body {
   color: var(--text-dim);
 }
 
-.stat-energy .stat-label { color: var(--primary-green); }
-.stat-water .stat-label { color: var(--blue); }
-.stat-carbon .stat-label { color: var(--amber); }
+.stat-energy .stat-label,
+.stat-water .stat-label,
+.stat-carbon .stat-label {
+  color: var(--text-dim);
+}
 
 .period-value {
   font-family: var(--font-display);
