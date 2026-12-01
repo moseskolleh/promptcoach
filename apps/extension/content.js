@@ -403,16 +403,39 @@
   // Floating pill + detail card (all textContent, .epc- namespaced)
   // --------------------------------------------------------------------------
 
+  let savingSeq = 0;
+
+  function sendSaving(saving) {
+    if (settings.recordHistory === false || !siteOn()) return;
+    try {
+      chrome.runtime.sendMessage({ type: 'eco:saving', saving }).catch(() => {});
+    } catch (err) {
+      /* service worker unavailable */
+    }
+  }
+
+  function sendUndoSaving(id) {
+    if (!id) return;
+    try {
+      chrome.runtime.sendMessage({ type: 'eco:undoSaving', id }).catch(() => {});
+    } catch (err) {
+      /* service worker unavailable */
+    }
+  }
+
   function buildUi() {
     pill = document.createElement('button');
     pill.type = 'button';
     pill.className = 'epc-pill';
     pill.setAttribute('aria-label', 'EcoPrompt Coach impact estimate');
+    pill.setAttribute('aria-expanded', 'false');
     pillGrade = document.createElement('span');
     pillGrade.className = 'epc-pill-grade';
     pillGrade.textContent = 'A';
     pillText = document.createElement('span');
     pillText.className = 'epc-pill-text';
+    pillText.setAttribute('aria-live', 'polite');
+    pillText.setAttribute('aria-atomic', 'true');
     pillText.textContent = 'EcoPrompt';
     pillEst = document.createElement('span');
     pillEst.className = 'epc-pill-est';
@@ -423,7 +446,18 @@
 
     card = document.createElement('div');
     card.className = 'epc-card';
+    card.setAttribute('role', 'region');
+    card.setAttribute('aria-label', 'EcoPrompt Coach details');
     card.hidden = true;
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && cardOpen) {
+        cardOpen = false;
+        card.hidden = true;
+        pill.setAttribute('aria-expanded', 'false');
+        pill.focus();
+      }
+    });
 
     document.documentElement.appendChild(pill);
     document.documentElement.appendChild(card);
@@ -467,7 +501,7 @@
     return box;
   }
 
-  function applyCoachText(newText, toastPrefix) {
+  function applyCoachText(newText, toastPrefix, savingKind = 'apply') {
     if (!inputEl) return;
     const before = lastImpact;
     applyingPrompt = true;
@@ -476,8 +510,17 @@
     if (!res.ok) return;
     scheduleAnalyze.cancel();
     analyzeDraft();
+    let savingId = null;
+    const savedWh = savingKind === 'instant'
+      ? (before && before.energy ? before.energy.wh : 0)
+      : (before && lastImpact ? before.energy.wh - lastImpact.energy.wh : 0);
+    if (savedWh > 0) {
+      savingId = `sv_${Date.now()}_${++savingSeq}`;
+      sendSaving({ id: savingId, ts: Date.now(), kind: savingKind, savedWh });
+    }
     undoState = {
       text: res.previous,
+      savingId,
       message: toastPrefix + Core.changeNote(before, lastImpact)
     };
     if (cardOpen) {
@@ -489,7 +532,9 @@
   function undoCoachText() {
     if (!undoState || !inputEl) return;
     const prev = undoState.text;
+    const savingId = undoState.savingId;
     undoState = null;
+    if (savingId) sendUndoSaving(savingId);
     applyingPrompt = true;
     Sites.writeComposer(inputEl, prev, adapter ? adapter.insertStrategy : 'insertText');
     applyingPrompt = false;
@@ -519,7 +564,7 @@
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(instant.answer).catch(() => {});
       }
-      applyCoachText('', `⚡ Copied "${instant.answer}" — saved 100%`);
+      applyCoachText('', `⚡ Copied "${instant.answer}" — saved 100%`, 'instant');
     });
     box.append(head, sub, btn);
     return box;
@@ -557,7 +602,7 @@
     const summary = document.createElement('summary');
     summary.textContent = 'Why this number?';
     details.appendChild(summary);
-    for (const line of [why.modelLine, why.methodLine, why.thinkingLine, why.infraLine, why.clampLine]) {
+    for (const line of [why.modelLine, why.methodLine, why.thinkingLine, why.infraLine, why.clampLine, why.distributionLine]) {
       if (!line) continue;
       const p = document.createElement('p');
       p.className = 'epc-why-line';
@@ -814,6 +859,7 @@
   function toggleCard() {
     cardOpen = !cardOpen;
     card.hidden = !cardOpen;
+    pill.setAttribute('aria-expanded', String(cardOpen));
     if (cardOpen) {
       renderCard();
       positionUi();
@@ -1106,9 +1152,13 @@
   function sendCandidate() {
     if (!siteOn()) return;
     let dialApplied = null;
+    let preDialWh = null;
     if (inputEl && Core.applyBudgetDial && !isReplyStreaming()) {
       const dialMode = globalThis.EcoPromptSettings.budgetDialFor(settings, location.hostname);
       if (dialMode !== 'off') {
+        scheduleAnalyze.cancel();
+        analyzeDraft();
+        preDialWh = lastImpact ? lastImpact.energy.wh : null;
         const dialed = Core.applyBudgetDial(getDraftText(inputEl), dialMode);
         if (dialed.applied) {
           applyingPrompt = true;
@@ -1122,6 +1172,9 @@
     scheduleAnalyze.cancel();
     analyzeDraft();
     if (!lastImpact || !lastInputs) return;
+    const dialSavedWh = dialApplied && preDialWh !== null && preDialWh > lastImpact.energy.wh
+      ? preDialWh - lastImpact.energy.wh
+      : 0;
     const inputs = dialApplied
       ? { ...lastInputs, flags: { ...(lastInputs.flags || {}), budgetDial: dialApplied } }
       : lastInputs;
@@ -1129,11 +1182,12 @@
       inputs,
       impact: lastImpact,
       ts: Date.now(),
+      dialSavedWh,
       assistantBaseline: assistantNodes().length
     });
   }
 
-  function recordSend({ inputs, impact, ts, assistantBaseline, allowSameNode = false }) {
+  function recordSend({ inputs, impact, ts, dialSavedWh = 0, assistantBaseline, allowSameNode = false }) {
     if (ts - lastRecordTs < 1000) return; // Enter + click double-fire guard
     lastRecordTs = ts;
     undoState = null;
@@ -1149,6 +1203,9 @@
         chrome.runtime.sendMessage({ type: 'eco:record', entry }).catch(() => {});
       } catch (err) {
         /* the extension was reloaded: this page's script can't reach it */
+      }
+      if (dialSavedWh > 0) {
+        sendSaving({ id: `sv_dial_${ts}`, ts, kind: 'budget_dial', savedWh: dialSavedWh });
       }
     }
     const baseline = Number.isFinite(assistantBaseline) ? assistantBaseline : Math.max(0, assistantNodes().length - 1);

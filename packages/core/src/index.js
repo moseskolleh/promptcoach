@@ -12,6 +12,8 @@ const instant = require('./instant');
 const sdk = require('./sdk');
 const calibration = require('./calibration');
 const team = require('./team');
+const distribution = require('./distribution');
+const ledger = require('./ledger');
 
 const models = require('./data/models.json');
 const grids = require('./data/grids.json');
@@ -39,6 +41,8 @@ module.exports = {
   ...sdk,
   ...calibration,
   ...team,
+  ...distribution,
+  ...ledger,
   data: { models, grids, equivalents },
   createDefaultEngine
 };

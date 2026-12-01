@@ -31,8 +31,8 @@ const GRADE_COLORS = Object.freeze({
   E: '#EF4444'
 });
 
-/** Each grade as a dot, for places that hold text only (a <select>). */
-const GRADE_DOTS = Object.freeze({ A: '🟢', B: '🟢', C: '🟡', D: '🟠', E: '🔴' });
+/** Each grade as a distinct shape/dot, so A and B differ without colour alone (PLAN.md Step 44). */
+const GRADE_DOTS = Object.freeze({ A: '🟢', B: '🟩', C: '🟡', D: '🟠', E: '🔴' });
 
 function gradeColor(grade) {
   return GRADE_COLORS[grade] || null;
@@ -618,6 +618,24 @@ function explainImpact(impact, engine = null) {
     }];
   }
 
+  let distributionLine = null;
+  if (engine && typeof engine.estimateDistribution === 'function' && impact.tokens) {
+    const dist = engine.estimateDistribution({
+      modelId: impact.model.id,
+      inputTokens: impact.tokens.input,
+      outputTokens: impact.tokens.output,
+      options: {
+        reasoningEffort: f.reasoningEffort,
+        includeEmbodied: f.embodiedFactor > 1
+      }
+    });
+    if (dist) {
+      distributionLine =
+        `QMC distribution (P10–P90): ${formatWhRange(dist.energy.p10Wh, dist.energy.p90Wh)} (median ${formatWh(dist.energy.p50Wh)}, grade ${dist.gradeSpan}). ` +
+        dist.attribution.summary;
+    }
+  }
+
   return {
     figureText: desc.whText,
     gradeText: desc.gradeText,
@@ -626,6 +644,7 @@ function explainImpact(impact, engine = null) {
     thinkingLine,
     infraLine,
     clampLine,
+    distributionLine,
     noteReason: desc.noteReason,
     sources
   };
@@ -765,6 +784,91 @@ function rightSizeSuggestion(ctx) {
   };
 }
 
+/**
+ * Render a 1200x630 recap share card onto a 2D `<canvas>` and return its PNG
+ * data URL (PLAN.md Step 46). Zero network requests, zero external fonts.
+ */
+function drawRecapCard(canvas, {
+  title = 'Weekly AI Footprint Recap',
+  subtitle = '',
+  queries = 0,
+  energyPrimary = '',
+  energySecondary = '',
+  waterPrimary = '',
+  waterSecondary = '',
+  carbonPrimary = '',
+  carbonSecondary = '',
+  savingsLine = ''
+} = {}) {
+  if (!canvas || typeof canvas.getContext !== 'function') return null;
+  canvas.width = 1200;
+  canvas.height = 630;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#0B1120';
+  ctx.fillRect(0, 0, 1200, 630);
+
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(24, 24, 1152, 582);
+
+  ctx.fillStyle = '#10B981';
+  ctx.fillRect(56, 56, 14, 14);
+  ctx.font = '700 20px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText('ECOPROMPT COACH · LOCAL IMPACT RECAP', 82, 70);
+
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '800 40px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText(String(title).slice(0, 52), 56, 132);
+
+  if (subtitle) {
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '500 22px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(String(subtitle).slice(0, 88), 56, 172);
+  }
+
+  const cards = [
+    { label: 'QUERIES', p: formatCount(queries), s: 'tracked locally', accent: '#10B981' },
+    { label: 'ENERGY', p: energyPrimary || '0 Wh', s: energySecondary || '', accent: '#F59E0B' },
+    { label: 'WATER', p: waterPrimary || '0 mL', s: waterSecondary || '', accent: '#38BDF8' },
+    { label: 'CARBON', p: carbonPrimary || '0 g CO₂e', s: carbonSecondary || '', accent: '#A78BFA' }
+  ];
+
+  cards.forEach((c, idx) => {
+    const x = 56 + idx * 276;
+    const y = 216;
+    const w = 258;
+    const h = 230;
+    ctx.fillStyle = '#111C33';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = c.accent;
+    ctx.fillRect(x, y, w, 6);
+    ctx.font = '700 16px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(c.label, x + 20, y + 40);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '800 24px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(String(c.p).slice(0, 22), x + 20, y + 104);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '500 18px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(String(c.s).slice(0, 26), x + 20, y + 148);
+  });
+
+  if (savingsLine) {
+    ctx.fillStyle = '#064E3B';
+    ctx.fillRect(56, 474, 1088, 54);
+    ctx.fillStyle = '#A7F3D0';
+    ctx.font = '700 21px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(`🌱 ${String(savingsLine).slice(0, 86)}`, 76, 509);
+  }
+
+  ctx.fillStyle = '#64748B';
+  ctx.font = '500 17px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText('100% client-side · zero prompt text stored · moseskolleh.github.io/promptcoach', 56, 574);
+
+  return typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/png') : null;
+}
+
 const PresentModule = {
   GRADE_COLORS,
   GRADE_DOTS,
@@ -789,6 +893,7 @@ const PresentModule = {
   BUDGET_DIAL_MODES,
   applyBudgetDial,
   rightSizeSuggestion,
+  drawRecapCard,
   savingClaim,
   savingPercent,
   savingPhrase,

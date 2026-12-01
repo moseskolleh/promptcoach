@@ -181,6 +181,7 @@
     }
 
     const exportedDate = DATE_RE.test(opts.exportedDate || '') ? opts.exportedDate : localDate(Date.now());
+    const savingsWh = isCount(opts.savingsWh) ? opts.savingsWh : 0;
     const base = {
       schema: TEAM_SCHEMA,
       v: 1,
@@ -188,6 +189,7 @@
       fromDate: dates[0] || null,
       toDate: dates[dates.length - 1] || null,
       activeDays: dates.length,
+      savingsWh,
       totals,
       byGrade,
       byFamily,
@@ -287,6 +289,7 @@
       fromDate: DATE_RE.test(raw.fromDate || '') ? raw.fromDate : (dates[0] || null),
       toDate: DATE_RE.test(raw.toDate || '') ? raw.toDate : (dates[dates.length - 1] || null),
       activeDays: dates.length,
+      savingsWh: isCount(raw.savingsWh) ? raw.savingsWh : 0,
       totals,
       byGrade: cleanGrade,
       byFamily: cleanFamily,
@@ -310,8 +313,10 @@
     const byGrade = { A: 0, B: 0, C: 0, D: 0, E: 0 };
     const byFamily = {};
     const dayBuckets = {};
+    let savingsWh = 0;
 
     for (const f of files) {
+      savingsWh += Number(f.savingsWh) || 0;
       for (const g of GRADES) byGrade[g] += f.byGrade[g] || 0;
       for (const [fam, v] of Object.entries(f.byFamily)) {
         if (!byFamily[fam]) byFamily[fam] = { queries: 0, energyWh: 0, waterMl: 0, carbonG: 0 };
@@ -349,6 +354,7 @@
       fromDate: dates[0] || null,
       toDate: dates[dates.length - 1] || null,
       activeDays: dates.length,
+      savingsWh,
       totals,
       byGrade,
       byFamily,

@@ -21,7 +21,11 @@
     pausedSites: Object.freeze([]),
     historyRetentionDays: 0,
     // Per-site Budget Dial (PLAN.md Step 24): host -> 'off' | 'brief' | 'standard' | 'detailed'
-    budgetDials: Object.freeze({})
+    budgetDials: Object.freeze({}),
+    // Weekly goal & Set-Once Brevity state (PLAN.md Steps 26 & 28)
+    weeklyGoal: 'off',
+    brevitySetAt: null,
+    brevityDismissed: false
   });
 
   // Where a moved default model is noted until the popup or the options

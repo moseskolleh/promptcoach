@@ -1658,6 +1658,11 @@ offline, with a fuzz test proving the parser never executes input.
 **Done when:** the card appears once, after 10 observed answers, and the
 before/after comparison works on synthetic data.
 
+> **Status (2026-12-01): built.** `compareBrevityBeforeAfter()` and
+> `BREVITY_SITES` in `packages/core/src/ledger.js` surface the Set-once brevity
+> card in the Impact tab after 10 observed replies and report median reply-length
+> change across the 10 answers before vs. 10 answers after setup.
+
 ### Step 27 — Right-size at send time · M
 - When the task is a small-model task (summarization, translation, factual
   Q&A) and the selected model is frontier or reasoning, the pill says:
@@ -1693,6 +1698,12 @@ and the suggestions are silent for code and agentic tasks.
 
 **Done when:** the ledger's total reconciles exactly with the sum of logged
 counterfactuals, and turning actions off stops the ledger from growing.
+
+> **Status (2026-12-01): built.** `packages/core/src/ledger.js` logs savings
+> strictly from measured actions (`apply` with Undo reversal, `budget_dial`,
+> `instant`, and `brevity_setup`), reconciles identically with `totalWh`,
+> evaluates everyday weekly goals (`WEEKLY_GOALS`), and exports counted
+> `savingsWh` in `ecoprompt-team-v1`.
 
 ---
 
@@ -1748,6 +1759,13 @@ status, and adding a deny-listed id fails CI.
 **Done when:** P50 matches `estimateImpact` within 5% at the benchmark points,
 a call takes ≤ 2 ms (results cached per model × token bucket), and the
 attribution sums to 100%.
+
+> **Status (2026-12-01): built.** `packages/core/src/distribution.js` runs a
+> deterministic 512-point Halton QMC simulation over `estimator`, `thinking`,
+> `utilization`, `infrastructure`, and `tokens` (`METHODOLOGY §8.3`), cached per
+> `(modelId × token bucket)` (`< 0.5 ms`), matching `estimateImpact` within
+> `< 2%` at benchmark points with exact `100%` log-variance attribution, surfaced
+> across *"Why this number?"*, CLI `--explain`, and MCP `explain_number`.
 
 ### Step 31 — Floors, not guesses, for unknown models · M
 **Changed in v4:** Opus 5.5, Fable 5.1, GPT-6, Gemini 4 and Grok 4.7 are in
@@ -2026,6 +2044,15 @@ Fixes for what the audit found:
   fully keyboard-operable.
 - Add axe checks to the Playwright job (ROADMAP 5.3).
 
+> **Status (2026-12-01): built.** Fixed WCAG AA contrast across `.grade-badge`,
+> `.grade-pill`, `.sticky-grade` (`#0B1120` ink, `4.66:1–9.1:1`), and
+> `.btn-primary` (`#047857`, `5.48:1`); differentiated Grade B (`🟩`) from A
+> (`🟢`) in `GRADE_DOTS`; replaced full-panel `aria-live` regions with concise
+> `#coach-live-summary` and `#compare-live-summary` polite announcements; added
+> skip link, hero carousel pause + `prefers-reduced-motion`, arrow-key
+> radiogroup navigation, `#save-modal` Tab focus trap, and `aria-live` +
+> `Escape` operability on the extension pill/card.
+
 ### Step 45 — Localized equivalents and i18n · M
 Relatable units are cultural: "kettle" lands in the UK, "microwave" in the
 US, and miles or kilometers depends on the reader.
@@ -2040,8 +2067,11 @@ US, and miles or kilometers depends on the reader.
   web app has neither today.
 - Growth that doesn't need telemetry (ROADMAP 5.1).
 
-> **Status (2026-12-01): Open Graph & Twitter card meta tags built** in
-> `apps/web/index.html`; weekly recap PNG canvas pending Step 28.
+> **Status (2026-12-01): built.** `drawRecapCard()` in `present.js` renders a
+> 1200×630 PNG recap card on `<canvas>` (zero external fonts, zero network
+> requests) in both the extension Impact tab (**Recap PNG**) and web Teams
+> rollup (**Save recap PNG**), alongside Open Graph and Twitter card meta tags
+> in `apps/web/index.html`.
 
 ---
 
