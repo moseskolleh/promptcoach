@@ -2154,13 +2154,14 @@ input[type="range"]::-moz-range-thumb {
 
 .explorer-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: auto;
   padding-top: 4px;
 }
 
 .explorer-actions .icon-btn {
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 .explorer-note {
@@ -2694,6 +2695,179 @@ input[type="range"]::-moz-range-thumb {
   .sticky-pill {
     right: 12px;
     bottom: 12px;
+  }
+}
+
+/* ============================ Team & Personal Rollup + Stage 3/4 Polish ============================ */
+
+.demo-strip-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.demo-pause-btn {
+  background: var(--darker-bg);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  width: 24px;
+  height: 24px;
+  font-size: 0.72rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.demo-pause-btn:hover {
+  color: var(--primary-green);
+  border-color: var(--primary-green);
+}
+
+.rightsize-banner {
+  border-left: 3px solid var(--primary-green);
+  background: var(--primary-soft);
+  font-size: 0.88rem;
+  color: var(--text-primary);
+}
+
+.team-dropzone {
+  text-align: center;
+  padding: 28px 22px;
+  border: 1.5px dashed var(--border-strong);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.team-dropzone.is-dragover {
+  border-color: var(--primary-green);
+  background: var(--primary-soft);
+}
+
+.team-drop-title {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  color: var(--text-primary);
+}
+
+.team-drop-sub {
+  margin: 8px auto 16px;
+  max-width: 60ch;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.team-drop-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.team-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 18px;
+}
+
+.team-summary-banner {
+  border-left: 3px solid var(--primary-green);
+  background: var(--primary-soft);
+  font-size: 0.92rem;
+  color: var(--text-primary);
+}
+
+.team-stat-cards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.team-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.team-split h3,
+.team-contributors-card h3 {
+  font-size: 1.25rem;
+  color: var(--primary-green);
+  margin-bottom: 12px;
+}
+
+.team-grade-bars {
+  display: grid;
+  gap: 10px;
+}
+
+.team-grade-row {
+  display: grid;
+  grid-template-columns: 2.2rem 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.team-bar-track {
+  height: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--darker-bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.team-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-sm);
+}
+
+.team-grade-val {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.team-family-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.team-family-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--darker-bg);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-md);
+  font-size: 0.86rem;
+}
+
+.team-family-meta {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--text-dim);
+}
+
+#team-contributors-wrap .compare-table {
+  display: table;
+  min-width: 560px;
+}
+
+@media (max-width: 900px) {
+  .team-stat-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .team-split {
+    grid-template-columns: 1fr;
   }
 }
 

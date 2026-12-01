@@ -1,7 +1,7 @@
-# EcoPrompt Coach — Mobile App (Parked Skeleton)
+# EcoPrompt Coach — Legacy React Native Skeleton (`docs/legacy/mobile`)
 
-> **Status: Deliberately parked (ROADMAP 3.1 / PLAN.md Step 38).**  
-> Active development focuses on the browser extension and web app first, followed by an offline-capable PWA with Android/iOS share-sheet intake (`PLAN.md` Step 38) before maintaining native store pipelines. The `@ecoprompt/core` engine integration (`src/services/engine.ts`) and settings migration (`src/services/storage.ts`) are wired and tested; UI screens remain stubs.
+> **Status: Archived to `docs/legacy/mobile` (`PLAN.md` Step 38).**  
+> Replaced by the installable, zero-dependency offline PWA in `apps/web` (`manifest.webmanifest` + `sw.js` + Web Share Target `?text=`). On Android and desktop Chrome/Edge, **Share → EcoPrompt Coach** from ChatGPT, Claude, or any app opens the Coach pre-filled and works completely offline in airplane mode without maintaining two native app-store pipelines. Kept here as reference for the typed `@ecoprompt/core` integration (`src/services/engine.ts`).
 
 This directory holds the Expo / React Native skeleton — screens, services, and navigation stubbed with typed interfaces.
 

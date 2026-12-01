@@ -1258,3 +1258,30 @@ body {
 .footer-dot {
   color: var(--text-dim);
 }
+
+.rightsize-banner {
+  margin: 0;
+  border-left: 3px solid var(--primary-green);
+  background: var(--primary-soft);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.select-bordered {
+  margin-top: 4px;
+  background: var(--darker-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.observed-breakdown a.observed-chip {
+  color: var(--primary-green);
+  text-decoration: none;
+}
+
+.observed-breakdown a.observed-chip:hover {
+  border-color: var(--primary-green);
+  background: var(--primary-soft);
+}

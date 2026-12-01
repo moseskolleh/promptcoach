@@ -31,8 +31,8 @@ const GRADE_COLORS = Object.freeze({
   E: '#EF4444'
 });
 
-/** Each grade as a dot, for places that hold text only (a <select>). */
-const GRADE_DOTS = Object.freeze({ A: '🟢', B: '🟢', C: '🟡', D: '🟠', E: '🔴' });
+/** Each grade as a distinct shape/dot, so A and B differ without colour alone (PLAN.md Step 44). */
+const GRADE_DOTS = Object.freeze({ A: '🟢', B: '🟩', C: '🟡', D: '🟠', E: '🔴' });
 
 function gradeColor(grade) {
   return GRADE_COLORS[grade] || null;
@@ -263,7 +263,7 @@ function savingPhrase(claim) {
  */
 function impactOptions(inputs = {}) {
   const tm = Number(inputs.taskMultiplier);
-  return {
+  const opts = {
     taskMultiplier: Number.isFinite(tm) && tm > 0 ? tm : 1,
     reasoningEffort: inputs.effort || undefined,
     thinkingOn: inputs.thinkingOn === true,
@@ -271,6 +271,8 @@ function impactOptions(inputs = {}) {
     regionKey: inputs.region && inputs.region !== 'default' ? inputs.region : undefined,
     includeEmbodied: inputs.embodied !== false
   };
+  if (inputs.floorOnly === true) opts.floorOnly = true;
+  return opts;
 }
 
 /**
@@ -616,6 +618,24 @@ function explainImpact(impact, engine = null) {
     }];
   }
 
+  let distributionLine = null;
+  if (engine && typeof engine.estimateDistribution === 'function' && impact.tokens) {
+    const dist = engine.estimateDistribution({
+      modelId: impact.model.id,
+      inputTokens: impact.tokens.input,
+      outputTokens: impact.tokens.output,
+      options: {
+        reasoningEffort: f.reasoningEffort,
+        includeEmbodied: f.embodiedFactor > 1
+      }
+    });
+    if (dist) {
+      distributionLine =
+        `QMC distribution (P10–P90): ${formatWhRange(dist.energy.p10Wh, dist.energy.p90Wh)} (median ${formatWh(dist.energy.p50Wh)}, grade ${dist.gradeSpan}). ` +
+        dist.attribution.summary;
+    }
+  }
+
   return {
     figureText: desc.whText,
     gradeText: desc.gradeText,
@@ -624,9 +644,229 @@ function explainImpact(impact, engine = null) {
     thinkingLine,
     infraLine,
     clampLine,
+    distributionLine,
     noteReason: desc.noteReason,
     sources
   };
+}
+
+// ---------------------------------------------------------------------------
+// Budget Dial (PLAN.md Step 24) + Send-Time Right-Sizing (PLAN.md Step 27)
+// ---------------------------------------------------------------------------
+
+const BUDGET_DIAL_MODES = Object.freeze({
+  off: Object.freeze({ id: 'off', label: 'Off', words: null }),
+  brief: Object.freeze({ id: 'brief', label: 'Brief (≤100w)', words: 100 }),
+  standard: Object.freeze({ id: 'standard', label: 'Standard (≤250w)', words: 250 }),
+  detailed: Object.freeze({ id: 'detailed', label: 'Detailed (≤500w)', words: 500 })
+});
+
+/**
+ * Apply the opt-in Budget Dial to a prompt before send (PLAN.md Step 24).
+ * Never double-budgets a prompt that already carries a length instruction,
+ * never modifies fenced code or translations, and skips instant 0 Wh queries.
+ */
+function applyBudgetDial(text, mode = 'off') {
+  const full = String(text || '');
+  const entry = BUDGET_DIAL_MODES[mode];
+  if (!entry || !entry.words || !full.trim() || /^\/\w*$/.test(full.trim())) {
+    return { text: full, applied: false, words: null };
+  }
+  if (/```/.test(full)) {
+    return { text: full, applied: false, words: null };
+  }
+  const A = presentAnalyzer();
+  const ctx = A.createPromptContext(full);
+  if (A.detectOutputBudget(ctx)) {
+    return { text: full, applied: false, words: null };
+  }
+  const taskInfo = A.detectTaskType(ctx);
+  if ((taskInfo && taskInfo.type) === 'TRANSLATION' || taskInfo === 'TRANSLATION') {
+    return { text: full, applied: false, words: null };
+  }
+  const rootCore = typeof globalThis !== 'undefined' && globalThis.EcoPromptCore ? globalThis.EcoPromptCore : null;
+  const instantSolver = (rootCore && rootCore.solveInstantQuery)
+    || (typeof require === 'function' ? require('./instant').solveInstantQuery : null);
+  if (typeof instantSolver === 'function' && instantSolver(full)) {
+    return { text: full, applied: false, words: null };
+  }
+  return {
+    text: withWordBudget(full, entry.words),
+    applied: true,
+    words: entry.words
+  };
+}
+
+const RIGHT_SIZE_SKIP_TASKS = new Set([
+  'CODE_GENERATION',
+  'DEBUGGING',
+  'AGENTIC_TASK',
+  'AGENTIC_WORKFLOW',
+  'IMAGE_GENERATION'
+]);
+const SMALL_MODEL_TASKS = new Set([
+  'TEXT_SUMMARIZATION',
+  'SUMMARIZATION',
+  'TRANSLATION',
+  'QUESTION_ANSWERING'
+]);
+
+/**
+ * Send-time right-size advice (PLAN.md Step 27):
+ * - Silent for code, debugging, image, and agentic workflows.
+ * - Suggests lowering effort on simple prompts when thinking can be turned down.
+ * - Suggests a smaller model on summarization / translation / Q&A (or short
+ *   general prompts) using range-honest `savingClaim` (never claiming a
+ *   percentage when estimated ranges overlap).
+ */
+function rightSizeSuggestion(ctx) {
+  if (!ctx || !ctx.engine || !ctx.modelId) return null;
+  const task = ctx.taskTypeRaw || 'GENERAL';
+  if (RIGHT_SIZE_SKIP_TASKS.has(task)) return null;
+
+  const model = ctx.engine.getModel(ctx.modelId);
+  if (!model) return null;
+  const current = ctx.engine.estimateImpact(impactRequest(ctx));
+  if (!current) return null;
+
+  const activeEffort = ctx.effort || model.defaultEffort || 'standard';
+  const highEfforts = new Set(['standard', 'high', 'xhigh', 'max']);
+
+  // 1. Effort downshift on short simple prompts when model is not locked to 'always'.
+  if (ctx.inTokens <= 80 && model.isReasoning && model.thinking !== 'always' && highEfforts.has(activeEffort)) {
+    const targetEffort = model.thinking === 'optional' ? 'none' : 'low';
+    const lighter = ctx.engine.estimateImpact(impactRequest({ ...ctx, effort: targetEffort, thinkingOn: targetEffort !== 'none' }));
+    if (lighter && lighter.energy.wh < current.energy.wh * 0.75) {
+      const claim = savingClaim(lighter, current);
+      if (claim) {
+        const targetLabel = targetEffort === 'none' ? 'Instant (no thinking)' : 'Low effort';
+        const phrase = claim.claim === 'percent'
+          ? `uses ${savingPhrase(claim)}`
+          : 'probably uses less energy (ranges overlap)';
+        return {
+          kind: 'effort',
+          targetEffort,
+          claim,
+          headline: `Thinking is at ${activeEffort} effort — ${targetLabel} ${phrase} on this short prompt.`
+        };
+      }
+    }
+  }
+
+  // 2. Model right-sizing on small-model tasks (or short general prompts) when using a frontier/large/always-thinking model.
+  const isSmallTask = SMALL_MODEL_TASKS.has(task) || (task === 'GENERAL' && ctx.inTokens <= 80);
+  if (!isSmallTask || (model.sizeClass === 'Small' && model.thinking !== 'always')) return null;
+
+  const candidates = ctx.engine.listModels().filter((m) => m.sizeClass === 'Small' && m.id !== ctx.modelId);
+  if (!candidates.length) return null;
+  const cmp = ctx.engine.compareModels({
+    modelIds: [...candidates.map((m) => m.id), ctx.modelId],
+    inputTokens: ctx.inTokens,
+    outputTokens: ctx.outTokens,
+    options: impactOptions(ctx)
+  });
+  const best = cmp.results.find((r) => r.model.id !== ctx.modelId);
+  if (!best) return null;
+  const claim = savingClaim(best, current);
+  if (!claim) return null;
+  if (claim.claim === 'percent' && claim.percentage < SWITCH_MIN_PERCENT) return null;
+
+  const taskLabel = task.toLowerCase().replace(/^text_/, '').replace(/_/g, ' ');
+  const headline = claim.claim === 'percent'
+    ? `${best.model.name} handles ${taskLabel} for ${savingPhrase(claim)}.`
+    : `${best.model.name} probably uses less energy than ${model.name} here (estimated ranges overlap).`;
+
+  return {
+    kind: 'model',
+    model: best.model,
+    claim,
+    headline
+  };
+}
+
+/**
+ * Render a 1200x630 recap share card onto a 2D `<canvas>` and return its PNG
+ * data URL (PLAN.md Step 46). Zero network requests, zero external fonts.
+ */
+function drawRecapCard(canvas, {
+  title = 'Weekly AI Footprint Recap',
+  subtitle = '',
+  queries = 0,
+  energyPrimary = '',
+  energySecondary = '',
+  waterPrimary = '',
+  waterSecondary = '',
+  carbonPrimary = '',
+  carbonSecondary = '',
+  savingsLine = ''
+} = {}) {
+  if (!canvas || typeof canvas.getContext !== 'function') return null;
+  canvas.width = 1200;
+  canvas.height = 630;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#0B1120';
+  ctx.fillRect(0, 0, 1200, 630);
+
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(24, 24, 1152, 582);
+
+  ctx.fillStyle = '#10B981';
+  ctx.fillRect(56, 56, 14, 14);
+  ctx.font = '700 20px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText('ECOPROMPT COACH · LOCAL IMPACT RECAP', 82, 70);
+
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '800 40px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText(String(title).slice(0, 52), 56, 132);
+
+  if (subtitle) {
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '500 22px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(String(subtitle).slice(0, 88), 56, 172);
+  }
+
+  const cards = [
+    { label: 'QUERIES', p: formatCount(queries), s: 'tracked locally', accent: '#10B981' },
+    { label: 'ENERGY', p: energyPrimary || '0 Wh', s: energySecondary || '', accent: '#F59E0B' },
+    { label: 'WATER', p: waterPrimary || '0 mL', s: waterSecondary || '', accent: '#38BDF8' },
+    { label: 'CARBON', p: carbonPrimary || '0 g CO₂e', s: carbonSecondary || '', accent: '#A78BFA' }
+  ];
+
+  cards.forEach((c, idx) => {
+    const x = 56 + idx * 276;
+    const y = 216;
+    const w = 258;
+    const h = 230;
+    ctx.fillStyle = '#111C33';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = c.accent;
+    ctx.fillRect(x, y, w, 6);
+    ctx.font = '700 16px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(c.label, x + 20, y + 40);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '800 24px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(String(c.p).slice(0, 22), x + 20, y + 104);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '500 18px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(String(c.s).slice(0, 26), x + 20, y + 148);
+  });
+
+  if (savingsLine) {
+    ctx.fillStyle = '#064E3B';
+    ctx.fillRect(56, 474, 1088, 54);
+    ctx.fillStyle = '#A7F3D0';
+    ctx.font = '700 21px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(`🌱 ${String(savingsLine).slice(0, 86)}`, 76, 509);
+  }
+
+  ctx.fillStyle = '#64748B';
+  ctx.font = '500 17px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText('100% client-side · zero prompt text stored · moseskolleh.github.io/promptcoach', 56, 574);
+
+  return typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/png') : null;
 }
 
 const PresentModule = {
@@ -650,6 +890,10 @@ const PresentModule = {
   describeConversationTurn,
   explainImpact,
   CARRY_OVER_SUMMARY_PROMPT,
+  BUDGET_DIAL_MODES,
+  applyBudgetDial,
+  rightSizeSuggestion,
+  drawRecapCard,
   savingClaim,
   savingPercent,
   savingPhrase,

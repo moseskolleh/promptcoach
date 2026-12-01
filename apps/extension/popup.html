@@ -136,6 +136,8 @@
           </div>
         </div>
 
+        <p class="rightsize-banner card hidden" id="coach-rightsize"></p>
+
         <details class="why-drawer card" id="coach-why">
           <summary>Why this number? — Provenance</summary>
           <p class="why-line" id="why-model"></p>
@@ -143,6 +145,7 @@
           <p class="why-line hidden" id="why-thinking"></p>
           <p class="why-line" id="why-infra"></p>
           <p class="why-line hidden" id="why-clamp"></p>
+          <p class="why-line hidden" id="why-distribution"></p>
           <ul class="why-sources" id="why-sources"></ul>
         </details>
 
@@ -244,6 +247,33 @@
           <div class="observed-breakdown" id="observed-breakdown"></div>
         </div>
 
+        <div class="card observed-card hidden" id="savings-card">
+          <span class="period-label">Measured savings ledger</span>
+          <span class="observed-headline" id="savings-headline"></span>
+        </div>
+
+        <div class="card observed-card" id="goal-card">
+          <span class="period-label">Weekly footprint goal</span>
+          <select id="goal-select" class="select select-bordered" aria-label="Weekly energy goal"></select>
+          <span class="observed-detail hidden" id="goal-headline"></span>
+        </div>
+
+        <div class="card observed-card hidden" id="brevity-card">
+          <span class="period-label">Set-once brevity</span>
+          <span class="observed-headline" id="brevity-headline"></span>
+          <div class="observed-breakdown" id="brevity-actions">
+            <button type="button" class="btn btn-primary btn-compact" id="brevity-copy-btn">Copy brevity line &amp; mark set</button>
+            <button type="button" class="btn btn-secondary btn-compact" id="brevity-dismiss-btn">Later</button>
+          </div>
+          <div class="observed-breakdown" id="brevity-links"></div>
+        </div>
+
+        <div class="card observed-card hidden" id="calibration-card">
+          <span class="period-label">Personal output calibration</span>
+          <span class="observed-headline" id="calibration-headline"></span>
+          <button type="button" class="btn btn-secondary btn-compact" id="reset-calibration-btn">Reset calibration</button>
+        </div>
+
         <h2 class="section-title">Last 7 days — energy</h2>
         <div class="card chart-card">
           <div class="chart" id="week-chart"></div>
@@ -260,6 +290,8 @@
         </div>
 
         <div class="impact-actions">
+          <button type="button" class="btn btn-primary" id="save-recap-png-btn" title="Save a local PNG share card of this recap">Recap PNG</button>
+          <button type="button" class="btn btn-secondary" id="export-team-btn" title="Download an aggregate-only team summary (no per-query rows, no text, day granularity)">Team file</button>
           <button type="button" class="btn btn-secondary" id="export-csv-btn" title="Download every recorded query as CSV">Export CSV</button>
           <button type="button" class="btn btn-secondary" id="export-json-btn" title="Download every recorded query as JSON">Export JSON</button>
           <button type="button" class="btn btn-secondary" id="rescore-btn" title="Re-estimate stored queries with today's catalog">Re-score</button>

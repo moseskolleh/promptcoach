@@ -41,22 +41,22 @@ Full math + citations: **[docs/METHODOLOGY.md](docs/METHODOLOGY.md)**.
 
 | Directory | What it is |
 |---|---|
-| [`packages/core`](packages/core) | The shared engine, `ecoprompt` CLI & SDK wrapper (`withFootprint`): per-token energy model fitted from published benchmarks, active-parameter & tier estimators for unmeasured 2026 models, multi-turn cached/uncached bounds, offline `0 Wh` instant math/unit/time solver, provenance explainer, CJS + ESM + TypeScript typings. Zero dependencies (`npm test`). |
+| [`packages/core`](packages/core) | The shared engine, `ecoprompt` CLI, SDK wrapper (`withFootprint`), self-calibrating output estimator (`calibration.js`), and aggregate-only team rollup (`team.js`): per-token energy model fitted from published benchmarks, active-parameter & tier estimators for unmeasured 2026 models, unknown-generation lower bounds (`floorOnly`), multi-turn cached/uncached bounds, offline `0 Wh` instant solver, provenance explainer, CJS + ESM + TypeScript typings. Zero dependencies (`npm test`). |
 | [`packages/mcp`](packages/mcp) | Zero-dependency Model Context Protocol (MCP) stdio server exposing `estimate_footprint`, `coach_prompt`, `compare_models`, `instant_answer`, and `explain_number` to coding agents and assistants. |
-| [`apps/extension`](apps/extension) | Chrome/Firefox extension (MV3): live eco-grade pill on ChatGPT/Claude/Gemini/Copilot/Mistral/DeepSeek/Perplexity/Poe/Grok/Meta AI with **instant `0 Wh` local answers**, **attachment token detection**, **multi-turn conversation meter** (*Summarize & start fresh*), **one-click Apply + Undo**, **post-reply Receipts**, *"Why this number?"* provenance drawer, and personal impact dashboard. |
-| [`apps/web`](apps/web) | Responsive web app (static, no build step, works offline/`file://`): coach with instant `0 Wh` answers & *"Why this number?"* provenance drawer, model comparison, model explorer, prompt library, methodology digest, privacy policy. **[Live ↗](https://moseskolleh.github.io/promptcoach/)** |
+| [`apps/extension`](apps/extension) | Chrome/Firefox extension (MV3): live eco-grade pill on ChatGPT/Claude/Gemini/Copilot/Mistral/DeepSeek/Perplexity/Poe/Grok/Meta AI with **self-calibrating output estimates**, **per-site Budget Dial**, **send-time right-sizing**, **unknown-generation floors (`≥`)**, **instant `0 Wh` local answers**, **attachment detection**, **multi-turn conversation meter**, **one-click Apply + Undo**, **post-reply Receipts**, *"Why this number?"* drawer, and **Export team file**. |
+| [`apps/web`](apps/web) | Installable offline PWA (`manifest.webmanifest` + `sw.js` + Web Share Target `?text=`): coach with instant `0 Wh` answers, right-size advice & *"Why this number?"* drawer, model comparison, model explorer with static EU-style eco-label SVG badges (`labels/<model>.svg`), prompt library, **Zero-Backend Team & Personal History Rollup**, methodology digest, privacy policy. **[Live ↗](https://moseskolleh.github.io/promptcoach/)** |
 | [`apps/demo`](apps/demo) | Extension test playground: five mock chat interfaces (ChatGPT, Claude, Gemini, Grok, Meta AI) with fake streaming replies, file/screenshot attachment simulation (`📎`), stop/regenerate controls, slash menus, and an example-prompt bank. **[Live ↗](https://moseskolleh.github.io/promptcoach/demo/)** |
-| [`apps/mobile`](apps/mobile) | Mobile app **structure** (Expo/React Native skeleton, deliberately parked pending PWA share-target in Step 38). |
+| [`docs/legacy/mobile`](docs/legacy/mobile) | Archived React Native skeleton (replaced by the installable offline PWA + Web Share Target in `apps/web`, `PLAN.md` Step 38). |
 | [`PRIVACY.md`](PRIVACY.md) | Client-side-only privacy policy (hosted at `/privacy.html` for store review): zero network calls, zero telemetry, prompt/reply text never stored. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Step-by-step release history mapped to `PLAN.md`. |
-| [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) | Every formula, every factor, every source, every limitation. |
+| [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) | Every formula, every factor, every source, every limitation, and the `ecoprompt-team-v1` aggregation boundary. |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the pieces fit, and the product/startup roadmap. |
 | [`ROADMAP.md`](ROADMAP.md) | Hygiene, distribution, and governance checklist with verified status. |
 | [`PLAN.md`](PLAN.md) | Build plan v4: 46 steps from the 2026 catalog to the closed-loop coach. |
 | [`docs/RESEARCH-2026.md`](docs/RESEARCH-2026.md) | The 2026 evidence audit: what was verified, what collapsed under fact-checking, and the citations that must not be shipped. |
 | [`docs/CATALOG-REFRESH.md`](docs/CATALOG-REFRESH.md) | The monthly model-catalog refresh: which pages to check, how to record sources, and what CI refuses. |
 
-One engine, every surface: extension, web, CLI, SDK wrapper, and MCP server all
+One engine, every surface: extension, offline PWA, CLI, SDK wrapper, and MCP server all
 run the exact same `@ecoprompt/core` code and data, so the numbers always agree.
 
 ## Quick start
@@ -85,8 +85,8 @@ npx serve apps/web          # or run locally: open http://localhost:3000
 # — hosted at https://moseskolleh.github.io/promptcoach/demo/
 npx serve apps/demo         # or run locally: open http://localhost:3000
 
-# After editing packages/core, rebuild the apps' core bundle
-node scripts/sync-core.js
+# After editing packages/core, rebuild the apps' core bundle and static SVG eco-labels
+npm run sync
 ```
 
 ## The math in one breath
@@ -122,23 +122,20 @@ What is verified working, by running it rather than by reading it:
 
 | | |
 |---|---|
-| **Engine, CLI, SDK & MCP** | ✅ v2.2.0: 23 current 2026 models (estimated) + 23 reference entries, CJS + ESM exports, `ecoprompt` CLI, `withFootprint` OpenAI/Anthropic SDK wrapper, and `@ecoprompt/mcp` stdio server |
-| **Static & data gates** | ✅ **1,540+ static checks** across 52 scripts, 25 JSON files, 10 pages (`npm run check`), plus schema, 90d/365d freshness, single-version & citation gates (`npm run check:catalog`) |
-| **Browser E2E** | ✅ Zero-dependency headless Chrome E2E suite (`npm run test:browser`) verifying instant `0 Wh` answers, attachment detection, multi-turn context, *"Why this number?"* provenance, Apply + Undo & Receipts |
+| **Engine, CLI, SDK & MCP** | ✅ v2.2.0: 23 current 2026 models (estimated) + 23 reference entries, CJS + ESM exports, `ecoprompt` CLI, `withFootprint` OpenAI/Anthropic SDK wrapper, `@ecoprompt/mcp` stdio server, EWMA output calibration & `ecoprompt-team-v1` rollups |
+| **Static & data gates** | ✅ **1,600+ static checks** across scripts, JSON/webmanifest files, HTML pages & 23 SVG eco-labels (`npm run check`), plus schema, 90d/365d freshness, single-version & citation gates (`npm run check:catalog`) |
+| **Browser E2E** | ✅ Zero-dependency headless Chrome E2E suite (`npm run test:browser`) verifying Budget Dial, unknown-generation `≥` floors, instant `0 Wh` answers, attachments, multi-turn context, PWA share target, SVG labels & Team Rollup |
 | **CI** | ✅ Node 20 + 22 on `main` pushes and PRs, including bundle sync and browser E2E |
-| **Web app + demo + privacy** | ✅ Live on GitHub Pages (`/`, `/demo/`, `/privacy.html`), redeployed on every push to `main` |
+| **Offline PWA + eco-labels + demo** | ✅ Live on GitHub Pages (`/`, `/labels/<model>.svg`, `/demo/`, `/privacy.html`), installable offline via `sw.js` with Web Share Target intake |
 | **Chrome/Firefox extension** | ⚠️ Store-ready (`PRIVACY.md` + MV3 manifest at `2.2.0`), pending live-site selector verification (`lastVerified`) & store submission |
-| **Mobile app** | ⏸️ Parked skeleton (`apps/mobile`); PWA share-target planned first (Step 38) |
-| **Model catalog** | ✅ Current (`2026-10-20`, enforced by 90-day CI freshness gate); 2026 entries are honestly labelled ranges |
+| **Model catalog** | ✅ Current (`2026-10-20`, enforced by 90-day CI freshness gate); 2026 entries are honestly labelled ranges and newer generations render `≥` floors |
 
 Three things are worth knowing before you rely on a number:
 
-- **A model the catalog does not carry reports no match, rather than the
-  nearest older sibling.** Detection fails closed and the UI shows a documented
-  host default (with a clear note) instead of asserting a specific wrong model.
+- **A model generation newer than the catalog shows a lower bound (`≥`), never a point guess.** When a picker names a newer version (e.g. `Opus 5.6` or `GPT-7`), detection fails closed on `modelId` and renders at least its newest catalog predecessor's low bound (`floorOnly: true`).
 - **Long prompts return a lower bound, not an estimate.** The per-token fit is
   supported only to 10,000 input tokens; past 5× that the input term is held
-  flat and the result carries `energy.clamped` with a provisional grade.
+  flat and the result carries `energy.clamped` with a provisional `≥` grade.
 - **Only open-weight models are `measured`.** Closed hosted models are
   `benchmarked` or `estimated` — never presented as direct hardware telemetry.
   [METHODOLOGY §8](docs/METHODOLOGY.md#8-known-limitations-read-before-quoting-numbers)
@@ -146,9 +143,9 @@ Three things are worth knowing before you rely on a number:
   [RESEARCH-2026.md](docs/RESEARCH-2026.md) is the evidence audit behind it.
 
 **Next up** — verify the 10 live site adapters in authenticated sessions, submit
-the extension to Chrome Web Store & Firefox Add-ons, add personal EWMA output
-calibration (Step 21), the per-site Budget Dial (Step 24), and the PWA share
-target (Step 38). Full breakdown: [**ROADMAP.md**](ROADMAP.md)
+the extension to Chrome Web Store & Firefox Add-ons, add the savings ledger &
+set-once brevity card (Steps 26 & 28), and run the open-weight GPU validation
+study (Step 33). Full breakdown: [**ROADMAP.md**](ROADMAP.md)
 and [**PLAN.md**](PLAN.md).
 
 ## Provenance

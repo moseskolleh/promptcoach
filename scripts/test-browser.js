@@ -24,6 +24,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.woff2': 'font/woff2'
@@ -395,6 +396,18 @@ function buildExtensionPayload() {
             const result = await writer.rescore(bundled.engine);
             return { ok: true, result };
           }
+          if (msg.type === 'eco:resetCalibration') {
+            const result = await writer.resetCalibration();
+            return { ok: true, result };
+          }
+          if (msg.type === 'eco:saving') {
+            const result = await writer.recordSaving(msg.saving);
+            return { ok: true, result };
+          }
+          if (msg.type === 'eco:undoSaving') {
+            const result = await writer.undoSaving(msg.id);
+            return { ok: true, result };
+          }
           return { ok: false };
         },
         rows() {
@@ -638,25 +651,98 @@ async function main() {
           return document.querySelector('[data-demo-composer]').innerText.trim();
         })()`);
         assert.strictEqual(halved, 'Write an essay about Rome in 1000 words.');
+
+        // Step 24: Enable Budget Dial (≤100w) -> visibly appends budget on send when unbudgeted!
+        await claude.evalJs(`(() => {
+          const dialBtn = Array.from(document.querySelectorAll('.epc-dial-btn')).find((b) => b.textContent.includes('100w'));
+          dialBtn.click();
+          const c = document.querySelector('[data-demo-composer]');
+          c.textContent = 'Explain how ocean tides work.';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelector('[data-demo-send]').click();
+        })()`);
+        await claude.waitFor('window.__epcTestBridge.rows().length === 1');
+        const dialSent = await claude.evalJs(`({
+          userBubble: Array.from(document.querySelectorAll('.demo-msg-user .demo-bubble')).pop().innerText.trim(),
+          row: window.__epcTestBridge.rows()[0]
+        })`);
+        assert.match(dialSent.userBubble, /≤100 words/);
+        assert.strictEqual(dialSent.row.flags && dialSent.row.flags.budgetDial, 'brief');
+
+        // Step 31: Unknown newer generation in model picker ("Opus 5.6") -> shows "≥" floor grade!
+        await claude.evalJs(`(() => {
+          const picker = document.querySelector('[data-testid="model-selector-dropdown"]');
+          picker.textContent = 'Opus 5.6';
+          const c = document.querySelector('[data-demo-composer]');
+          c.textContent = 'Summarize the Industrial Revolution.';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await claude.waitFor('document.querySelector(".epc-pill-grade").textContent.startsWith("≥ ")');
+        const floorInfo = await claude.evalJs(`(() => {
+          if (getComputedStyle(document.querySelector('.epc-card')).display === 'none') {
+            document.querySelector('.epc-pill').click();
+          }
+          return {
+            grade: document.querySelector('.epc-pill-grade').textContent,
+            title: document.querySelector('.epc-card-title').textContent
+          };
+        })()`);
+        assert.match(floorInfo.grade, /^≥ [A-E]$/);
+        assert.match(floorInfo.title, /isn't in catalog yet: showing at least/);
+
+        // Step 28 + Step 44: Savings ledger recorded budget_dial action & Escape dismisses card with aria-expanded="false"!
+        const extA11yAndLedger = await claude.evalJs(`(() => {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          const ledger = window.__epcTestBridge.localStore['ledger:savings'];
+          return {
+            cardHidden: document.querySelector('.epc-card').hidden,
+            expanded: document.querySelector('.epc-pill').getAttribute('aria-expanded'),
+            ledgerEvents: ledger ? ledger.events : []
+          };
+        })()`);
+        assert.strictEqual(extA11yAndLedger.cardHidden, true);
+        assert.strictEqual(extA11yAndLedger.expanded, 'false');
+        assert.ok(extA11yAndLedger.ledgerEvents.some((e) => e.kind === 'budget_dial' && e.savedWh > 0));
       } finally {
         await claude.close();
       }
     });
 
-    await run('Web app: Coach + Compare + Instant 0 Wh + Why this number? drawer + privacy page render cleanly', async () => {
-      const page = await browser.newPage(`http://127.0.0.1:${port}/index.html`);
+    await run('Web app: Coach + PWA Share Target + A11y + QMC Distribution + PNG Recap + SVG Eco-Labels + Team Rollup', async () => {
+      // Step 38: PWA Share Target GET query params pre-fill Coach!
+      const page = await browser.newPage(`http://127.0.0.1:${port}/index.html?text=How+many+km+is+26.2+miles%3F`);
       try {
-        await page.waitFor('typeof window.EcoPromptCore === "object"');
-        await page.evalJs(`(() => {
-          const input = document.getElementById('prompt-input');
-          input.value = 'How many km is 26.2 miles?';
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-        })()`);
         await page.waitFor('!document.getElementById("instant-banner").classList.contains("hidden")');
+        const sharedVal = await page.evalJs('document.getElementById("prompt-input").value');
+        assert.strictEqual(sharedVal, 'How many km is 26.2 miles?');
         const instantAns = await page.evalJs('document.getElementById("instant-answer").textContent');
         assert.match(instantAns, /42\.16 km/);
-        const whyMethod = await page.evalJs('document.getElementById("why-method").textContent');
-        assert.ok(whyMethod.length > 10);
+        const whyDist = await page.evalJs('document.getElementById("why-distribution").textContent');
+        assert.match(whyDist, /QMC distribution \(P10–P90\):/);
+
+        // Step 44 + Step 46: Skip link, carousel pause toggle, arrow-key radiogroup, and <canvas> PNG recap card!
+        const a11yAndPng = await page.evalJs(`(() => {
+          const skipHref = document.querySelector('.skip-link').getAttribute('href');
+          const pauseBtn = document.getElementById('demo-pause-btn');
+          const beforePaused = pauseBtn.getAttribute('aria-pressed');
+          pauseBtn.click();
+          const afterPaused = pauseBtn.getAttribute('aria-pressed');
+          const rg = document.getElementById('reasoning-control');
+          rg.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+          const activeEffort = rg.querySelector('[aria-checked="true"]').dataset.effort;
+          const canvas = document.createElement('canvas');
+          const pngUrl = window.EcoPromptCore.drawRecapCard(canvas, {
+            title: 'E2E Recap Test',
+            queries: 12,
+            energyPrimary: '1 phone charge',
+            energySecondary: '15.0 Wh'
+          });
+          return { skipHref, beforePaused, afterPaused, activeEffort, pngPrefix: pngUrl.slice(0, 22) };
+        })()`);
+        assert.strictEqual(a11yAndPng.skipHref, '#coach');
+        assert.notStrictEqual(a11yAndPng.beforePaused, a11yAndPng.afterPaused);
+        assert.strictEqual(a11yAndPng.activeEffort, 'high');
+        assert.strictEqual(a11yAndPng.pngPrefix, 'data:image/png;base64,');
 
         await page.evalJs(`(() => {
           const input = document.getElementById('prompt-input');
@@ -666,8 +752,46 @@ async function main() {
         await page.waitFor('document.getElementById("instant-banner").classList.contains("hidden")');
         const taskLabel = await page.evalJs('document.getElementById("prompt-task-type").textContent');
         assert.match(taskLabel, /Image generation/);
+
+        // Step 42: Load 3 team files -> per-member table stays hidden (<5 privacy threshold), then 5 -> visible!
+        const rollupCheck = await page.evalJs(`(async () => {
+          const mkFile = (idx) => {
+            const payload = window.EcoPromptCore.buildTeamFile([{
+              ts: Date.UTC(2026, 10, 10 + idx, 12, 0, 0),
+              host: 'chatgpt.com',
+              modelId: window.EcoPromptCore.DEFAULT_MODEL_ID,
+              energyWh: 0.3,
+              waterMl: 0.7,
+              carbonG: 0.12,
+              grade: 'A'
+            }], { exportedDate: '2026-11-30', savingsWh: 1.5 });
+            return new File([JSON.stringify(payload)], 'team-' + idx + '.json', { type: 'application/json' });
+          };
+          await loadTeamJsonFiles([mkFile(1), mkFile(2), mkFile(3)]);
+          const hiddenAt3 = document.getElementById('team-contributors-wrap').classList.contains('hidden');
+          const summaryAt3 = document.getElementById('team-summary-text').textContent;
+          await loadTeamJsonFiles([mkFile(4), mkFile(5)]);
+          const visibleAt5 = !document.getElementById('team-contributors-wrap').classList.contains('hidden');
+          const rowsAt5 = document.querySelectorAll('#team-contributors-tbody tr').length;
+          return { hiddenAt3, summaryAt3, visibleAt5, rowsAt5 };
+        })()`);
+        assert.strictEqual(rollupCheck.hiddenAt3, true);
+        assert.match(rollupCheck.summaryAt3, /3 contributors/);
+        assert.match(rollupCheck.summaryAt3, /Avoided/);
+        assert.strictEqual(rollupCheck.visibleAt5, true);
+        assert.strictEqual(rollupCheck.rowsAt5, 5);
       } finally {
         await page.close();
+      }
+
+      // Step 39: Static EU-style SVG eco-label renders cleanly.
+      const svgPage = await browser.newPage(`http://127.0.0.1:${port}/labels/claude-sonnet-5-5.svg`);
+      try {
+        const svgText = await svgPage.evalJs('document.documentElement.textContent');
+        assert.match(svgText, /ECOPROMPT · AI ENERGY LABEL/);
+        assert.match(svgText, /Claude Sonnet 5\.5/);
+      } finally {
+        await svgPage.close();
       }
 
       const priv = await browser.newPage(`http://127.0.0.1:${port}/privacy.html`);

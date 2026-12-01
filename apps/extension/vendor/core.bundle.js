@@ -982,15 +982,18 @@ class ImpactEngine {
       // Thinking switched off (effort none) leaves a plain answer: a point.
       const rangeOnly = highTokens > 0;
       range = { lowWh: lowWh * taskMult, highWh: highWh * taskMult, rangeOnly, floor: false };
-      if (options.multiAgent === true) {
-        // Several agents answer at once and nobody documents how many: one
-        // agent's low end is all that is known, so the figure is a floor
-        // (PLAN.md Step 3).
+      if (options.multiAgent === true || options.floorOnly === true) {
+        // Several agents or an unknown newer generation: the catalog's low end
+        // is all that is known, so the figure is a floor (PLAN.md Steps 3 & 31).
         range = { lowWh: range.lowWh, highWh: null, rangeOnly: true, floor: true };
         energyWh = range.lowWh;
       } else if (rangeOnly) {
         energyWh = Math.sqrt(range.lowWh * range.highWh);
       }
+    } else if (options.floorOnly === true) {
+      const refLow = Math.max(0.001, energyWh * Math.max(0.2, 1 - relStd * 2));
+      range = { lowWh: refLow, highWh: null, rangeOnly: true, floor: true };
+      energyWh = refLow;
     }
     const energyKwh = energyWh / 1000;
     const scale = (value, wh) => (energyWh > 0 ? (value * wh) / energyWh : 0);
@@ -1494,11 +1497,11 @@ const FAMILY_MODES = {
 // Opus 5.6, Gemini 5, Grok 5, DeepSeek V5, Muse 2 (PLAN.md Step 6).
 const MODEL_LINES = [
   { family: 'openai', line: 'gpt', labels: [/\b(?:gpt|chatgpt)[\s-]?(\d+(?:\.\d+)?)(?![\d.])/gi], id: /^gpt-(\d+(?:\.\d+)?)(?=-|$)/ },
-  { family: 'anthropic', line: 'claude', labels: [/\bclaude[\s-]*(\d+(?:\.\d+)?)(?![\d.])/gi], id: claudeVersion(null) },
   { family: 'anthropic', line: 'opus', labels: lineLabels('opus'), id: claudeVersion('opus') },
   { family: 'anthropic', line: 'sonnet', labels: lineLabels('sonnet'), id: claudeVersion('sonnet') },
   { family: 'anthropic', line: 'haiku', labels: lineLabels('haiku'), id: claudeVersion('haiku') },
   { family: 'anthropic', line: 'fable', labels: lineLabels('fable'), id: claudeVersion('fable') },
+  { family: 'anthropic', line: 'claude', labels: [/\bclaude[\s-]*(\d+(?:\.\d+)?)(?![\d.])/gi], id: claudeVersion(null) },
   {
     family: 'google',
     line: 'gemini',
@@ -1561,25 +1564,33 @@ function patternIds() {
   return ids;
 }
 
-/** The newest version of each model line among the given catalog ids. */
+/** The newest version and catalog id of each model line among the given catalog ids. */
 function newestVersions(modelIds) {
   const newest = {};
+  const newestId = {};
   for (const line of MODEL_LINES) {
     for (const id of modelIds) {
       const m = line.id.exec(id);
       if (!m) continue;
       const v = parseVersion(m[1]);
-      if (!newest[line.line] || compareVersions(v, newest[line.line]) > 0) newest[line.line] = v;
+      const cmp = newest[line.line] ? compareVersions(v, newest[line.line]) : 1;
+      // On bare 'claude' version ties (5.5), prefer claude-sonnet-5-5 (the standard tier).
+      const preferTie = cmp === 0 && line.line === 'claude' && id.includes('sonnet');
+      if (cmp > 0 || preferTie) {
+        newest[line.line] = v;
+        newestId[line.line] = id;
+      }
     }
   }
-  return newest;
+  return { newest, newestId };
 }
 
 /**
  * The first label that names a later generation than the catalog's newest
- * in its line, or null. A line with no catalog version fails closed on any.
+ * in its line, along with the newest catalog id in that line for Step 31's
+ * lower-bound floor, or null. A line with no catalog version fails closed on any.
  */
-function laterGeneration(family, items, newest) {
+function laterGeneration(family, items, { newest, newestId }, idSet) {
   for (const line of MODEL_LINES) {
     if (line.family !== family) continue;
     for (const item of items) {
@@ -1587,7 +1598,17 @@ function laterGeneration(family, items, newest) {
         re.lastIndex = 0;
         for (const m of item.text.matchAll(re)) {
           const top = newest[line.line];
-          if (!top || compareVersions(parseVersion(m[1]), top) > 0) return item.text;
+          if (!top || compareVersions(parseVersion(m[1]), top) > 0) {
+            let floorModelId = newestId[line.line] || null;
+            if (line.line === 'gemini') {
+              if (/\bflash[\s-]*lite\b/i.test(item.text) && idSet.has('gemini-3.5-flash-lite')) {
+                floorModelId = 'gemini-3.5-flash-lite';
+              } else if (/\bflash\b/i.test(item.text) && idSet.has('gemini-3.8-flash')) {
+                floorModelId = 'gemini-3.8-flash';
+              }
+            }
+            return { text: item.text, line: line.line, floorModelId };
+          }
         }
       }
     }
@@ -1633,8 +1654,9 @@ function familyForHost(hostname) {
  * @param {string} [opts.family]  override the family (demo pages, unknown hosts)
  * @param {string[]} [opts.modelIds]  the catalog's ids, for the fail-closed
  *        check; defaults to the ids the detector itself can return
- * @returns {{modelId:string|null, effort:string|null, multiAgent:boolean,
- *            matchedText:string, source:string, unknownGeneration?:boolean}|null}
+ * @returns {{modelId:string|null, floorModelId?:string|null, line?:string,
+ *            effort:string|null, multiAgent:boolean, matchedText:string,
+ *            source:string, unknownGeneration?:boolean}|null}
  *          modelId null with an effort means a mode with no model of its own
  *          (claude.ai's "Extra high"); the caller pairs it with the site
  *          default. null means nothing on the page was recognised.
@@ -1651,11 +1673,20 @@ function detectModelFromLabels(hostname, labels, opts = {}) {
 
   // Fail closed first. A label naming a later generation than the catalog
   // carries must not fall through to an older, cheaper sibling or to a mode
-  // that implies one.
-  const newest = newestVersions(Array.isArray(opts.modelIds) ? opts.modelIds : patternIds());
-  const later = laterGeneration(family, items, newest);
+  // that implies one; instead it supplies floorModelId for Step 31's floor.
+  const knownIds = Array.isArray(opts.modelIds) ? opts.modelIds : patternIds();
+  const later = laterGeneration(family, items, newestVersions(knownIds), new Set(knownIds));
   if (later !== null) {
-    return { modelId: null, effort: null, multiAgent: false, matchedText: later, source: 'unknown-generation', unknownGeneration: true };
+    return {
+      modelId: null,
+      floorModelId: later.floorModelId,
+      line: later.line,
+      effort: null,
+      multiAgent: false,
+      matchedText: later.text,
+      source: 'unknown-generation',
+      unknownGeneration: true
+    };
   }
 
   let model = null;
@@ -2705,6 +2736,221 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = AnalyzerModule;
 }
 
+// ---- calibration.js ----
+// EcoPrompt Coach Core — Self-Calibrating Output Estimates (PLAN.md Step 21)
+//
+// Pre-send output length is the widest prior in per-query estimation. Once
+// the response observer (Step 18) measures real reply lengths (`outTokensObs`),
+// this module maintains a clipped EWMA of `log(observed / estimated)` per
+// (provider family × task type), entirely on-device with zero prompt text.
+//
+// Becomes active after 5 observed samples in a bucket and tracks median
+// absolute percentage error before vs. after calibration.
+'use strict';
+
+(function (root) {
+  const CALIBRATION_MIN_SAMPLES = 5;
+  const CALIBRATION_ALPHA = 0.3;
+  const CALIBRATION_CLIP_LOG = Math.log(4); // [0.25x, 4.0x] outlier guard
+  const CALIBRATION_MAX_PAIRS = 30;
+
+  function getCore() {
+    if (root && root.EcoPromptCore) return root.EcoPromptCore;
+    return require('./calculator');
+  }
+
+  function clampNum(v, lo, hi) {
+    return Math.min(hi, Math.max(lo, v));
+  }
+
+  function isPosNum(x) {
+    return typeof x === 'number' && Number.isFinite(x) && x > 0;
+  }
+
+  function resolveBucketFamily(hostOrFamily) {
+    const raw = String(hostOrFamily || '').trim().toLowerCase();
+    if (!raw) return 'default';
+    const Core = getCore();
+    if (Core && typeof Core.familyForHost === 'function') {
+      const fam = Core.familyForHost(raw);
+      if (fam) return fam;
+    }
+    return /^[\w.-]{1,40}$/.test(raw) ? raw : 'default';
+  }
+
+  function calibrationBucketKey(hostOrFamily, taskType) {
+    const fam = resolveBucketFamily(hostOrFamily);
+    const task = typeof taskType === 'string' && /^[\w-]{1,40}$/.test(taskType) ? taskType : 'GENERAL';
+    return `${fam}|${task}`;
+  }
+
+  function createCalibrationState() {
+    return { v: 1, buckets: {} };
+  }
+
+  function sanitizeCalibrationState(raw) {
+    if (!raw || typeof raw !== 'object' || raw.v !== 1 || !raw.buckets || typeof raw.buckets !== 'object') {
+      return createCalibrationState();
+    }
+    const buckets = {};
+    for (const [key, b] of Object.entries(raw.buckets)) {
+      if (!/^[\w.-]{1,40}\|[\w-]{1,40}$/.test(key) || !b || typeof b !== 'object') continue;
+      const samples = Number.isFinite(b.samples) && b.samples > 0 ? Math.round(b.samples) : 0;
+      const ewmaLog = typeof b.ewmaLog === 'number' && Number.isFinite(b.ewmaLog)
+        ? clampNum(b.ewmaLog, -CALIBRATION_CLIP_LOG, CALIBRATION_CLIP_LOG)
+        : 0;
+      if (!samples) continue;
+      const pairs = Array.isArray(b.pairs)
+        ? b.pairs
+            .filter((p) => Array.isArray(p) && isPosNum(p[0]) && isPosNum(p[1]))
+            .slice(-CALIBRATION_MAX_PAIRS)
+            .map((p) => [Math.round(p[0]), Math.round(p[1])])
+        : [];
+      buckets[key] = { samples, ewmaLog, pairs };
+    }
+    return { v: 1, buckets };
+  }
+
+  /**
+   * Incorporate one observed answer token count alongside its pre-send raw
+   * heuristic estimate (`outTokensEst`). Returns a new sanitized state.
+   */
+  function recordCalibrationSample(state, { host, family, taskType = 'GENERAL', outTokensEst, outTokensObs } = {}) {
+    const clean = sanitizeCalibrationState(state);
+    if (!isPosNum(outTokensEst) || !isPosNum(outTokensObs)) return clean;
+    const key = calibrationBucketKey(family || host, taskType);
+    const logRatio = clampNum(Math.log(outTokensObs / outTokensEst), -CALIBRATION_CLIP_LOG, CALIBRATION_CLIP_LOG);
+    const prev = clean.buckets[key];
+    const samples = (prev ? prev.samples : 0) + 1;
+    const ewmaLog = prev
+      ? (1 - CALIBRATION_ALPHA) * prev.ewmaLog + CALIBRATION_ALPHA * logRatio
+      : logRatio;
+    const pairs = [...(prev ? prev.pairs : []), [Math.round(outTokensEst), Math.round(outTokensObs)]]
+      .slice(-CALIBRATION_MAX_PAIRS);
+    return {
+      v: 1,
+      buckets: {
+        ...clean.buckets,
+        [key]: { samples, ewmaLog, pairs }
+      }
+    };
+  }
+
+  /**
+   * Look up the personal multiplier for `(family/host × taskType)`.
+   * Active once `samples >= CALIBRATION_MIN_SAMPLES` (5).
+   */
+  function calibrationFactor(state, { host, family, taskType = 'GENERAL' } = {}) {
+    const clean = sanitizeCalibrationState(state);
+    const key = calibrationBucketKey(family || host, taskType);
+    const bucket = clean.buckets[key];
+    if (!bucket) return { active: false, factor: 1, samples: 0, key };
+    if (bucket.samples < CALIBRATION_MIN_SAMPLES) {
+      return { active: false, factor: 1, samples: bucket.samples, key };
+    }
+    const factor = clampNum(Math.exp(bucket.ewmaLog), 0.25, 4);
+    return { active: true, factor, samples: bucket.samples, key };
+  }
+
+  /**
+   * Scale an analyzer `outputEstimate` (`{ estimated, min, max }`) when the
+   * bucket is calibrated and the prompt has no explicit length budget.
+   */
+  function applyOutputCalibration(outputEstimate, state, { host, family, taskType = 'GENERAL', explicitBudget = false } = {}) {
+    if (!outputEstimate || explicitBudget) return outputEstimate;
+    const cal = calibrationFactor(state, { host, family, taskType });
+    if (!cal.active) return outputEstimate;
+    const scaleTok = (n) => Math.max(1, Math.round(n * cal.factor));
+    return {
+      ...outputEstimate,
+      uncalibrated: outputEstimate.estimated,
+      estimated: scaleTok(outputEstimate.estimated),
+      min: scaleTok(outputEstimate.min),
+      max: scaleTok(outputEstimate.max),
+      calibrated: {
+        samples: cal.samples,
+        factor: cal.factor,
+        label: `calibrated to your last ${cal.samples} answers`
+      }
+    };
+  }
+
+  function median(nums) {
+    if (!nums.length) return 0;
+    const sorted = nums.slice().sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
+  /**
+   * Local accuracy summary across active buckets: median absolute percentage
+   * error of uncalibrated heuristic vs. calibrated personal estimate.
+   */
+  function calibrationAccuracy(state) {
+    const clean = sanitizeCalibrationState(state);
+    const beforeErrs = [];
+    const afterErrs = [];
+    let totalSamples = 0;
+    let activeBuckets = 0;
+
+    for (const bucket of Object.values(clean.buckets)) {
+      totalSamples += bucket.samples;
+      if (bucket.samples < CALIBRATION_MIN_SAMPLES || !bucket.pairs.length) continue;
+      activeBuckets += 1;
+      const factor = clampNum(Math.exp(bucket.ewmaLog), 0.25, 4);
+      for (const [est, obs] of bucket.pairs) {
+        if (obs <= 0) continue;
+        beforeErrs.push(Math.abs(est - obs) / obs);
+        afterErrs.push(Math.abs(est * factor - obs) / obs);
+      }
+    }
+
+    if (!activeBuckets || !afterErrs.length) {
+      return {
+        active: false,
+        activeBuckets: 0,
+        totalSamples,
+        maeBeforePct: null,
+        maeAfterPct: null,
+        headline: totalSamples > 0
+          ? `Learning your reply lengths (${totalSamples}/${CALIBRATION_MIN_SAMPLES} observed answers to activate)`
+          : null
+      };
+    }
+
+    const maeBeforePct = Math.round(median(beforeErrs) * 100);
+    const maeAfterPct = Math.round(median(afterErrs) * 100);
+    return {
+      active: true,
+      activeBuckets,
+      totalSamples,
+      maeBeforePct,
+      maeAfterPct,
+      headline: `Calibrated to ${totalSamples} observed answers · median error ${maeBeforePct}% → ${maeAfterPct}%`
+    };
+  }
+
+  const CalibrationModule = {
+    CALIBRATION_MIN_SAMPLES,
+    CALIBRATION_ALPHA,
+    calibrationBucketKey,
+    createCalibrationState,
+    sanitizeCalibrationState,
+    recordCalibrationSample,
+    calibrationFactor,
+    applyOutputCalibration,
+    calibrationAccuracy
+  };
+
+  if (root) {
+    root.EcoPromptCore = root.EcoPromptCore || {};
+    Object.assign(root.EcoPromptCore, CalibrationModule);
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = CalibrationModule;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
 // ---- conversions.js ----
 // EcoPrompt Coach Core — Relatable Conversions
 //
@@ -2977,6 +3223,326 @@ if (typeof globalThis !== 'undefined') {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = ConversionsModule;
 }
+
+// ---- distribution.js ----
+// EcoPrompt Coach Core — Deterministic QMC Uncertainty Engine (PLAN.md Step 30)
+//
+// Computes P10 / P50 / P90 energy, water, and carbon distributions plus a
+// normalized log-variance attribution across 5 independent sources of
+// inference uncertainty using 512 deterministic Halton sequence points:
+//   1. estimator      — tier/parameter estimator span or benchmark std
+//   2. thinking       — hidden chain-of-thought token prior span
+//   3. utilization    — server batching & load variance
+//   4. infrastructure — PUE / WUE / grid CIF uncertainty
+//   5. tokens         — tokenizer & pre-send output-length uncertainty
+'use strict';
+
+(function (root) {
+  const HALTON_N = 512;
+  const PRIMES = [2, 3, 5, 7, 11, 13];
+  const CACHE_LIMIT = 256;
+
+  // Acklam's rational approximation to the standard normal inverse CDF Φ⁻¹(p).
+  function normInv(p) {
+    const a1 = -39.69683028665376, a2 = 220.9460984245205, a3 = -275.9285104469687;
+    const a4 = 138.3577518672690, a5 = -30.66479806614716, a6 = 2.506628277459239;
+    const b1 = -54.47609879822406, b2 = 161.5858368580409, b3 = -155.6989798598866;
+    const b4 = 66.80131188771972, b5 = -13.28068155288572;
+    const c1 = -0.007784894002430293, c2 = -0.3223964580411365, c3 = -2.400758277161838;
+    const c4 = -2.549732539343734, c5 = 4.374664141464968, c6 = 2.938163982698783;
+    const d1 = 0.007784695709041462, d2 = 0.3224671290700398, d3 = 2.445134137142996;
+    const d4 = 3.754408661907416;
+    const pLow = 0.02425;
+    const pHigh = 1 - pLow;
+    if (p < pLow) {
+      const q = Math.sqrt(-2 * Math.log(p));
+      return (((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6) /
+        ((((d1 * q + d2) * q + d3) * q + d4) * q + 1);
+    }
+    if (p <= pHigh) {
+      const q = p - 0.5;
+      const r = q * q;
+      return (((((a1 * r + a2) * r + a3) * r + a4) * r + a5) * r + a6) * q /
+        (((((b1 * r + b2) * r + b3) * r + b4) * r + b5) * r + 1);
+    }
+    const q = Math.sqrt(-2 * Math.log(1 - p));
+    return -(((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6) /
+      ((((d1 * q + d2) * q + d3) * q + d4) * q + 1);
+  }
+
+  function halton(index, base) {
+    let result = 0;
+    let f = 1 / base;
+    let i = index;
+    while (i > 0) {
+      result += f * (i % base);
+      i = Math.floor(i / base);
+      f /= base;
+    }
+    return result;
+  }
+
+  // Precompute deterministic Halton uniforms U[dim][i] and standard normals Z[dim][i] once.
+  const HALTON_U = PRIMES.map((base) => {
+    const arr = new Float64Array(HALTON_N);
+    for (let i = 0; i < HALTON_N; i++) arr[i] = halton(i + 1, base);
+    return arr;
+  });
+  const HALTON_Z = HALTON_U.map((uArr) => {
+    const zArr = new Float64Array(HALTON_N);
+    for (let i = 0; i < HALTON_N; i++) zArr[i] = normInv(uArr[i]);
+    return zArr;
+  });
+
+  const DRIVER_MESSAGES = Object.freeze({
+    estimator: 'Most of this uncertainty comes from unmeasured model architecture and tier spread.',
+    thinking: 'Most of this uncertainty is how many hidden reasoning tokens the model spends.',
+    utilization: "Most of this uncertainty is how busy the provider's servers were (batch size & load).",
+    infrastructure: 'Most of this uncertainty comes from data-center cooling, PUE, and grid carbon mix.',
+    tokens: 'Most of this uncertainty is how long the generated reply will be before you send.'
+  });
+
+  const distCache = new Map();
+
+  function bucketToken(n) {
+    const x = Math.max(0, Math.round(Number(n) || 0));
+    if (x <= 32) return x;
+    if (x <= 500) return Math.round(x / 5) * 5;
+    if (x <= 5000) return Math.round(x / 25) * 25;
+    return Math.round(x / 100) * 100;
+  }
+
+  function varianceOf(arr) {
+    let sum = 0;
+    for (let i = 0; i < arr.length; i++) sum += arr[i];
+    const mean = sum / arr.length;
+    let sq = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const d = arr[i] - mean;
+      sq += d * d;
+    }
+    return sq / arr.length;
+  }
+
+  function quantileSorted(sorted, q) {
+    const pos = (sorted.length - 1) * q;
+    const lo = Math.floor(pos);
+    const hi = Math.ceil(pos);
+    if (lo === hi) return sorted[lo];
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+  }
+
+  function roundSharesTo100(weights) {
+    const keys = Object.keys(weights);
+    const raw = keys.map((k) => ({ key: k, exact: weights[k] * 100 }));
+    const floored = raw.map((r) => ({ ...r, int: Math.floor(r.exact), rem: r.exact - Math.floor(r.exact) }));
+    let remainder = 100 - floored.reduce((acc, r) => acc + r.int, 0);
+    floored.sort((a, b) => b.rem - a.rem);
+    for (let i = 0; i < remainder; i++) {
+      floored[i % floored.length].int += 1;
+    }
+    const out = {};
+    for (const r of floored) out[r.key] = r.int;
+    return out;
+  }
+
+  /**
+   * Run a 512-point deterministic Halton QMC simulation around `estimateImpact`.
+   * Cached per `(modelId × bucketed tokens × options)` so calls take << 2 ms.
+   */
+  function estimateDistribution(engine, params = {}) {
+    if (!engine || typeof engine.estimateImpact !== 'function') return null;
+    const opts = params.options || {};
+    const inTok = bucketToken(params.inputTokens);
+    const outTok = bucketToken(params.outputTokens);
+    const cacheKey = [
+      params.modelId || '',
+      inTok,
+      outTok,
+      opts.reasoningEffort || '',
+      opts.thinkingOn ? 1 : 0,
+      opts.multiAgent ? 1 : 0,
+      opts.floorOnly ? 1 : 0,
+      opts.regionKey || '',
+      opts.includeEmbodied === false ? 0 : 1,
+      opts.taskMultiplier || 1,
+      opts.exactUsage ? 1 : 0,
+      opts.calibrated ? 1 : 0,
+      opts.isCode ? 1 : 0
+    ].join('|');
+
+    if (distCache.has(cacheKey)) {
+      return distCache.get(cacheKey);
+    }
+
+    const base = engine.estimateImpact({
+      modelId: params.modelId,
+      inputTokens: params.inputTokens,
+      outputTokens: params.outputTokens,
+      options: opts
+    });
+    if (!base) return null;
+
+    // 1. Estimator / benchmark spread (log-centered at 0 so median factor = 1.0)
+    let sigmaEstimator = 0.14;
+    let sigmaThinking = 0;
+    let baseCenterWh = base.energy.wh;
+
+    if (base.estimate && base.energy.range) {
+      const lowWh = Math.max(1e-6, base.energy.range.lowWh);
+      const highWh = base.energy.range.highWh !== null
+        ? Math.max(lowWh * 1.05, base.energy.range.highWh)
+        : lowWh * 4.0;
+      baseCenterWh = Math.sqrt(lowWh * highWh);
+      const totalHalfLog = 0.5 * Math.log(highWh / lowWh);
+      const think = base.estimate.thinkingTokens;
+      if (think && think.highTokens > 0) {
+        const visOut = Math.max(1, Number(params.outputTokens) || 1);
+        const thinkRatio = Math.log(1 + think.highTokens / visOut);
+        const share = Math.min(0.82, Math.max(0.25, thinkRatio / (thinkRatio + 1.1)));
+        sigmaThinking = (totalHalfLog * Math.sqrt(share)) / 1.28155;
+        sigmaEstimator = (totalHalfLog * Math.sqrt(1 - share)) / 1.28155;
+      } else {
+        sigmaEstimator = Math.max(0.08, totalHalfLog / 1.28155);
+      }
+    } else if (base.energy.confidence) {
+      const minWh = Math.max(1e-6, base.energy.confidence.minWh);
+      const maxWh = Math.max(minWh * 1.02, base.energy.confidence.maxWh);
+      sigmaEstimator = Math.max(0.05, Math.log(maxWh / minWh) / (2 * 1.64485));
+    }
+
+    // 2. Batching / utilization (median 1.0; narrower at measured benchmark points when exactUsage is true)
+    const sigmaUtil = opts.exactUsage ? 0.12 : 0.28;
+
+    // 3. Infrastructure PUE / WUE / CIF uncertainty
+    const sigmaInfra = base.factors && base.factors.hostProxyOf ? 0.14 : 0.08;
+
+    // 4. Tokenization & pre-send output-length error
+    const inSigma = opts.exactUsage ? 0 : (opts.isCode ? 0.14 : 0.09);
+    const outSigma = opts.exactUsage ? 0 : (opts.calibrated ? 0.14 : 0.30);
+    const outShare = base.energy.wh > 0
+      ? Math.min(0.95, Math.max(0.15, (base.energy.breakdown.outputWh || 0) / base.energy.wh))
+      : 0.7;
+    const sigmaTokens = Math.sqrt(
+      Math.pow((1 - outShare) * inSigma, 2) + Math.pow(outShare * outSigma, 2)
+    );
+
+    const logEst = new Float64Array(HALTON_N);
+    const logThink = new Float64Array(HALTON_N);
+    const logUtil = new Float64Array(HALTON_N);
+    const logInfra = new Float64Array(HALTON_N);
+    const logTok = new Float64Array(HALTON_N);
+    const samplesWh = new Float64Array(HALTON_N);
+
+    const z0 = HALTON_Z[0];
+    const z1 = HALTON_Z[1];
+    const z2 = HALTON_Z[2];
+    const z3 = HALTON_Z[3];
+    const z4 = HALTON_Z[4];
+
+    for (let i = 0; i < HALTON_N; i++) {
+      const e0 = z0[i] * sigmaEstimator;
+      const e1 = z1[i] * sigmaThinking;
+      const e2 = z2[i] * sigmaUtil;
+      const e3 = z3[i] * sigmaInfra;
+      const e4 = z4[i] * sigmaTokens;
+      logEst[i] = e0;
+      logThink[i] = e1;
+      logUtil[i] = e2;
+      logInfra[i] = e3;
+      logTok[i] = e4;
+      samplesWh[i] = baseCenterWh * Math.exp(e0 + e1 + e2 + e3 + e4);
+    }
+
+    const sortedWh = Float64Array.from(samplesWh).sort();
+    const p10Wh = quantileSorted(sortedWh, 0.10);
+    const p50Wh = quantileSorted(sortedWh, 0.50);
+    const p90Wh = quantileSorted(sortedWh, 0.90);
+    let sumWh = 0;
+    for (let i = 0; i < HALTON_N; i++) sumWh += samplesWh[i];
+    const meanWh = sumWh / HALTON_N;
+
+    const waterPerWh = base.energy.wh > 0 ? base.water.ml / base.energy.wh : 0;
+    const carbonPerWh = base.energy.wh > 0 ? base.carbon.grams / base.energy.wh : 0;
+
+    const rawVars = {
+      estimator: varianceOf(logEst),
+      thinking: varianceOf(logThink),
+      utilization: varianceOf(logUtil),
+      infrastructure: varianceOf(logInfra),
+      tokens: varianceOf(logTok)
+    };
+    const totalVar = Object.values(rawVars).reduce((a, b) => a + b, 0) || 1;
+    const fractions = {};
+    for (const [k, v] of Object.entries(rawVars)) {
+      fractions[k] = v / totalVar;
+    }
+    const percentages = roundSharesTo100(fractions);
+
+    let topDriver = 'utilization';
+    let topVal = -1;
+    for (const [k, v] of Object.entries(fractions)) {
+      if (v > topVal) {
+        topVal = v;
+        topDriver = k;
+      }
+    }
+
+    const lowGrade = engine.gradeFor(p10Wh).grade;
+    const highGrade = engine.gradeFor(p90Wh).grade;
+    const gradeSpan = lowGrade === highGrade ? lowGrade : `${lowGrade}–${highGrade}`;
+
+    const result = {
+      samples: HALTON_N,
+      energy: { p10Wh, p50Wh, p90Wh, meanWh },
+      water: {
+        p10Ml: p10Wh * waterPerWh,
+        p50Ml: p50Wh * waterPerWh,
+        p90Ml: p90Wh * waterPerWh
+      },
+      carbon: {
+        p10G: p10Wh * carbonPerWh,
+        p50G: p50Wh * carbonPerWh,
+        p90G: p90Wh * carbonPerWh
+      },
+      gradeSpan,
+      attribution: {
+        fractions,
+        percentages,
+        primaryDriver: topDriver,
+        summary: DRIVER_MESSAGES[topDriver]
+      }
+    };
+
+    if (distCache.size >= CACHE_LIMIT) {
+      const oldest = distCache.keys().next().value;
+      distCache.delete(oldest);
+    }
+    distCache.set(cacheKey, result);
+    return result;
+  }
+
+  const DistributionModule = {
+    HALTON_N,
+    estimateDistribution
+  };
+
+  // Attach convenience method directly onto ImpactEngine.prototype when loaded.
+  const CoreRef = (root && root.EcoPromptCore) || (typeof require === 'function' ? require('./calculator') : null);
+  if (CoreRef && CoreRef.ImpactEngine && !CoreRef.ImpactEngine.prototype.estimateDistribution) {
+    CoreRef.ImpactEngine.prototype.estimateDistribution = function (params) {
+      return estimateDistribution(this, params);
+    };
+  }
+
+  if (root) {
+    root.EcoPromptCore = root.EcoPromptCore || {};
+    Object.assign(root.EcoPromptCore, DistributionModule);
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = DistributionModule;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
 
 // ---- instant.js ----
 // EcoPrompt Coach Core — Instant Zero-AI Answers (PLAN.md Step 25)
@@ -3512,6 +4078,273 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
+// ---- ledger.js ----
+// EcoPrompt Coach Core — Set-Once Brevity & Measured Savings Ledger
+// (PLAN.md Steps 26 & 28)
+//
+// Counts energy/water/carbon savings STRICTLY from measured user actions:
+//   • 'apply'         — one-click coach action applied in composer (minus Undo)
+//   • 'budget_dial'   — opt-in Budget Dial cap applied on send
+//   • 'instant'       — 0 Wh local instant answer used instead of an LLM call
+//   • 'brevity_setup' — measured post-setup drop from Set-Once Brevity
+//
+// Never credits assumed behavior. Every logged counterfactual reconciles
+// identically with `totalWh`.
+'use strict';
+
+(function (root) {
+  const ALLOWED_ACTION_KINDS = Object.freeze(['apply', 'budget_dial', 'instant', 'brevity_setup']);
+  const LEDGER_MAX_EVENTS = 500;
+
+  const BREVITY_INSTRUCTION_LINE =
+    'Be concise and direct by default; skip filler and preamble unless asked for detail.';
+
+  const BREVITY_SITES = Object.freeze([
+    Object.freeze({
+      id: 'chatgpt',
+      name: 'ChatGPT Custom Instructions',
+      url: 'https://chatgpt.com/#settings/Personalization'
+    }),
+    Object.freeze({
+      id: 'claude',
+      name: 'Claude Profile Preferences',
+      url: 'https://claude.ai/settings/profile'
+    }),
+    Object.freeze({
+      id: 'gemini',
+      name: 'Gemini Saved Info',
+      url: 'https://gemini.google.com/saved-info'
+    })
+  ]);
+
+  const WEEKLY_GOALS = Object.freeze({
+    off: Object.freeze({ id: 'off', label: 'No weekly goal', limitWh: null }),
+    '5_phones': Object.freeze({ id: '5_phones', label: '≤ 5 phone charges / week (75 Wh)', limitWh: 75 }),
+    '1_kettle': Object.freeze({ id: '1_kettle', label: '≤ 1 kettle boil / week (110 Wh)', limitWh: 110 }),
+    '10_phones': Object.freeze({ id: '10_phones', label: '≤ 10 phone charges / week (150 Wh)', limitWh: 150 }),
+    '2_kettles': Object.freeze({ id: '2_kettles', label: '≤ 2 kettle boils / week (220 Wh)', limitWh: 220 })
+  });
+
+  function isPosFinite(x) {
+    return typeof x === 'number' && Number.isFinite(x) && x > 0;
+  }
+
+  function isNonNegFinite(x) {
+    return typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  }
+
+  function median(nums) {
+    if (!nums.length) return 0;
+    const sorted = nums.slice().sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
+  /**
+   * Step 26: Set-Once Brevity card state & before/after receipt verification.
+   * Compares median observed output over `windowSize` (10) answers before
+   * `brevitySetAt` vs. `windowSize` answers after.
+   */
+  function compareBrevityBeforeAfter(rows, { brevitySetAt = null, dismissed = false, windowSize = 10 } = {}) {
+    const observed = (Array.isArray(rows) ? rows : [])
+      .filter((r) => r && Number.isFinite(r.ts) && isPosFinite(r.outTokensObs))
+      .slice()
+      .sort((a, b) => a.ts - b.ts);
+
+    if (!brevitySetAt) {
+      if (dismissed || observed.length < windowSize) {
+        return {
+          status: 'hidden',
+          observedCount: observed.length,
+          showSetupCard: false,
+          pctShorter: null,
+          headline: null
+        };
+      }
+      return {
+        status: 'offer',
+        observedCount: observed.length,
+        showSetupCard: true,
+        pctShorter: null,
+        headline: 'Add one line to your chat profile to shorten every future reply automatically.'
+      };
+    }
+
+    const before = observed.filter((r) => r.ts < brevitySetAt).slice(-windowSize);
+    const after = observed.filter((r) => r.ts >= brevitySetAt).slice(0, windowSize);
+    if (before.length < windowSize || after.length < windowSize) {
+      return {
+        status: 'measuring',
+        observedCount: observed.length,
+        beforeCount: before.length,
+        afterCount: after.length,
+        showSetupCard: false,
+        pctShorter: null,
+        headline: `Measuring your brevity rule (${after.length}/${windowSize} post-setup answers observed).`
+      };
+    }
+
+    const medianBefore = median(before.map((r) => r.outTokensObs));
+    const medianAfter = median(after.map((r) => r.outTokensObs));
+    const pctShorter = medianBefore > 0
+      ? Math.round((1 - medianAfter / medianBefore) * 100)
+      : 0;
+
+    return {
+      status: 'verified',
+      observedCount: observed.length,
+      medianBefore: Math.round(medianBefore),
+      medianAfter: Math.round(medianAfter),
+      pctShorter,
+      showSetupCard: false,
+      headline: pctShorter > 0
+        ? `Your answers got ${pctShorter}% shorter since you set this (${Math.round(medianBefore)} → ${Math.round(medianAfter)} median tokens).`
+        : `Post-setup median reply length: ${Math.round(medianAfter)} tokens (was ${Math.round(medianBefore)}).`
+    };
+  }
+
+  function createSavingsLedger() {
+    return {
+      v: 1,
+      archivedWh: 0,
+      archivedByKind: { apply: 0, budget_dial: 0, instant: 0, brevity_setup: 0 },
+      events: []
+    };
+  }
+
+  function sanitizeSavingsLedger(raw) {
+    if (!raw || typeof raw !== 'object' || raw.v !== 1) return createSavingsLedger();
+    const archivedByKind = { apply: 0, budget_dial: 0, instant: 0, brevity_setup: 0 };
+    if (raw.archivedByKind && typeof raw.archivedByKind === 'object') {
+      for (const k of ALLOWED_ACTION_KINDS) {
+        if (isNonNegFinite(raw.archivedByKind[k])) archivedByKind[k] = raw.archivedByKind[k];
+      }
+    }
+    const archivedWh = Object.values(archivedByKind).reduce((a, b) => a + b, 0);
+    const events = Array.isArray(raw.events)
+      ? raw.events
+          .filter((e) => e && typeof e === 'object' && ALLOWED_ACTION_KINDS.includes(e.kind) && isPosFinite(e.savedWh) && Number.isFinite(e.ts))
+          .map((e) => ({
+            id: typeof e.id === 'string' && /^[\w-]{1,48}$/.test(e.id) ? e.id : `sv_${Math.round(e.ts)}`,
+            ts: Math.round(e.ts),
+            kind: e.kind,
+            savedWh: e.savedWh
+          }))
+      : [];
+    return { v: 1, archivedWh, archivedByKind, events };
+  }
+
+  /**
+   * Record one measured counterfactual saving. When `enabled === false`, returns
+   * the ledger unchanged so turning recording/actions off stops ledger growth.
+   */
+  function recordActionSaving(ledger, { id, ts = Date.now(), kind, savedWh, enabled = true } = {}) {
+    const clean = sanitizeSavingsLedger(ledger);
+    if (!enabled || !ALLOWED_ACTION_KINDS.includes(kind) || !isPosFinite(savedWh)) {
+      return clean;
+    }
+    const entryId = typeof id === 'string' && /^[\w-]{1,48}$/.test(id)
+      ? id
+      : `sv_${Math.round(ts)}_${clean.events.length + 1}`;
+    const allEvents = [...clean.events, { id: entryId, ts: Math.round(ts), kind, savedWh }];
+    const archivedByKind = { ...clean.archivedByKind };
+    while (allEvents.length > LEDGER_MAX_EVENTS) {
+      const oldest = allEvents.shift();
+      archivedByKind[oldest.kind] += oldest.savedWh;
+    }
+    const archivedWh = Object.values(archivedByKind).reduce((a, b) => a + b, 0);
+    return {
+      v: 1,
+      archivedWh,
+      archivedByKind,
+      events: allEvents
+    };
+  }
+
+  /** Remove a specific logged action saving (e.g. when the user clicks Undo). */
+  function undoActionSaving(ledger, id) {
+    const clean = sanitizeSavingsLedger(ledger);
+    if (!id) return clean;
+    return {
+      ...clean,
+      events: clean.events.filter((e) => e.id !== id)
+    };
+  }
+
+  function summarizeSavingsLedger(ledger, { fromMs = null, converters = null, periodLabel = 'all time' } = {}) {
+    const clean = sanitizeSavingsLedger(ledger);
+    const byKind = {
+      apply: fromMs === null ? clean.archivedByKind.apply : 0,
+      budget_dial: fromMs === null ? clean.archivedByKind.budget_dial : 0,
+      instant: fromMs === null ? clean.archivedByKind.instant : 0,
+      brevity_setup: fromMs === null ? clean.archivedByKind.brevity_setup : 0
+    };
+    let count = 0;
+    for (const e of clean.events) {
+      if (fromMs !== null && e.ts < fromMs) continue;
+      byKind[e.kind] += e.savedWh;
+      count += 1;
+    }
+    const totalWh = Object.values(byKind).reduce((a, b) => a + b, 0);
+    const rel = converters && typeof converters.energy === 'function' && totalWh > 0
+      ? converters.energy(totalWh)
+      : null;
+    const headline = totalWh > 0
+      ? (rel ? `You've avoided ${rel.primary} (${rel.secondary}) ${periodLabel}.` : `You've avoided ${totalWh.toFixed(2)} Wh ${periodLabel}.`)
+      : null;
+    return {
+      totalWh,
+      actionsCount: count,
+      byKind,
+      headline
+    };
+  }
+
+  function evaluateWeeklyGoal(weekEnergyWh, goalKey = 'off') {
+    const goal = WEEKLY_GOALS[goalKey] || WEEKLY_GOALS.off;
+    if (!goal.limitWh) {
+      return { active: false, goalKey: 'off', label: goal.label, limitWh: null, usedWh: weekEnergyWh || 0, pct: 0, withinGoal: true, headline: null };
+    }
+    const usedWh = Math.max(0, Number(weekEnergyWh) || 0);
+    const pct = Math.round((usedWh / goal.limitWh) * 100);
+    const withinGoal = usedWh <= goal.limitWh;
+    return {
+      active: true,
+      goalKey: goal.id,
+      label: goal.label,
+      limitWh: goal.limitWh,
+      usedWh,
+      pct,
+      withinGoal,
+      headline: withinGoal
+        ? `${pct}% of your weekly budget used (${goal.label})`
+        : `${pct}% of your weekly budget (${goal.label} exceeded)`
+    };
+  }
+
+  const LedgerModule = {
+    ALLOWED_ACTION_KINDS,
+    BREVITY_INSTRUCTION_LINE,
+    BREVITY_SITES,
+    WEEKLY_GOALS,
+    compareBrevityBeforeAfter,
+    createSavingsLedger,
+    sanitizeSavingsLedger,
+    recordActionSaving,
+    undoActionSaving,
+    summarizeSavingsLedger,
+    evaluateWeeklyGoal
+  };
+
+  if (root) {
+    root.EcoPromptCore = root.EcoPromptCore || {};
+    Object.assign(root.EcoPromptCore, LedgerModule);
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = LedgerModule;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
 // ---- present.js ----
 // EcoPrompt Coach Core — Presentation (PLAN.md Step 13)
 //
@@ -3546,8 +4379,8 @@ const GRADE_COLORS = Object.freeze({
   E: '#EF4444'
 });
 
-/** Each grade as a dot, for places that hold text only (a <select>). */
-const GRADE_DOTS = Object.freeze({ A: '🟢', B: '🟢', C: '🟡', D: '🟠', E: '🔴' });
+/** Each grade as a distinct shape/dot, so A and B differ without colour alone (PLAN.md Step 44). */
+const GRADE_DOTS = Object.freeze({ A: '🟢', B: '🟩', C: '🟡', D: '🟠', E: '🔴' });
 
 function gradeColor(grade) {
   return GRADE_COLORS[grade] || null;
@@ -3778,7 +4611,7 @@ function savingPhrase(claim) {
  */
 function impactOptions(inputs = {}) {
   const tm = Number(inputs.taskMultiplier);
-  return {
+  const opts = {
     taskMultiplier: Number.isFinite(tm) && tm > 0 ? tm : 1,
     reasoningEffort: inputs.effort || undefined,
     thinkingOn: inputs.thinkingOn === true,
@@ -3786,6 +4619,8 @@ function impactOptions(inputs = {}) {
     regionKey: inputs.region && inputs.region !== 'default' ? inputs.region : undefined,
     includeEmbodied: inputs.embodied !== false
   };
+  if (inputs.floorOnly === true) opts.floorOnly = true;
+  return opts;
 }
 
 /**
@@ -4131,6 +4966,24 @@ function explainImpact(impact, engine = null) {
     }];
   }
 
+  let distributionLine = null;
+  if (engine && typeof engine.estimateDistribution === 'function' && impact.tokens) {
+    const dist = engine.estimateDistribution({
+      modelId: impact.model.id,
+      inputTokens: impact.tokens.input,
+      outputTokens: impact.tokens.output,
+      options: {
+        reasoningEffort: f.reasoningEffort,
+        includeEmbodied: f.embodiedFactor > 1
+      }
+    });
+    if (dist) {
+      distributionLine =
+        `QMC distribution (P10–P90): ${formatWhRange(dist.energy.p10Wh, dist.energy.p90Wh)} (median ${formatWh(dist.energy.p50Wh)}, grade ${dist.gradeSpan}). ` +
+        dist.attribution.summary;
+    }
+  }
+
   return {
     figureText: desc.whText,
     gradeText: desc.gradeText,
@@ -4139,9 +4992,229 @@ function explainImpact(impact, engine = null) {
     thinkingLine,
     infraLine,
     clampLine,
+    distributionLine,
     noteReason: desc.noteReason,
     sources
   };
+}
+
+// ---------------------------------------------------------------------------
+// Budget Dial (PLAN.md Step 24) + Send-Time Right-Sizing (PLAN.md Step 27)
+// ---------------------------------------------------------------------------
+
+const BUDGET_DIAL_MODES = Object.freeze({
+  off: Object.freeze({ id: 'off', label: 'Off', words: null }),
+  brief: Object.freeze({ id: 'brief', label: 'Brief (≤100w)', words: 100 }),
+  standard: Object.freeze({ id: 'standard', label: 'Standard (≤250w)', words: 250 }),
+  detailed: Object.freeze({ id: 'detailed', label: 'Detailed (≤500w)', words: 500 })
+});
+
+/**
+ * Apply the opt-in Budget Dial to a prompt before send (PLAN.md Step 24).
+ * Never double-budgets a prompt that already carries a length instruction,
+ * never modifies fenced code or translations, and skips instant 0 Wh queries.
+ */
+function applyBudgetDial(text, mode = 'off') {
+  const full = String(text || '');
+  const entry = BUDGET_DIAL_MODES[mode];
+  if (!entry || !entry.words || !full.trim() || /^\/\w*$/.test(full.trim())) {
+    return { text: full, applied: false, words: null };
+  }
+  if (/```/.test(full)) {
+    return { text: full, applied: false, words: null };
+  }
+  const A = presentAnalyzer();
+  const ctx = A.createPromptContext(full);
+  if (A.detectOutputBudget(ctx)) {
+    return { text: full, applied: false, words: null };
+  }
+  const taskInfo = A.detectTaskType(ctx);
+  if ((taskInfo && taskInfo.type) === 'TRANSLATION' || taskInfo === 'TRANSLATION') {
+    return { text: full, applied: false, words: null };
+  }
+  const rootCore = typeof globalThis !== 'undefined' && globalThis.EcoPromptCore ? globalThis.EcoPromptCore : null;
+  const instantSolver = (rootCore && rootCore.solveInstantQuery)
+    || (typeof require === 'function' ? require('./instant').solveInstantQuery : null);
+  if (typeof instantSolver === 'function' && instantSolver(full)) {
+    return { text: full, applied: false, words: null };
+  }
+  return {
+    text: withWordBudget(full, entry.words),
+    applied: true,
+    words: entry.words
+  };
+}
+
+const RIGHT_SIZE_SKIP_TASKS = new Set([
+  'CODE_GENERATION',
+  'DEBUGGING',
+  'AGENTIC_TASK',
+  'AGENTIC_WORKFLOW',
+  'IMAGE_GENERATION'
+]);
+const SMALL_MODEL_TASKS = new Set([
+  'TEXT_SUMMARIZATION',
+  'SUMMARIZATION',
+  'TRANSLATION',
+  'QUESTION_ANSWERING'
+]);
+
+/**
+ * Send-time right-size advice (PLAN.md Step 27):
+ * - Silent for code, debugging, image, and agentic workflows.
+ * - Suggests lowering effort on simple prompts when thinking can be turned down.
+ * - Suggests a smaller model on summarization / translation / Q&A (or short
+ *   general prompts) using range-honest `savingClaim` (never claiming a
+ *   percentage when estimated ranges overlap).
+ */
+function rightSizeSuggestion(ctx) {
+  if (!ctx || !ctx.engine || !ctx.modelId) return null;
+  const task = ctx.taskTypeRaw || 'GENERAL';
+  if (RIGHT_SIZE_SKIP_TASKS.has(task)) return null;
+
+  const model = ctx.engine.getModel(ctx.modelId);
+  if (!model) return null;
+  const current = ctx.engine.estimateImpact(impactRequest(ctx));
+  if (!current) return null;
+
+  const activeEffort = ctx.effort || model.defaultEffort || 'standard';
+  const highEfforts = new Set(['standard', 'high', 'xhigh', 'max']);
+
+  // 1. Effort downshift on short simple prompts when model is not locked to 'always'.
+  if (ctx.inTokens <= 80 && model.isReasoning && model.thinking !== 'always' && highEfforts.has(activeEffort)) {
+    const targetEffort = model.thinking === 'optional' ? 'none' : 'low';
+    const lighter = ctx.engine.estimateImpact(impactRequest({ ...ctx, effort: targetEffort, thinkingOn: targetEffort !== 'none' }));
+    if (lighter && lighter.energy.wh < current.energy.wh * 0.75) {
+      const claim = savingClaim(lighter, current);
+      if (claim) {
+        const targetLabel = targetEffort === 'none' ? 'Instant (no thinking)' : 'Low effort';
+        const phrase = claim.claim === 'percent'
+          ? `uses ${savingPhrase(claim)}`
+          : 'probably uses less energy (ranges overlap)';
+        return {
+          kind: 'effort',
+          targetEffort,
+          claim,
+          headline: `Thinking is at ${activeEffort} effort — ${targetLabel} ${phrase} on this short prompt.`
+        };
+      }
+    }
+  }
+
+  // 2. Model right-sizing on small-model tasks (or short general prompts) when using a frontier/large/always-thinking model.
+  const isSmallTask = SMALL_MODEL_TASKS.has(task) || (task === 'GENERAL' && ctx.inTokens <= 80);
+  if (!isSmallTask || (model.sizeClass === 'Small' && model.thinking !== 'always')) return null;
+
+  const candidates = ctx.engine.listModels().filter((m) => m.sizeClass === 'Small' && m.id !== ctx.modelId);
+  if (!candidates.length) return null;
+  const cmp = ctx.engine.compareModels({
+    modelIds: [...candidates.map((m) => m.id), ctx.modelId],
+    inputTokens: ctx.inTokens,
+    outputTokens: ctx.outTokens,
+    options: impactOptions(ctx)
+  });
+  const best = cmp.results.find((r) => r.model.id !== ctx.modelId);
+  if (!best) return null;
+  const claim = savingClaim(best, current);
+  if (!claim) return null;
+  if (claim.claim === 'percent' && claim.percentage < SWITCH_MIN_PERCENT) return null;
+
+  const taskLabel = task.toLowerCase().replace(/^text_/, '').replace(/_/g, ' ');
+  const headline = claim.claim === 'percent'
+    ? `${best.model.name} handles ${taskLabel} for ${savingPhrase(claim)}.`
+    : `${best.model.name} probably uses less energy than ${model.name} here (estimated ranges overlap).`;
+
+  return {
+    kind: 'model',
+    model: best.model,
+    claim,
+    headline
+  };
+}
+
+/**
+ * Render a 1200x630 recap share card onto a 2D `<canvas>` and return its PNG
+ * data URL (PLAN.md Step 46). Zero network requests, zero external fonts.
+ */
+function drawRecapCard(canvas, {
+  title = 'Weekly AI Footprint Recap',
+  subtitle = '',
+  queries = 0,
+  energyPrimary = '',
+  energySecondary = '',
+  waterPrimary = '',
+  waterSecondary = '',
+  carbonPrimary = '',
+  carbonSecondary = '',
+  savingsLine = ''
+} = {}) {
+  if (!canvas || typeof canvas.getContext !== 'function') return null;
+  canvas.width = 1200;
+  canvas.height = 630;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#0B1120';
+  ctx.fillRect(0, 0, 1200, 630);
+
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(24, 24, 1152, 582);
+
+  ctx.fillStyle = '#10B981';
+  ctx.fillRect(56, 56, 14, 14);
+  ctx.font = '700 20px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText('ECOPROMPT COACH · LOCAL IMPACT RECAP', 82, 70);
+
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '800 40px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText(String(title).slice(0, 52), 56, 132);
+
+  if (subtitle) {
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '500 22px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(String(subtitle).slice(0, 88), 56, 172);
+  }
+
+  const cards = [
+    { label: 'QUERIES', p: formatCount(queries), s: 'tracked locally', accent: '#10B981' },
+    { label: 'ENERGY', p: energyPrimary || '0 Wh', s: energySecondary || '', accent: '#F59E0B' },
+    { label: 'WATER', p: waterPrimary || '0 mL', s: waterSecondary || '', accent: '#38BDF8' },
+    { label: 'CARBON', p: carbonPrimary || '0 g CO₂e', s: carbonSecondary || '', accent: '#A78BFA' }
+  ];
+
+  cards.forEach((c, idx) => {
+    const x = 56 + idx * 276;
+    const y = 216;
+    const w = 258;
+    const h = 230;
+    ctx.fillStyle = '#111C33';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = c.accent;
+    ctx.fillRect(x, y, w, 6);
+    ctx.font = '700 16px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(c.label, x + 20, y + 40);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '800 24px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(String(c.p).slice(0, 22), x + 20, y + 104);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '500 18px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(String(c.s).slice(0, 26), x + 20, y + 148);
+  });
+
+  if (savingsLine) {
+    ctx.fillStyle = '#064E3B';
+    ctx.fillRect(56, 474, 1088, 54);
+    ctx.fillStyle = '#A7F3D0';
+    ctx.font = '700 21px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(`🌱 ${String(savingsLine).slice(0, 86)}`, 76, 509);
+  }
+
+  ctx.fillStyle = '#64748B';
+  ctx.font = '500 17px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillText('100% client-side · zero prompt text stored · moseskolleh.github.io/promptcoach', 56, 574);
+
+  return typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/png') : null;
 }
 
 const PresentModule = {
@@ -4165,6 +5238,10 @@ const PresentModule = {
   describeConversationTurn,
   explainImpact,
   CARRY_OVER_SUMMARY_PROMPT,
+  BUDGET_DIAL_MODES,
+  applyBudgetDial,
+  rightSizeSuggestion,
+  drawRecapCard,
   savingClaim,
   savingPercent,
   savingPhrase,
@@ -4375,6 +5452,438 @@ if (typeof module !== 'undefined' && module.exports) {
   }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = SdkModule;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+// ---- team.js ----
+// EcoPrompt Coach Core — Aggregate-Only Team File & Zero-Backend Rollup
+// (PLAN.md Steps 41 & 42)
+//
+// Produces and merges privacy-preserving summary files (`ecoprompt-team-v1`):
+//   • Calendar-day granularity only ('YYYY-MM-DD') — never sub-day timestamps
+//   • Totals by eco-grade, provider family, and calendar day — never per-query rows
+//   • Zero prompt text, zero URLs, zero conversation hashes
+//   • Synchronous SHA-256 content hash for integrity verification
+//   • Per-contributor breakdown hidden whenever fewer than 5 files are merged
+'use strict';
+
+(function (root) {
+  const TEAM_SCHEMA = 'ecoprompt-team-v1';
+  const TEAM_MIN_CONTRIBUTORS = 5;
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const TOKEN_RE = /^[\w.-]{1,60}$/;
+  const GRADES = ['A', 'B', 'C', 'D', 'E'];
+
+  function getCore() {
+    if (root && root.EcoPromptCore) return root.EcoPromptCore;
+    return require('./calculator');
+  }
+
+  // Pure-JS synchronous SHA-256 (FIPS 180-4) so integrity hashes work identically
+  // in Node, browser main thread, and offline file:// pages without async ceremony.
+  const SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ]);
+
+  function rotr(x, n) {
+    return (x >>> n) | (x << (32 - n));
+  }
+
+  function sha256Hex(str) {
+    const bytes = typeof TextEncoder !== 'undefined'
+      ? new TextEncoder().encode(str)
+      : Uint8Array.from(Buffer.from(str, 'utf8'));
+    const bitLenHi = Math.floor((bytes.length * 8) / 0x100000000);
+    const bitLenLo = (bytes.length * 8) >>> 0;
+    const padLen = ((bytes.length + 9 + 63) & ~63);
+    const buf = new Uint8Array(padLen);
+    buf.set(bytes);
+    buf[bytes.length] = 0x80;
+    const view = new DataView(buf.buffer);
+    view.setUint32(padLen - 8, bitLenHi, false);
+    view.setUint32(padLen - 4, bitLenLo, false);
+
+    let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    const w = new Uint32Array(64);
+
+    for (let off = 0; off < padLen; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        const ch = (e & f) ^ (~e & g);
+        const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+        const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const temp2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+    }
+
+    return [h0, h1, h2, h3, h4, h5, h6, h7]
+      .map((n) => n.toString(16).padStart(8, '0'))
+      .join('');
+  }
+
+  function localDate(ts) {
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function inferFamily(modelId, host) {
+    const id = String(modelId || '').toLowerCase();
+    if (/^(?:gpt-|o\d)/.test(id)) return 'openai';
+    if (id.startsWith('claude-')) return 'anthropic';
+    if (id.startsWith('gemini-') || id.startsWith('gemma-')) return 'google';
+    if (id.startsWith('mistral-')) return 'mistral';
+    if (id.startsWith('deepseek-')) return 'deepseek';
+    if (id.startsWith('grok-')) return 'xai';
+    if (id.startsWith('muse-') || id.startsWith('llama-')) return 'meta';
+    if (id.startsWith('kimi-')) return 'moonshot';
+    if (id.startsWith('glm-')) return 'zai';
+    if (id.startsWith('qwen')) return 'alibaba';
+    const Core = getCore();
+    const byHost = Core && typeof Core.familyForHost === 'function' ? Core.familyForHost(host) : null;
+    return byHost || 'other';
+  }
+
+  function isCount(x) {
+    return typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  }
+
+  function canonicalPayload(fileWithoutHash) {
+    const { contentHash, ...rest } = fileWithoutHash;
+    return JSON.stringify(rest);
+  }
+
+  /**
+   * Build an aggregate-only `ecoprompt-team-v1` object from history rows.
+   * Strips all per-query rows, sub-day timestamps, conversation keys, and any
+   * unknown properties.
+   */
+  function buildTeamFile(input, opts = {}) {
+    const Core = getCore();
+    const rawRows = Array.isArray(input)
+      ? input
+      : (input && Array.isArray(input.queries) ? input.queries : []);
+
+    const valid = rawRows.filter((r) => r && typeof r === 'object' && Number.isFinite(r.ts) && r.ts > 0 && isCount(r.energyWh));
+    const byGrade = { A: 0, B: 0, C: 0, D: 0, E: 0 };
+    const byFamily = {};
+    const dayGroups = {};
+
+    for (const r of valid) {
+      const date = localDate(r.ts);
+      if (opts.fromDate && date < opts.fromDate) continue;
+      if (opts.toDate && date > opts.toDate) continue;
+      (dayGroups[date] = dayGroups[date] || []).push(r);
+      if (GRADES.includes(r.grade)) byGrade[r.grade] += 1;
+      const fam = inferFamily(r.modelId, r.host);
+      if (!byFamily[fam]) byFamily[fam] = { queries: 0, energyWh: 0, waterMl: 0, carbonG: 0 };
+      byFamily[fam].queries += 1;
+      byFamily[fam].energyWh += Number(r.energyWh) || 0;
+      byFamily[fam].waterMl += Number(r.waterMl) || 0;
+      byFamily[fam].carbonG += Number(r.carbonG) || 0;
+    }
+
+    const dates = Object.keys(dayGroups).sort();
+    const filteredRows = dates.flatMap((d) => dayGroups[d]);
+    const rawTotals = Core.aggregateImpacts(filteredRows);
+
+    // Keep observed accuracy totals without leaking arbitrary host strings.
+    const totals = {
+      queries: rawTotals.queries,
+      energyWh: rawTotals.energyWh,
+      waterMl: rawTotals.waterMl,
+      carbonG: rawTotals.carbonG
+    };
+    if (rawTotals.range) totals.range = rawTotals.range;
+    if (rawTotals.observed) {
+      totals.observed = {
+        queries: rawTotals.observed.queries,
+        outTokensEst: rawTotals.observed.outTokensEst,
+        outTokensObs: rawTotals.observed.outTokensObs,
+        energyWhEst: rawTotals.observed.energyWhEst,
+        energyWhObs: rawTotals.observed.energyWhObs
+      };
+    }
+
+    const byDay = {};
+    for (const d of dates) {
+      const dayAgg = Core.aggregateImpacts(dayGroups[d]);
+      const item = {
+        queries: dayAgg.queries,
+        energyWh: dayAgg.energyWh,
+        waterMl: dayAgg.waterMl,
+        carbonG: dayAgg.carbonG
+      };
+      if (dayAgg.range) item.range = dayAgg.range;
+      byDay[d] = item;
+    }
+
+    const exportedDate = DATE_RE.test(opts.exportedDate || '') ? opts.exportedDate : localDate(Date.now());
+    const savingsWh = isCount(opts.savingsWh) ? opts.savingsWh : 0;
+    const base = {
+      schema: TEAM_SCHEMA,
+      v: 1,
+      exportedDate,
+      fromDate: dates[0] || null,
+      toDate: dates[dates.length - 1] || null,
+      activeDays: dates.length,
+      savingsWh,
+      totals,
+      byGrade,
+      byFamily,
+      byDay
+    };
+    return {
+      ...base,
+      contentHash: sha256Hex(canonicalPayload(base))
+    };
+  }
+
+  /**
+   * Validate and sanitize an untrusted JSON object as a team file (or convert
+   * a personal extension history export `{ queries: [...] }` on the fly).
+   * Returns null if invalid.
+   */
+  function parseTeamOrHistoryFile(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    if (Array.isArray(raw.queries)) {
+      return buildTeamFile(raw.queries);
+    }
+    if (raw.schema !== TEAM_SCHEMA || raw.v !== 1 || !raw.totals || typeof raw.totals !== 'object') {
+      return null;
+    }
+    const cleanGrade = { A: 0, B: 0, C: 0, D: 0, E: 0 };
+    if (raw.byGrade && typeof raw.byGrade === 'object') {
+      for (const g of GRADES) {
+        if (isCount(raw.byGrade[g])) cleanGrade[g] = Math.round(raw.byGrade[g]);
+      }
+    }
+    const cleanFamily = {};
+    if (raw.byFamily && typeof raw.byFamily === 'object') {
+      for (const [fam, v] of Object.entries(raw.byFamily)) {
+        if (!TOKEN_RE.test(fam) || !v || typeof v !== 'object') continue;
+        cleanFamily[fam] = {
+          queries: isCount(v.queries) ? Math.round(v.queries) : 0,
+          energyWh: isCount(v.energyWh) ? v.energyWh : 0,
+          waterMl: isCount(v.waterMl) ? v.waterMl : 0,
+          carbonG: isCount(v.carbonG) ? v.carbonG : 0
+        };
+      }
+    }
+    const cleanDay = {};
+    if (raw.byDay && typeof raw.byDay === 'object') {
+      for (const [d, v] of Object.entries(raw.byDay)) {
+        if (!DATE_RE.test(d) || !v || typeof v !== 'object') continue;
+        const item = {
+          queries: isCount(v.queries) ? Math.round(v.queries) : 0,
+          energyWh: isCount(v.energyWh) ? v.energyWh : 0,
+          waterMl: isCount(v.waterMl) ? v.waterMl : 0,
+          carbonG: isCount(v.carbonG) ? v.carbonG : 0
+        };
+        if (v.range && typeof v.range === 'object' && isCount(v.range.lowWh)) {
+          item.range = {
+            lowWh: v.range.lowWh,
+            highWh: isCount(v.range.highWh) ? v.range.highWh : null,
+            lowMl: isCount(v.range.lowMl) ? v.range.lowMl : 0,
+            highMl: isCount(v.range.highMl) ? v.range.highMl : null,
+            lowG: isCount(v.range.lowG) ? v.range.lowG : 0,
+            highG: isCount(v.range.highG) ? v.range.highG : null
+          };
+        }
+        cleanDay[d] = item;
+      }
+    }
+    const dates = Object.keys(cleanDay).sort();
+    const t = raw.totals;
+    const totals = {
+      queries: isCount(t.queries) ? Math.round(t.queries) : 0,
+      energyWh: isCount(t.energyWh) ? t.energyWh : 0,
+      waterMl: isCount(t.waterMl) ? t.waterMl : 0,
+      carbonG: isCount(t.carbonG) ? t.carbonG : 0
+    };
+    if (t.range && typeof t.range === 'object' && isCount(t.range.lowWh)) {
+      totals.range = {
+        lowWh: t.range.lowWh,
+        highWh: isCount(t.range.highWh) ? t.range.highWh : null,
+        lowMl: isCount(t.range.lowMl) ? t.range.lowMl : 0,
+        highMl: isCount(t.range.highMl) ? t.range.highMl : null,
+        lowG: isCount(t.range.lowG) ? t.range.lowG : 0,
+        highG: isCount(t.range.highG) ? t.range.highG : null
+      };
+    }
+    if (t.observed && typeof t.observed === 'object' && isCount(t.observed.queries)) {
+      totals.observed = {
+        queries: Math.round(t.observed.queries),
+        outTokensEst: isCount(t.observed.outTokensEst) ? Math.round(t.observed.outTokensEst) : 0,
+        outTokensObs: isCount(t.observed.outTokensObs) ? Math.round(t.observed.outTokensObs) : 0,
+        energyWhEst: isCount(t.observed.energyWhEst) ? t.observed.energyWhEst : 0,
+        energyWhObs: isCount(t.observed.energyWhObs) ? t.observed.energyWhObs : 0
+      };
+    }
+    const base = {
+      schema: TEAM_SCHEMA,
+      v: 1,
+      exportedDate: DATE_RE.test(raw.exportedDate || '') ? raw.exportedDate : localDate(Date.now()),
+      fromDate: DATE_RE.test(raw.fromDate || '') ? raw.fromDate : (dates[0] || null),
+      toDate: DATE_RE.test(raw.toDate || '') ? raw.toDate : (dates[dates.length - 1] || null),
+      activeDays: dates.length,
+      savingsWh: isCount(raw.savingsWh) ? raw.savingsWh : 0,
+      totals,
+      byGrade: cleanGrade,
+      byFamily: cleanFamily,
+      byDay: cleanDay
+    };
+    const expectedHash = sha256Hex(canonicalPayload(base));
+    return {
+      ...base,
+      contentHash: typeof raw.contentHash === 'string' ? raw.contentHash : expectedHash,
+      hashValid: typeof raw.contentHash === 'string' ? raw.contentHash === expectedHash : true
+    };
+  }
+
+  /**
+   * Merge N team files (or personal history exports) offline in the browser.
+   * Per-contributor rows are omitted (`null`) whenever `contributors < 5`.
+   */
+  function mergeTeamFiles(rawFiles) {
+    const Core = getCore();
+    const files = (Array.isArray(rawFiles) ? rawFiles : []).map(parseTeamOrHistoryFile).filter(Boolean);
+    const byGrade = { A: 0, B: 0, C: 0, D: 0, E: 0 };
+    const byFamily = {};
+    const dayBuckets = {};
+    let savingsWh = 0;
+
+    for (const f of files) {
+      savingsWh += Number(f.savingsWh) || 0;
+      for (const g of GRADES) byGrade[g] += f.byGrade[g] || 0;
+      for (const [fam, v] of Object.entries(f.byFamily)) {
+        if (!byFamily[fam]) byFamily[fam] = { queries: 0, energyWh: 0, waterMl: 0, carbonG: 0 };
+        byFamily[fam].queries += v.queries;
+        byFamily[fam].energyWh += v.energyWh;
+        byFamily[fam].waterMl += v.waterMl;
+        byFamily[fam].carbonG += v.carbonG;
+      }
+      for (const [d, v] of Object.entries(f.byDay)) {
+        (dayBuckets[d] = dayBuckets[d] || []).push(v);
+      }
+    }
+
+    const dates = Object.keys(dayBuckets).sort();
+    const byDay = {};
+    for (const d of dates) {
+      byDay[d] = Core.aggregateImpacts(dayBuckets[d]);
+    }
+    const totals = Core.aggregateImpacts(files.map((f) => f.totals));
+
+    // Privacy threshold (PLAN.md Step 42): never expose per-person rows below 5 contributors.
+    const perContributor = files.length >= TEAM_MIN_CONTRIBUTORS
+      ? files.map((f, i) => ({
+          label: `Member ${i + 1}`,
+          queries: f.totals.queries,
+          energyWh: f.totals.energyWh,
+          waterMl: f.totals.waterMl,
+          carbonG: f.totals.carbonG,
+          activeDays: f.activeDays
+        }))
+      : null;
+
+    return {
+      contributors: files.length,
+      fromDate: dates[0] || null,
+      toDate: dates[dates.length - 1] || null,
+      activeDays: dates.length,
+      savingsWh,
+      totals,
+      byGrade,
+      byFamily,
+      byDay,
+      perContributor
+    };
+  }
+
+  function csvCell(val) {
+    const s = val === undefined || val === null ? '' : String(val);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  /** Export a merged team / personal rollup as a sustainability-report CSV. */
+  function teamReportToCsv(merged) {
+    const Core = getCore();
+    const fig = Core && typeof Core.figure === 'function' ? Core.figure : (n) => String(n);
+    const lines = [
+      ['section', 'key', 'queries', 'energy_wh', 'water_ml', 'carbon_g', 'low_wh', 'high_wh'].join(',')
+    ];
+    if (!merged) return lines.join('\n') + '\n';
+    const r = merged.totals.range;
+    lines.push([
+      'summary',
+      `${merged.contributors} contributor(s)`,
+      merged.totals.queries,
+      fig(merged.totals.energyWh),
+      fig(merged.totals.waterMl),
+      fig(merged.totals.carbonG),
+      r ? fig(r.lowWh) : '',
+      r && r.highWh !== null ? fig(r.highWh) : ''
+    ].map(csvCell).join(','));
+
+    for (const g of GRADES) {
+      lines.push(['grade', g, merged.byGrade[g] || 0, '', '', '', '', ''].map(csvCell).join(','));
+    }
+    for (const [fam, v] of Object.entries(merged.byFamily).sort((a, b) => b[1].energyWh - a[1].energyWh)) {
+      lines.push(['family', fam, v.queries, fig(v.energyWh), fig(v.waterMl), fig(v.carbonG), '', ''].map(csvCell).join(','));
+    }
+    for (const [d, v] of Object.entries(merged.byDay)) {
+      const dr = v.range;
+      lines.push([
+        'day',
+        d,
+        v.queries,
+        fig(v.energyWh),
+        fig(v.waterMl),
+        fig(v.carbonG),
+        dr ? fig(dr.lowWh) : '',
+        dr && dr.highWh !== null ? fig(dr.highWh) : ''
+      ].map(csvCell).join(','));
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  const TeamModule = {
+    TEAM_SCHEMA,
+    TEAM_MIN_CONTRIBUTORS,
+    sha256Hex,
+    buildTeamFile,
+    parseTeamOrHistoryFile,
+    mergeTeamFiles,
+    teamReportToCsv
+  };
+
+  if (root) {
+    root.EcoPromptCore = root.EcoPromptCore || {};
+    Object.assign(root.EcoPromptCore, TeamModule);
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = TeamModule;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 

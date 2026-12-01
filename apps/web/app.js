@@ -150,6 +150,8 @@
     explorerSource: '',
     explorerSort: 'short-asc',
 
+    teamFiles: [],
+
     coachInView: true,
     demoTimer: null
   };
@@ -278,9 +280,13 @@
     const textEl = $('demo-fact-text');
     const emojiEl = $('demo-fact-emoji');
     const dotsEl = $('demo-dots');
+    const pauseBtn = $('demo-pause-btn');
     clearChildren(dotsEl);
 
     let i = 0;
+    const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    let paused = reducedMotion;
+
     const show = (idx) => {
       i = idx;
       const fact = facts[idx];
@@ -290,18 +296,35 @@
         d.classList.toggle('active', j === idx);
         d.setAttribute('aria-pressed', String(j === idx));
       });
-      const wrap = $('demo-fact');
-      wrap.classList.remove('fact-swap');
-      void wrap.offsetWidth;
-      wrap.classList.add('fact-swap');
+      if (!reducedMotion) {
+        const wrap = $('demo-fact');
+        wrap.classList.remove('fact-swap');
+        void wrap.offsetWidth;
+        wrap.classList.add('fact-swap');
+      }
     };
 
-    const restartTimer = () => {
+    const syncTimer = () => {
       clearInterval(state.demoTimer);
-      state.demoTimer = setInterval(() => {
-        show((i + 1) % facts.length);
-      }, 5500);
+      state.demoTimer = null;
+      if (!paused) {
+        state.demoTimer = setInterval(() => {
+          show((i + 1) % facts.length);
+        }, 5500);
+      }
+      pauseBtn.setAttribute('aria-pressed', String(paused));
+      pauseBtn.setAttribute('aria-label', paused ? 'Resume example rotation' : 'Pause example rotation');
+      pauseBtn.title = paused ? 'Resume rotation' : 'Pause rotation';
+      pauseBtn.textContent = paused ? '▶' : '⏸';
     };
+
+    if (!pauseBtn.dataset.bound) {
+      pauseBtn.dataset.bound = 'true';
+      pauseBtn.addEventListener('click', () => {
+        paused = !paused;
+        syncTimer();
+      });
+    }
 
     facts.forEach((f, idx) => {
       const dot = el('button');
@@ -309,13 +332,13 @@
       dot.setAttribute('aria-label', `Show fact ${idx + 1}: ${f.badge}`);
       dot.addEventListener('click', () => {
         show(idx);
-        restartTimer();
+        syncTimer();
       });
       dotsEl.appendChild(dot);
     });
 
     show(0);
-    restartTimer();
+    syncTimer();
   }
 
   /* ============================ 5. Coach ============================ */
@@ -411,7 +434,9 @@
     const field = $('reasoning-field');
     field.classList.toggle('hidden', !(model && model.isReasoning));
     $('reasoning-control').querySelectorAll('button').forEach((btn) => {
-      btn.setAttribute('aria-checked', String(btn.dataset.effort === state.reasoningEffort));
+      const checked = btn.dataset.effort === state.reasoningEffort;
+      btn.setAttribute('aria-checked', String(checked));
+      btn.tabIndex = checked ? 0 : -1;
     });
   }
 
@@ -544,6 +569,9 @@
       bodyEl.classList.add('hidden');
       $('prompt-token-count').textContent = '0 tokens';
       $('prompt-task-type').textContent = '';
+      $('coach-live-summary').textContent = '';
+      $('web-rightsize').classList.add('hidden');
+      $('web-rightsize').textContent = '';
       updateStickyPill();
       syncCompareContextBar();
       return;
@@ -619,6 +647,22 @@
 
     setSegmentWidths(impact);
 
+    const rs = EcoPromptCore.rightSizeSuggestion
+      ? EcoPromptCore.rightSizeSuggestion({
+          engine: state.engine,
+          ...coachInputs(analysis),
+          taskTypeRaw: analysis.taskTypeRaw
+        })
+      : null;
+    const rsEl = $('web-rightsize');
+    if (rs) {
+      rsEl.classList.remove('hidden');
+      rsEl.textContent = `💡 ${rs.headline}`;
+    } else {
+      rsEl.classList.add('hidden');
+      rsEl.textContent = '';
+    }
+
     const why = EcoPromptCore.explainImpact ? EcoPromptCore.explainImpact(impact, state.engine) : null;
     if (why) {
       $('why-drawer').classList.remove('hidden');
@@ -629,6 +673,8 @@
       $('why-infra').textContent = why.infraLine;
       $('why-clamp').textContent = why.clampLine || '';
       $('why-clamp').classList.toggle('hidden', !why.clampLine);
+      $('why-distribution').textContent = why.distributionLine || '';
+      $('why-distribution').classList.toggle('hidden', !why.distributionLine);
       const srcList = $('why-sources');
       clearChildren(srcList);
       for (const s of why.sources || []) {
@@ -650,6 +696,8 @@
 
     renderTips(analysis);
     updateStickyPill();
+    $('coach-live-summary').textContent =
+      `${impact.model.name}, grade ${desc.gradeText}, ${rel.energy.primary} (${rel.energy.secondary}).`;
 
     $('copy-trimmed-btn').classList.toggle(
       'hidden', analysis.politeWords.totalTokensSaved === 0
@@ -790,17 +838,33 @@
   }
 
   function applySharedLink() {
-    if (!location.hash.startsWith('#share?')) return false;
-    const params = new URLSearchParams(location.hash.slice('#share?'.length));
-    const p = params.get('p');
-    if (!p) return false;
-    openInCoach(p, {
-      modelId: params.get('m'),
-      region: params.get('r'),
-      effort: params.get('e'),
-      outTokens: Number(params.get('o'))
-    });
-    return true;
+    if (location.hash.startsWith('#share?')) {
+      const params = new URLSearchParams(location.hash.slice('#share?'.length));
+      const p = params.get('p');
+      if (!p) return false;
+      openInCoach(p, {
+        modelId: params.get('m'),
+        region: params.get('r'),
+        effort: params.get('e'),
+        outTokens: Number(params.get('o'))
+      });
+      return true;
+    }
+    // PWA Web Share Target intake (PLAN.md Step 38): ?text=…&title=…&url=…
+    if (location.search) {
+      const q = new URLSearchParams(location.search);
+      const sharedParts = [q.get('text'), q.get('url')].map((s) => (s || '').trim()).filter(Boolean);
+      const fallbackTitle = (q.get('title') || '').trim();
+      const sharedText = sharedParts.length ? sharedParts.join('\n') : fallbackTitle;
+      if (sharedText) {
+        openInCoach(sharedText.slice(0, 20000), {});
+        if (window.history && typeof window.history.replaceState === 'function') {
+          window.history.replaceState(null, '', location.pathname + (location.hash || '#coach'));
+        }
+        return true;
+      }
+    }
+    return false;
   }
 
   function initCoach() {
@@ -838,6 +902,22 @@
       if (!btn) return;
       state.reasoningEffort = btn.dataset.effort;
       syncReasoningControl();
+      updateCoach();
+      syncCompareContextBar();
+      renderCompare();
+    });
+    $('reasoning-control').addEventListener('keydown', (e) => {
+      const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
+      if (!keys.includes(e.key)) return;
+      e.preventDefault();
+      const btns = Array.from($('reasoning-control').querySelectorAll('button[data-effort]'));
+      const idx = btns.findIndex((b) => b.dataset.effort === state.reasoningEffort);
+      if (idx < 0 || !btns.length) return;
+      const step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
+      const next = btns[(idx + step + btns.length) % btns.length];
+      state.reasoningEffort = next.dataset.effort;
+      syncReasoningControl();
+      next.focus();
       updateCoach();
       syncCompareContextBar();
       renderCompare();
@@ -1103,6 +1183,9 @@
     } else {
       banner.classList.add('hidden');
     }
+    $('compare-live-summary').textContent = cmp.best
+      ? `Compared ${cmp.results.length} models: ${cmp.best.model.name} is lowest energy.`
+      : '';
 
     const wrap = $('compare-results');
     clearChildren(wrap);
@@ -1489,7 +1572,20 @@
         }
       });
 
-      actions.append(coachBtn, cmpBtn);
+      const badgeBtn = el('button', 'icon-btn explorer-badge-btn', 'Copy badge');
+      badgeBtn.type = 'button';
+      badgeBtn.title = 'Copy static Markdown eco-label badge snippet';
+      badgeBtn.addEventListener('click', async () => {
+        const svgUrl = `https://moseskolleh.github.io/promptcoach/labels/${meta.id}.svg`;
+        const md = `[![${meta.name} EcoPrompt grade](${svgUrl})](https://moseskolleh.github.io/promptcoach/#models)`;
+        const ok = await copyToClipboard(md);
+        showToast(ok ? `${meta.name} eco-label Markdown copied` : svgUrl, {
+          label: 'Open SVG',
+          onClick: () => window.open(`labels/${meta.id}.svg`, '_blank', 'noopener')
+        });
+      });
+
+      actions.append(coachBtn, cmpBtn, badgeBtn);
       card.appendChild(actions);
       grid.appendChild(card);
     }
@@ -1760,6 +1856,227 @@
     });
   }
 
+  /* ==================== 8b. Teams & Personal History Rollup ==================== */
+
+  function renderTeamRollup() {
+    const emptyEl = $('team-empty');
+    const dashEl = $('team-dashboard');
+    const clearBtn = $('team-clear-btn');
+    const csvBtn = $('team-export-csv-btn');
+    const pngBtn = $('team-export-png-btn');
+
+    if (!state.teamFiles.length) {
+      emptyEl.classList.remove('hidden');
+      dashEl.classList.add('hidden');
+      clearBtn.classList.add('hidden');
+      csvBtn.classList.add('hidden');
+      pngBtn.classList.add('hidden');
+      return;
+    }
+
+    const merged = EcoPromptCore.mergeTeamFiles(state.teamFiles);
+    emptyEl.classList.add('hidden');
+    dashEl.classList.remove('hidden');
+    clearBtn.classList.remove('hidden');
+    csvBtn.classList.remove('hidden');
+    pngBtn.classList.remove('hidden');
+
+    const spanText = merged.fromDate && merged.toDate
+      ? (merged.fromDate === merged.toDate ? merged.fromDate : `${merged.fromDate} → ${merged.toDate}`)
+      : 'all dates';
+    const modeLabel = merged.contributors === 1
+      ? `Personal history mode (1 file · ${spanText})`
+      : `Team rollup (${merged.contributors} contributors · ${spanText})`;
+    const invalidHashes = state.teamFiles.filter((f) => f.hashValid === false).length;
+    const hashNote = invalidHashes
+      ? ` · ⚠️ ${invalidHashes} file(s) had a modified content hash`
+      : ' · ✓ SHA-256 content hashes verified';
+    const narrative = state.conv.forTotals(merged.totals, merged.contributors === 1 ? 'across your history' : 'for your team');
+    const savingsNote = merged.savingsWh > 0
+      ? ` · 🌱 Avoided ${state.conv.energy(merged.savingsWh).primary}`
+      : '';
+
+    $('team-summary-text').textContent = `${modeLabel}${hashNote}${savingsNote} — ${narrative.sentence}`;
+    $('team-stat-queries').textContent = EcoPromptCore.formatCount(merged.totals.queries);
+    $('team-stat-queries-sub').textContent = `${merged.activeDays} active ${merged.activeDays === 1 ? 'day' : 'days'}`;
+    $('team-stat-energy').textContent = narrative.energy.primary;
+    $('team-stat-energy-sub').textContent = narrative.energy.secondary;
+    $('team-stat-water').textContent = narrative.water.primary;
+    $('team-stat-water-sub').textContent = narrative.water.secondary;
+    $('team-stat-carbon').textContent = narrative.carbon.primary;
+    $('team-stat-carbon-sub').textContent = narrative.carbon.secondary;
+
+    const gradeWrap = $('team-grade-bars');
+    clearChildren(gradeWrap);
+    const totalGraded = Math.max(1, Object.values(merged.byGrade).reduce((a, b) => a + b, 0));
+    for (const g of ['A', 'B', 'C', 'D', 'E']) {
+      const count = merged.byGrade[g] || 0;
+      const pct = Math.round((count / totalGraded) * 100);
+      const row = el('div', 'team-grade-row');
+      const pill = el('span', 'grade-pill', g);
+      pill.dataset.grade = g;
+      const track = el('div', 'team-bar-track');
+      const fill = el('div', 'team-bar-fill');
+      fill.style.width = `${count ? Math.max(4, pct) : 0}%`;
+      fill.style.background = EcoPromptCore.gradeColor(g);
+      track.appendChild(fill);
+      const val = el('span', 'team-grade-val', `${EcoPromptCore.formatCount(count)} (${pct}%)`);
+      row.append(pill, track, val);
+      gradeWrap.appendChild(row);
+    }
+
+    const famList = $('team-family-list');
+    clearChildren(famList);
+    const families = Object.entries(merged.byFamily).sort((a, b) => b[1].energyWh - a[1].energyWh);
+    if (!families.length) {
+      famList.appendChild(el('li', 'explorer-note', 'No family breakdown recorded.'));
+    } else {
+      for (const [fam, v] of families) {
+        const li = el('li', 'team-family-item');
+        li.append(
+          el('strong', null, fam),
+          el('span', 'team-family-meta',
+            `${EcoPromptCore.formatCount(v.queries)} queries · ${formatWh(v.energyWh)} · ${formatMl(v.waterMl)} · ${formatG(v.carbonG)}`)
+        );
+        famList.appendChild(li);
+      }
+    }
+
+    const noteEl = $('team-contributors-note');
+    const tableWrap = $('team-contributors-wrap');
+    const tbody = $('team-contributors-tbody');
+    clearChildren(tbody);
+
+    if (!merged.perContributor) {
+      tableWrap.classList.add('hidden');
+      noteEl.textContent =
+        `Per-member rows are hidden below ${EcoPromptCore.TEAM_MIN_CONTRIBUTORS} contributors ` +
+        `(${merged.contributors}/${EcoPromptCore.TEAM_MIN_CONTRIBUTORS} loaded) so small teams never single anyone out.`;
+    } else {
+      noteEl.textContent =
+        `${merged.contributors} anonymous contributor summaries merged (calendar-day granularity, zero prompt text).`;
+      for (const m of merged.perContributor) {
+        const tr = document.createElement('tr');
+        tr.append(
+          el('td', null, m.label),
+          el('td', null, EcoPromptCore.formatCount(m.queries)),
+          el('td', null, String(m.activeDays)),
+          el('td', null, formatWh(m.energyWh)),
+          el('td', null, formatMl(m.waterMl)),
+          el('td', null, formatG(m.carbonG))
+        );
+        tbody.appendChild(tr);
+      }
+      tableWrap.classList.remove('hidden');
+    }
+  }
+
+  async function loadTeamJsonFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    let added = 0;
+    for (const file of files) {
+      try {
+        const text = await file.text();
+        const raw = JSON.parse(text);
+        const parsed = EcoPromptCore.parseTeamOrHistoryFile(raw);
+        if (parsed) {
+          state.teamFiles.push(parsed);
+          added += 1;
+        }
+      } catch (_err) {
+        /* skip invalid file */
+      }
+    }
+    renderTeamRollup();
+    showToast(added
+      ? `Loaded ${added} summary ${added === 1 ? 'file' : 'files'}`
+      : 'No valid EcoPrompt team or history JSON found');
+  }
+  window.loadTeamJsonFiles = loadTeamJsonFiles;
+
+  function exportTeamCsv() {
+    if (!state.teamFiles.length) return;
+    const merged = EcoPromptCore.mergeTeamFiles(state.teamFiles);
+    const csv = EcoPromptCore.teamReportToCsv(merged);
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ecoprompt-rollup-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Rollup CSV exported');
+  }
+
+  function exportTeamPng() {
+    if (!state.teamFiles.length || !EcoPromptCore.drawRecapCard) return;
+    const merged = EcoPromptCore.mergeTeamFiles(state.teamFiles);
+    const narrative = state.conv.forTotals(merged.totals, merged.contributors === 1 ? 'across your history' : 'for your team');
+    const canvas = document.createElement('canvas');
+    EcoPromptCore.drawRecapCard(canvas, {
+      title: merged.contributors === 1 ? 'Personal AI Footprint Recap' : `Team AI Footprint (${merged.contributors} members)`,
+      subtitle: narrative.sentence,
+      queries: merged.totals.queries,
+      energyPrimary: narrative.energy.primary,
+      energySecondary: narrative.energy.secondary,
+      waterPrimary: narrative.water.primary,
+      waterSecondary: narrative.water.secondary,
+      carbonPrimary: narrative.carbon.primary,
+      carbonSecondary: narrative.carbon.secondary,
+      savingsLine: merged.savingsWh > 0 ? `Avoided ${state.conv.energy(merged.savingsWh).primary} (${formatWh(merged.savingsWh)})` : ''
+    });
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ecoprompt-recap-${new Date().toISOString().slice(0, 10)}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Recap PNG saved');
+    }, 'image/png');
+  }
+
+  function initTeams() {
+    const dropzone = $('team-dropzone');
+    const input = $('team-files-input');
+    $('team-drop-btn').addEventListener('click', () => input.click());
+    input.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files.length) loadTeamJsonFiles(e.target.files);
+      e.target.value = '';
+    });
+    $('team-clear-btn').addEventListener('click', () => {
+      state.teamFiles = [];
+      renderTeamRollup();
+    });
+    $('team-export-csv-btn').addEventListener('click', exportTeamCsv);
+    $('team-export-png-btn').addEventListener('click', exportTeamPng);
+
+    for (const ev of ['dragenter', 'dragover']) {
+      dropzone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        dropzone.classList.add('is-dragover');
+      });
+    }
+    for (const ev of ['dragleave', 'drop']) {
+      dropzone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('is-dragover');
+      });
+    }
+    dropzone.addEventListener('drop', (e) => {
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        loadTeamJsonFiles(e.dataTransfer.files);
+      }
+    });
+    renderTeamRollup();
+  }
+
   /* ============================ 9. Modal + toast ============================ */
 
   let toastTimer = null;
@@ -1778,7 +2095,7 @@
     }
     toast.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove('show'), action ? 5200 : 2800);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), action ? 6500 : 3000);
   }
 
   function openSaveModal() {
@@ -1812,7 +2129,25 @@
       if (e.target === $('save-modal')) closeSaveModal();
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !$('save-modal').classList.contains('hidden')) closeSaveModal();
+      const modal = $('save-modal');
+      if (modal.classList.contains('hidden')) return;
+      if (e.key === 'Escape') {
+        closeSaveModal();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const focusable = Array.from(modal.querySelectorAll('input, button:not([disabled])'));
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     });
   }
 
@@ -1839,7 +2174,7 @@
       navItems.set(a.dataset.navSection, a);
     });
     const visible = new Set();
-    const sectionIds = ['coach', 'compare', 'models', 'library', 'methodology'];
+    const sectionIds = ['coach', 'compare', 'models', 'library', 'teams', 'methodology'];
 
     const spy = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -1884,12 +2219,22 @@
     initExplorerToolbar();
     renderExplorer();
     initLibrary();
+    initTeams();
     if (!applySharedLink()) updateCoach();
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'https:' && location.protocol !== 'http:') return;
+    navigator.serviceWorker.register('sw.js').catch(() => {
+      /* non-fatal in restricted contexts */
+    });
   }
 
   function init() {
     initNav();
     initModal();
+    registerServiceWorker();
     $('retry-load').addEventListener('click', boot);
     window.addEventListener('hashchange', () => {
       if (state.engine) applySharedLink();
