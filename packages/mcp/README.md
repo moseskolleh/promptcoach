@@ -22,3 +22,13 @@ Zero-dependency [Model Context Protocol](https://modelcontextprotocol.io) server
   }
 }
 ```
+
+## Arguments are checked, not guessed
+
+Every `tools/call` is checked against the tool's `inputSchema` (which sets
+`additionalProperties: false`) before the engine runs. A misnamed, mistyped
+or missing argument, or a `modelId`, `reasoningEffort` or `regionKey` the
+catalog doesn't know, comes back as an `isError: true` result that says what
+to fix — for example `unknown argument "model" — did you mean "modelId"?` —
+instead of a confident answer for the default model. A line that isn't valid
+JSON gets a JSON-RPC `-32700` parse error, and the server keeps running.
