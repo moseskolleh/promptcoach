@@ -103,29 +103,39 @@ function generateAllLabels(outDir = LABELS_DIR) {
   const currentModels = engine.listModels();
   fs.mkdirSync(outDir, { recursive: true });
 
-  // Clean stale .svg files for models no longer in `current`.
+  const labelFor = (m) => buildLabelSvg(m, Core.describeImpact(Core.quickImpact(engine, m.id)), vintage);
+
+  // A label already published for a model that has since been superseded
+  // keeps its URL, so pages that embed it don't break: it is redrawn as its
+  // current successor's label (resolveLabelModelId). Anything else that is
+  // not a current model's label is removed.
   const expectedNames = new Set(currentModels.map((m) => `${m.id}.svg`));
+  const kept = [];
   for (const entry of fs.readdirSync(outDir)) {
-    if (entry.endsWith('.svg') && !expectedNames.has(entry)) {
+    if (!entry.endsWith('.svg') || expectedNames.has(entry)) continue;
+    const successor = resolveLabelModelId(engine, entry.slice(0, -'.svg'.length));
+    if (successor) {
+      fs.writeFileSync(path.join(outDir, entry), labelFor(engine.getModel(successor)), 'utf8');
+      kept.push({ id: entry.slice(0, -'.svg'.length), successor });
+    } else {
       fs.unlinkSync(path.join(outDir, entry));
     }
   }
 
   const written = [];
   for (const m of currentModels) {
-    const impact = Core.quickImpact(engine, m.id);
-    const desc = Core.describeImpact(impact);
-    const svg = buildLabelSvg(m, desc, vintage);
     const target = path.join(outDir, `${m.id}.svg`);
+    const svg = labelFor(m);
     fs.writeFileSync(target, svg, 'utf8');
-    written.push({ id: m.id, path: target, gradeText: desc.gradeText });
+    written.push({ id: m.id, path: target, gradeText: Core.describeImpact(Core.quickImpact(engine, m.id)).gradeText });
   }
+  written.kept = kept;
   return written;
 }
 
 if (require.main === module) {
   const written = generateAllLabels();
-  console.log(`generated ${written.length} eco-label SVGs -> apps/web/labels/`);
+  console.log(`generated ${written.length} eco-label SVGs -> apps/web/labels/` + (written.kept.length ? ` (kept ${written.kept.map((k) => `${k.id} as ${k.successor}`).join(", ")})` : ""));
 }
 
 module.exports = {

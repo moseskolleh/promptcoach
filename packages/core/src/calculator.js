@@ -283,9 +283,11 @@ const MODEL_STATUSES = ['current', 'reference'];
 
 // The one default model every surface starts from: the web coach, the
 // extension and mobile all read it here (PLAN.md Step 7). The catalog gate
-// requires it to be a current entry. GPT-6.1 Sol, because the methodology
-// rounds up when unsure, and ChatGPT's paid plans serve Sol.
-const DEFAULT_MODEL_ID = 'gpt-6.1-sol';
+// requires it to be a current entry. GPT-6.2 Sol, because the methodology
+// rounds up when unsure, and ChatGPT's paid plans serve "a version of
+// GPT-6.2 Sol" since 2026-11-23 (catalog refresh 2026-12-08). It replaced
+// GPT-6.1 Sol, whose saved defaults move here through superseded_by.
+const DEFAULT_MODEL_ID = 'gpt-6.2-sol';
 const THINKING_MODES = ['always', 'adaptive', 'optional', 'none'];
 
 const QUERY_CATEGORIES = [
@@ -1343,17 +1345,23 @@ function aggregateImpacts(impacts) {
 // are not in the catalog yet, so the caller shows no number rather than
 // another lab's model.
 const HOST_DEFAULTS = {
-  // Paid plans get GPT-6 Sol; Free and Go get Luna. The page doesn't show
-  // the plan, so this is the paid default.
-  'chatgpt.com': 'gpt-6-sol',
-  'chat.openai.com': 'gpt-6-sol',
+  // Paid plans get GPT-6.2 (a version of GPT-6.2 Sol) since 2026-11-23;
+  // Free and Go get Luna. The page doesn't show the plan, so this is the
+  // paid default.
+  'chatgpt.com': 'gpt-6.2-sol',
+  'chat.openai.com': 'gpt-6.2-sol',
   'claude.ai': 'claude-sonnet-5-5',
-  'gemini.google.com': 'gemini-3.8-flash',
+  // Hydrogen is the Gemini 4 model every user reaches, free users through
+  // auto model selection; the app's own default label could not be read.
+  'gemini.google.com': 'gemini-4-hydrogen',
   'copilot.microsoft.com': 'gpt-6-sol',
-  // Le Chat is now Vibe, on the same host; Medium 3.5 is its default.
-  'chat.mistral.ai': 'mistral-medium-3.5',
-  // DeepSeek V4 is not in the catalog: no primary source could be read.
-  'chat.deepseek.com': null,
+  // Le Chat is now Vibe, on the same host. Medium 3.5, its last documented
+  // default, was deprecated on 2026-10-31 in favour of Large 4, which Vibe's
+  // own tools default to. An inference: no page states the app's default.
+  'chat.mistral.ai': 'mistral-large-4',
+  // "The official web and APP models have also been updated" to
+  // DeepSeek-V4.1-Flash-1017 (DeepSeek, 2026-10-17).
+  'chat.deepseek.com': 'deepseek-v4.1-flash',
   'meta.ai': 'muse-spark-1.3',
   // Perplexity's default is its own Sonar model, which has no entry.
   'perplexity.ai': null,
@@ -1413,6 +1421,9 @@ function hostDefault(hostname) {
 // site's documented default.
 const MODEL_LABEL_PATTERNS = {
   openai: [
+    // ChatGPT's "GPT-6.2" is a version of GPT-6.2 Sol. GPT-6.2 Astra is not
+    // in the catalog yet, so its label must not count as Sol.
+    { re: /\b(?:gpt|chatgpt)[\s-]?6\.2(?![\d.])(?![\s-]*astra\b)/i, id: 'gpt-6.2-sol' },
     { re: /\b(?:gpt|chatgpt)[\s-]?6\.1(?![\d.])/i, id: 'gpt-6.1-sol' },
     { re: /\bastra\b/i, id: 'gpt-6-astra' },
     { re: /\bluna\b/i, id: 'gpt-6-luna' },
@@ -1431,6 +1442,7 @@ const MODEL_LABEL_PATTERNS = {
     { re: /\b(?:gpt|chatgpt)[\s-]?5(?![\d.])/i, id: 'gpt-5' }
   ],
   anthropic: [
+    { re: /\bfable[\s-]*5\.2(?![\d.])/i, id: 'claude-fable-5-2' },
     { re: /\bfable[\s-]*5\.1(?![\d.])/i, id: 'claude-fable-5-1' },
     { re: /\bopus[\s-]*5\.5(?![\d.])/i, id: 'claude-opus-5-5' },
     { re: /\bsonnet[\s-]*5\.5(?![\d.])|(?<![\d.])5\.5[\s-]*sonnet\b/i, id: 'claude-sonnet-5-5' },
@@ -1441,6 +1453,9 @@ const MODEL_LABEL_PATTERNS = {
     { re: /(?<![\d.])3\.7(?![\d.])[\s-]*sonnet\b|\bsonnet[\s-]*3\.7(?![\d.])/i, id: 'claude-3.7-sonnet' }
   ],
   google: [
+    { re: /\bcarbon\b/i, id: 'gemini-4-carbon' },
+    { re: /\bneon\b/i, id: 'gemini-4-neon' },
+    { re: /\bhydrogen\b/i, id: 'gemini-4-hydrogen' },
     { re: /\bargon\b/i, id: 'gemini-4-argon' },
     { re: /(?<![\d.])3\.8[\s-]*flash\b(?![\s-]*lite)/i, id: 'gemini-3.8-flash' },
     { re: /(?<![\d.])3\.5[\s-]*flash[\s-]*lite\b/i, id: 'gemini-3.5-flash-lite' },
@@ -1449,13 +1464,18 @@ const MODEL_LABEL_PATTERNS = {
     { re: /(?<![\d.])2\.5[\s-]*pro\b/i, id: 'gemini-2.5-pro' }
   ],
   mistral: [
+    { re: /\blarge[\s-]*4(?![\d.])/i, id: 'mistral-large-4' },
     { re: /\bmedium[\s-]*3\.5(?![\d.])/i, id: 'mistral-medium-3.5' },
     { re: /\bsmall[\s-]*4(?![\d.])/i, id: 'mistral-small-4' },
     { re: /\blarge[\s-]*2(?![\d.])/i, id: 'mistral-large' }
   ],
   deepseek: [
-    // DeepSeek's own V4 modes (Instant, Expert) name models the catalog does
-    // not carry yet, so only an explicit 2025 label resolves.
+    // A label naming a V4 model resolves to it. DeepSeek's own modes
+    // (Instant, Expert) give an effort, not a model: no page DeepSeek
+    // publishes says which model each serves today, so the caller pairs
+    // them with the site default.
+    { re: /\bv4\.1[\s-]*flash\b|\bflash[\s-]*1017\b/i, id: 'deepseek-v4.1-flash' },
+    { re: /\bv4[\s-]*pro\b/i, id: 'deepseek-v4-pro' },
     { re: /\br1\b/i, id: 'deepseek-r1', requiresActive: true },
     { re: /\bv3(?![\d.])/i, id: 'deepseek-v3' }
   ],
@@ -1474,12 +1494,13 @@ const MODEL_LABEL_PATTERNS = {
 
 // Each family's effort vocabulary (EFFORT_VOCABULARIES), and the model a
 // mode word means when no label names one: ChatGPT's Instant … Extra High
-// are GPT-6 Sol at that effort, Grok's Fast, Expert and Heavy are Grok 4.7,
+// are GPT-6.2 Sol at that effort ("Latest uses GPT-6.2 for Instant, Medium,
+// High, and Extra High"), Grok's Fast, Expert and Heavy are Grok 4.7,
 // and meta.ai's Instant, Thinking and Contemplating are Muse Spark 1.3.
-// DeepSeek's modes name V4 models the catalog does not carry, so they give
-// an effort but no model.
+// DeepSeek's modes give an effort but no model: no page DeepSeek publishes
+// says which model each serves today.
 const FAMILY_MODES = {
-  openai: { vocab: 'openai', modelId: 'gpt-6-sol' },
+  openai: { vocab: 'openai', modelId: 'gpt-6.2-sol' },
   anthropic: { vocab: 'anthropic', modelId: null },
   google: { vocab: 'google', modelId: null },
   xai: { vocab: 'xai', modelId: 'grok-4.7' },
@@ -1501,11 +1522,11 @@ const MODEL_LINES = [
   {
     family: 'google',
     line: 'gemini',
-    labels: [/\bgemini[\s-]*(\d+(?:\.\d+)?)(?![\d.])/gi, /(?<![\d.])(\d+(?:\.\d+)?)[\s-]*(?:pro|flash|argon|deep[\s-]*think)\b/gi],
+    labels: [/\bgemini[\s-]*(\d+(?:\.\d+)?)(?![\d.])/gi, /(?<![\d.])(\d+(?:\.\d+)?)[\s-]*(?:pro|flash|argon|carbon|neon|hydrogen|deep[\s-]*think)\b/gi],
     id: /^gemini-(\d+(?:\.\d+)?)(?=-)/
   },
   { family: 'xai', line: 'grok', labels: [/\bgrok[\s-]?(\d+(?:\.\d+)?)(?![\d.])/gi], id: /^grok-(\d+(?:\.\d+)?)$/ },
-  { family: 'deepseek', line: 'deepseek', labels: [/(?<![\w.])v(\d+(?:\.\d+)?)(?![\d.])/gi], id: /^deepseek-v(\d+(?:\.\d+)?)$/ },
+  { family: 'deepseek', line: 'deepseek', labels: [/(?<![\w.])v(\d+(?:\.\d+)?)(?![\d.])/gi], id: /^deepseek-v(\d+(?:\.\d+)?)(?=-|$)/ },
   // "Muse Glimmer 30B" is a size, not a version.
   { family: 'meta', line: 'muse', labels: [/\bmuse(?:[\s-]*spark)?[\s-]*(\d+(?:\.\d+)?)(?![\d.])(?![\s-]*b\b)/gi], id: /^muse-spark-(\d+(?:\.\d+)?)$/ },
   { family: 'mistral', line: 'medium', labels: [/\bmedium[\s-]*(\d+(?:\.\d+)?)(?![\d.])/gi], id: /^mistral-medium-(\d+(?:\.\d+)?)$/ },

@@ -219,10 +219,11 @@ const DETECTION_LINES = [
   { host: 'claude.ai', label: (v) => `Fable ${v}`, id: /^claude-fable-(\d+(?:-\d+)?)$/ },
   { host: 'gemini.google.com', label: (v) => `Gemini ${v}`, id: /^gemini-(\d+(?:\.\d+)?)(?=-)/ },
   { host: 'grok.com', label: (v) => `Grok ${v}`, id: /^grok-(\d+(?:\.\d+)?)$/ },
-  { host: 'chat.deepseek.com', label: (v) => `DeepSeek V${v}`, id: /^deepseek-v(\d+(?:\.\d+)?)$/ },
+  { host: 'chat.deepseek.com', label: (v) => `DeepSeek V${v}`, id: /^deepseek-v(\d+(?:\.\d+)?)(?=-|$)/ },
   { host: 'www.meta.ai', label: (v) => `Muse ${v}`, id: /^muse-spark-(\d+(?:\.\d+)?)$/ },
   { host: 'chat.mistral.ai', label: (v) => `Medium ${v}`, id: /^mistral-medium-(\d+(?:\.\d+)?)$/ },
-  { host: 'chat.mistral.ai', label: (v) => `Small ${v}`, id: /^mistral-small-(\d+(?:\.\d+)?)$/ }
+  { host: 'chat.mistral.ai', label: (v) => `Small ${v}`, id: /^mistral-small-(\d+(?:\.\d+)?)$/ },
+  { host: 'chat.mistral.ai', label: (v) => `Large ${v}`, id: /^mistral-large-(\d+(?:\.\d+)?)$/ }
 ];
 
 function newestVer(re) {
@@ -268,7 +269,7 @@ test('Step 31: every unknown-generation label in the detection table produces a 
 test('Step 39: every current catalog model has a byte-identical static SVG eco-label showing its grade span', () => {
   const vintage = core.data.models._metadata.last_updated;
   const current = engine.listModels();
-  assert.strictEqual(current.length, 23);
+  assert.strictEqual(current.length, core.data.models.models.filter((m) => m.status === 'current').length);
 
   for (const m of current) {
     const impact = core.quickImpact(engine, m.id);
@@ -282,8 +283,18 @@ test('Step 39: every current catalog model has a byte-identical static SVG eco-l
     assert.ok(!/<script|http:\/\/|https:\/\//i.test(diskSvg.replace('http://www.w3.org/2000/svg', '')), `${m.id}.svg must be zero-tracking`);
   }
 
+  // A label published for a model since superseded keeps its URL, so embeds
+  // don't break, and shows its current successor's label byte for byte.
+  const currentNames = new Set(current.map((m) => `${m.id}.svg`));
+  for (const file of fs.readdirSync(LABELS_DIR).filter((f) => f.endsWith('.svg') && !currentNames.has(f))) {
+    const successor = resolveLabelModelId(engine, file.slice(0, -4));
+    assert.ok(successor, `${file} has no current successor and should have been removed`);
+    assert.strictEqual(fs.readFileSync(path.join(LABELS_DIR, file), 'utf8'), fs.readFileSync(path.join(LABELS_DIR, `${successor}.svg`), 'utf8'), file);
+  }
+  assert.ok(fs.existsSync(path.join(LABELS_DIR, 'gpt-6.1-sol.svg')), 'the first published labels stay published');
+
   // Superseded reference models resolve to their current successor; retired lines return null.
-  assert.strictEqual(resolveLabelModelId(engine, 'gpt-4o'), 'gpt-6.1-sol');
+  assert.strictEqual(resolveLabelModelId(engine, 'gpt-4o'), 'gpt-6.2-sol');
   assert.strictEqual(resolveLabelModelId(engine, 'claude-4.5-sonnet'), 'claude-sonnet-5-5');
   assert.strictEqual(resolveLabelModelId(engine, 'llama-3.2-1b'), null);
 });

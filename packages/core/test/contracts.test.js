@@ -48,15 +48,21 @@ test('Step 17: schema validator accepts shipped data and catches malformed entri
 });
 
 test('Step 17: freshness gates fail at >90d for models.json and >365d for grids.json', () => {
-  const onDay = Date.parse('2026-11-30T12:00:00Z');
+  // Days are counted from the catalog's own dates, so a refresh doesn't
+  // break the test.
+  const DAY = 24 * 3600 * 1000;
+  const catalogDay = Date.parse(`${modelsData._metadata.last_updated}T12:00:00Z`);
+  const gridsDay = Date.parse(`${gridsData._metadata.last_updated}T12:00:00Z`);
+  const onDay = catalogDay + 10 * DAY;
   assert.deepStrictEqual(freshnessProblems({ models: modelsData, grids: gridsData, now: onDay }), []);
 
-  const staleCatalog = Date.parse('2027-02-15T12:00:00Z'); // >90 days past 2026-10-20, <365 days past 2026-06-10
+  const staleCatalog = catalogDay + 91 * DAY; // >90 days past the catalog date
+  assert.ok(staleCatalog < gridsDay + 365 * DAY, 'the grids are still fresh on that day');
   const p1 = freshnessProblems({ models: modelsData, grids: gridsData, now: staleCatalog });
   assert.strictEqual(p1.length, 1);
   assert.match(p1[0], /^models\.json: .* days old \(limit: 90 days\)$/);
 
-  const staleBoth = Date.parse('2027-07-01T12:00:00Z');
+  const staleBoth = Math.max(catalogDay + 91 * DAY, gridsDay + 366 * DAY);
   const p2 = freshnessProblems({ models: modelsData, grids: gridsData, now: staleBoth });
   assert.strictEqual(p2.length, 2);
   assert.ok(p2.some((m) => m.startsWith('grids.json:')));

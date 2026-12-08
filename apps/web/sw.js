@@ -4,10 +4,15 @@
  * vendor/core.bundle.js, so pre-caching the app shell makes the entire
  * Coach, Compare, Model Explorer, Library, Share Target, and Team Rollup
  * work 100% offline in airplane mode with zero network telemetry.
+ *
+ * CACHE_NAME is a hash of every file under apps/web, written by
+ * scripts/sync-sw.js (`npm run sync`): any change to the app changes the
+ * name, so visitors get the new version instead of a stale cache.
+ * Don't edit it by hand; `npm run check` fails when it is stale.
  */
 'use strict';
 
-const CACHE_NAME = 'ecoprompt-pwa-v2.2.1';
+const CACHE_NAME = 'ecoprompt-pwa-80e38fd84ce5';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -48,12 +53,15 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const reqUrl = new URL(event.request.url);
   if (reqUrl.origin !== self.location.origin) return;
+  const scopePath = new URL(self.registration.scope).pathname;
+  // The extension playground is deployed beside the app at /demo/ but is
+  // not part of it: leave it to the network so it never goes stale.
+  if (reqUrl.pathname.startsWith(`${scopePath}demo/`)) return;
 
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
       const exact = await cache.match(event.request);
       if (exact) return exact;
-      const scopePath = new URL(self.registration.scope).pathname;
       const isAppRoot = reqUrl.pathname === scopePath || reqUrl.pathname === `${scopePath}index.html`;
       if (event.request.mode === 'navigate' && isAppRoot) {
         const shell = (await cache.match('./index.html')) || (await cache.match('./'));

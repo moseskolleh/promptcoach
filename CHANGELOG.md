@@ -3,6 +3,30 @@
 Notable changes to EcoPrompt Coach. Newest first. The steps named here are
 the ones in [PLAN.md](PLAN.md).
 
+## Unreleased
+
+### Catalog refresh 2026-12 — the first full run of the refresh runbook
+
+- **New models:** Claude Fable 5.2, GPT-6.2 Sol, Gemini 4 Carbon, Gemini 4 Neon, Gemini 4 Hydrogen, Mistral Large 4, DeepSeek V4.1 Flash, DeepSeek V4 Pro, Kimi K3.1 Pro and Qwen4-35B-A3B, each from fetched primary pages. 28 current models, 28 reference entries.
+- **Superseded, kept as reference:** Fable 5.1, GPT-6.1 Sol, Gemini 3.8 Flash, Mistral Medium 3.5 and Kimi K3. Saved defaults, history and share links follow `superseded_by` to the successor, with a one-time notice.
+- **Default model:** GPT-6.2 Sol, which ChatGPT's paid plans serve since 2026-11-23. Its thinking is optional (ChatGPT's Instant), so the default view now shows a wider range than GPT-6.1 Sol's always-on thinking did.
+- **Site defaults:** chatgpt.com → GPT-6.2 Sol, gemini.google.com → Gemini 4 Hydrogen, chat.mistral.ai → Mistral Large 4, and chat.deepseek.com → DeepSeek V4.1 Flash (it had none).
+- **Corrections:** Qwen3.8-27B thinks optionally; Gemini 3.5 Flash-Lite defaults to minimal thinking; Mistral Small 4 ships FP8; Gemma 4's exact parameter counts and BF16 precision.
+- **Detection:** labels for GPT-6.2, Fable 5.2, Gemini 4 Carbon/Neon/Hydrogen, Mistral Large 4 and DeepSeek V4.1 Flash / V4 Pro resolve; ChatGPT's mode words mean GPT-6.2 Sol. The refresh log in `docs/CATALOG-REFRESH.md` lists what waits for a fact no reachable page states (GPT-6.2 Astra, GPT-6.1 Terra, Muse Ember and Wonder).
+
+### Reasoning-token study
+
+- `docs/REASONING-TOKEN-STUDY.md` and `scripts/reasoning-token-study.js`: measure the hidden reasoning tokens thinking models spend, from each provider's own usage field (Anthropic `output_tokens_details.thinking_tokens`, OpenAI `output_tokens_details.reasoning_tokens`, Gemini `thoughtsTokenCount`), over 40 prompts in 8 strata, and set them beside the engine's assumed range. `plan` runs offline; `run` resumes; only token counts are written. No run yet.
+
+### Trust and correctness
+
+- **UI wording:** the web app and popup no longer say "telemetry" or "peer-reviewed" about the figures, which are estimates from published research. `npm run check` now fails on either word in app copy, except where the copy says there is none.
+- **Offline cache:** the PWA's cache name is a hash of `apps/web` (`scripts/sync-sw.js`, part of `npm run sync`), and `npm run check` fails when it is stale. The hand-set name had not changed through three UI releases, so returning visitors kept old files. The worker also leaves `/demo/` to the network.
+- **MCP server:** every `tools/call` is checked against the tool's schema (`additionalProperties: false`, required fields, types, and the catalog's model, effort and region ids), and a bad argument is an error that says what to fix instead of a confident answer for the defaults. A malformed line gets a JSON-RPC parse error instead of stopping the server.
+- **Eco-labels:** a label already published for a model that is later superseded keeps its URL and shows its successor's label, instead of being deleted, so embeds don't break (`scripts/generate-labels.js`). The five superseded in this refresh are the first.
+- **Repository:** `Context/` removed from the working tree. Its files remain in git history.
+- **Docs:** README, ROADMAP and METHODOLOGY brought up to date; ROADMAP's status table was re-verified by running the suites.
+
 ## 2.2.0 (2026-11-30)
 
 ### Set-once brevity, measured savings ledger, Halton QMC uncertainty engine, WCAG AA accessibility & PNG share cards (PLAN.md Steps 26, 28, 30, 44, 46)
