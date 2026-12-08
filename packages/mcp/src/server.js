@@ -4,7 +4,9 @@
 // Implements the Model Context Protocol (JSON-RPC 2.0 over stdio, supporting
 // both newline-delimited JSON and Content-Length framing) with zero external
 // dependencies. Exposes 5 tools so AI agents can check and reduce their own
-// environmental footprint:
+// environmental footprint. Every call is checked against the tool's input
+// schema first: a misnamed, mistyped or unknown argument is an error, never
+// a silent default. Tools:
 //   - estimate_footprint
 //   - coach_prompt
 //   - compare_models
@@ -17,6 +19,11 @@ const core = require('../../core/src/index.js');
 const PROTOCOL_VERSION = '2024-11-05';
 const SERVER_INFO = { name: 'ecoprompt-coach-mcp', version: core.data.models._metadata.version };
 
+const EFFORTS = Object.keys(core.EFFORT_LEVELS);
+const REGIONS = Object.keys(core.data.grids.regions);
+const effortSpec = (description) => ({ type: 'string', enum: EFFORTS, description });
+const regionSpec = (description) => ({ type: 'string', enum: REGIONS, description });
+
 const TOOLS = [
   {
     name: 'estimate_footprint',
@@ -28,10 +35,11 @@ const TOOLS = [
         inputTokens: { type: 'number', description: 'Input prompt tokens' },
         outputTokens: { type: 'number', description: 'Expected or observed output tokens' },
         contextTokens: { type: 'number', description: 'Optional prior multi-turn conversation context tokens' },
-        reasoningEffort: { type: 'string', description: 'none | low | standard | high | xhigh | max' },
-        regionKey: { type: 'string', description: 'Optional electricity grid region key (e.g. europe-north, france, us-west)' }
+        reasoningEffort: effortSpec(`Optional reasoning effort: ${EFFORTS.join(' | ')}`),
+        regionKey: regionSpec('Optional electricity grid region key (e.g. europe-north, france, us-west); default is the host provider\'s grid')
       },
-      required: ['inputTokens', 'outputTokens']
+      required: ['inputTokens', 'outputTokens'],
+      additionalProperties: false
     }
   },
   {
@@ -42,10 +50,11 @@ const TOOLS = [
       properties: {
         prompt: { type: 'string', description: 'Prompt text to analyze locally' },
         modelId: { type: 'string', description: `Catalog model id (default: ${core.DEFAULT_MODEL_ID})` },
-        reasoningEffort: { type: 'string', description: 'Optional reasoning effort' },
-        regionKey: { type: 'string', description: 'Optional grid region key' }
+        reasoningEffort: effortSpec('Optional reasoning effort'),
+        regionKey: regionSpec('Optional grid region key')
       },
-      required: ['prompt']
+      required: ['prompt'],
+      additionalProperties: false
     }
   },
   {
@@ -57,10 +66,11 @@ const TOOLS = [
         inputTokens: { type: 'number', description: 'Input tokens' },
         outputTokens: { type: 'number', description: 'Output tokens' },
         modelIds: { type: 'array', items: { type: 'string' }, description: 'Optional subset of model IDs to compare' },
-        reasoningEffort: { type: 'string', description: 'Optional effort level' },
-        regionKey: { type: 'string', description: 'Optional grid region key' }
+        reasoningEffort: effortSpec('Optional effort level'),
+        regionKey: regionSpec('Optional grid region key')
       },
-      required: ['inputTokens', 'outputTokens']
+      required: ['inputTokens', 'outputTokens'],
+      additionalProperties: false
     }
   },
   {
@@ -71,7 +81,8 @@ const TOOLS = [
       properties: {
         query: { type: 'string', description: 'Query text (e.g. "15% of 84.50", "26.2 miles in km", "time in Tokyo")' }
       },
-      required: ['query']
+      required: ['query'],
+      additionalProperties: false
     }
   },
   {
@@ -83,20 +94,85 @@ const TOOLS = [
         modelId: { type: 'string', description: `Catalog model id (default: ${core.DEFAULT_MODEL_ID})` },
         inputTokens: { type: 'number', description: 'Input tokens (default: 150)' },
         outputTokens: { type: 'number', description: 'Output tokens (default: 400)' },
-        reasoningEffort: { type: 'string', description: 'Optional effort level' },
-        regionKey: { type: 'string', description: 'Optional grid region key' }
-      }
+        reasoningEffort: effortSpec('Optional effort level'),
+        regionKey: regionSpec('Optional grid region key')
+      },
+      additionalProperties: false
     }
   }
 ];
+
+const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+const squash = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** " — did you mean "modelId"?" for a near-miss argument name, or "". */
+function suggestion(key, names) {
+  const k = squash(key);
+  const hit = names.find((n) => squash(n) === k) ||
+    names.find((n) => k.length >= 4 && (squash(n).startsWith(k) || k.startsWith(squash(n))));
+  return hit ? ` — did you mean "${hit}"?` : '';
+}
+
+/**
+ * Check a tools/call's arguments against the tool's inputSchema and the
+ * catalog. Returns a list of problems; empty means the call may run. An
+ * agent that sends `model` for `modelId`, or an effort or region the engine
+ * doesn't know, must hear about it instead of getting a confident answer
+ * for the defaults.
+ */
+function argumentProblems(tool, args, engine) {
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) return ['arguments must be an object'];
+  const props = tool.inputSchema.properties;
+  const names = Object.keys(props);
+  const problems = [];
+  for (const key of Object.keys(args)) {
+    if (hasOwn(props, key)) continue;
+    const hint = key === 'prompt' ? ' — to start from prompt text, call coach_prompt' : suggestion(key, names);
+    problems.push(`unknown argument "${key}"${hint}`);
+  }
+  for (const key of tool.inputSchema.required || []) {
+    if (args[key] === undefined || args[key] === null) problems.push(`missing required argument "${key}"`);
+  }
+  for (const key of names) {
+    const value = args[key];
+    if (value === undefined || value === null) continue;
+    const spec = props[key];
+    if (spec.type === 'number' && !(typeof value === 'number' && Number.isFinite(value) && value >= 0)) {
+      problems.push(`"${key}" must be a non-negative number (got ${JSON.stringify(value)})`);
+    } else if (spec.type === 'string' && typeof value !== 'string') {
+      problems.push(`"${key}" must be a string (got ${JSON.stringify(value)})`);
+    } else if (spec.type === 'array' && !(Array.isArray(value) && value.every((v) => typeof v === 'string'))) {
+      problems.push(`"${key}" must be an array of strings`);
+    }
+  }
+  if (typeof args.modelId === 'string' && !engine.getModel(args.modelId)) {
+    problems.push(`unknown modelId "${args.modelId}" (current models: ${engine.listModels().map((m) => m.id).join(', ')})`);
+  }
+  if (Array.isArray(args.modelIds)) {
+    for (const id of args.modelIds) {
+      if (typeof id === 'string' && !engine.getModel(id)) problems.push(`unknown model id "${id}" in modelIds`);
+    }
+  }
+  if (typeof args.reasoningEffort === 'string' && !core.effortLevel(args.reasoningEffort)) {
+    problems.push(`unknown reasoningEffort "${args.reasoningEffort}" (one of: ${EFFORTS.join(', ')})`);
+  }
+  if (typeof args.regionKey === 'string' && !REGIONS.includes(args.regionKey)) {
+    problems.push(`unknown regionKey "${args.regionKey}" (one of: ${REGIONS.join(', ')})`);
+  }
+  return problems;
+}
 
 function createMcpHandler() {
   const { engine, converters } = core.createDefaultEngine();
 
   function callTool(name, args = {}) {
+    const tool = TOOLS.find((t) => t.name === name);
+    if (!tool) throw new Error(`Unknown tool "${name}" (tools: ${TOOLS.map((t) => t.name).join(', ')})`);
+    const problems = argumentProblems(tool, args, engine);
+    if (problems.length) throw new Error(`${name}: ${problems.join('; ')}`);
+
     if (name === 'estimate_footprint') {
       const modelId = args.modelId || core.DEFAULT_MODEL_ID;
-      if (!engine.getModel(modelId)) throw new Error(`Unknown modelId "${modelId}"`);
       const options = {
         reasoningEffort: args.reasoningEffort,
         regionKey: args.regionKey
@@ -133,7 +209,6 @@ function createMcpHandler() {
       if (!analysis) throw new Error('prompt must be non-empty');
       const instant = core.solveInstantQuery(prompt);
       const modelId = args.modelId || core.DEFAULT_MODEL_ID;
-      if (!engine.getModel(modelId)) throw new Error(`Unknown modelId "${modelId}"`);
       const req = core.impactRequest({
         modelId,
         inTokens: analysis.tokens,
@@ -158,8 +233,8 @@ function createMcpHandler() {
     if (name === 'compare_models') {
       const cmp = engine.compareModels({
         modelIds: Array.isArray(args.modelIds) && args.modelIds.length ? args.modelIds : undefined,
-        inputTokens: Number(args.inputTokens) || 100,
-        outputTokens: Number(args.outputTokens) || 300,
+        inputTokens: args.inputTokens,
+        outputTokens: args.outputTokens,
         options: { reasoningEffort: args.reasoningEffort, regionKey: args.regionKey }
       });
       return {
@@ -183,7 +258,6 @@ function createMcpHandler() {
 
     if (name === 'explain_number') {
       const modelId = args.modelId || core.DEFAULT_MODEL_ID;
-      if (!engine.getModel(modelId)) throw new Error(`Unknown modelId "${modelId}"`);
       const impact = engine.estimateImpact({
         modelId,
         inputTokens: Number(args.inputTokens) || 150,
@@ -197,9 +271,14 @@ function createMcpHandler() {
   }
 
   function handleRpc(msg) {
-    if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return null;
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+      return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request: expected a JSON-RPC 2.0 object' } };
+    }
     // Notifications have no id and expect no response.
     if (msg.id === undefined || msg.id === null) return null;
+    if (msg.jsonrpc !== '2.0') {
+      return { jsonrpc: '2.0', id: msg.id, error: { code: -32600, message: 'Invalid Request: jsonrpc must be "2.0"' } };
+    }
 
     try {
       if (msg.method === 'initialize') {
@@ -256,11 +335,22 @@ function createMcpHandler() {
     }
   }
 
-  return { TOOLS, callTool, handleRpc };
+  /** A raw message body: a parse error is answered, not thrown, so one bad line can't stop the server. */
+  function handleText(text) {
+    let msg;
+    try {
+      msg = JSON.parse(text);
+    } catch (err) {
+      return { jsonrpc: '2.0', id: null, error: { code: -32700, message: `Parse error: ${err.message}` } };
+    }
+    return handleRpc(msg);
+  }
+
+  return { TOOLS, callTool, handleRpc, handleText };
 }
 
 function startStdioServer() {
-  const { handleRpc } = createMcpHandler();
+  const { handleText } = createMcpHandler();
   let buf = Buffer.alloc(0);
   let useContentLength = false;
 
@@ -291,20 +381,20 @@ function startStdioServer() {
         if (buf.length < bodyStart + len) return;
         const body = buf.subarray(bodyStart, bodyStart + len).toString('utf8');
         buf = buf.subarray(bodyStart + len);
-        writeMessage(handleRpc(JSON.parse(body)));
+        writeMessage(handleText(body));
       } else {
         const nl = buf.indexOf('\n');
         if (nl < 0) return;
         const line = buf.subarray(0, nl).toString('utf8').trim();
         buf = buf.subarray(nl + 1);
         if (!line) continue;
-        writeMessage(handleRpc(JSON.parse(line)));
+        writeMessage(handleText(line));
       }
     }
   });
 }
 
-module.exports = { PROTOCOL_VERSION, SERVER_INFO, createMcpHandler, startStdioServer };
+module.exports = { PROTOCOL_VERSION, SERVER_INFO, TOOLS, argumentProblems, createMcpHandler, startStdioServer };
 
 if (require.main === module) {
   startStdioServer();
