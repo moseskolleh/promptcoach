@@ -15,8 +15,9 @@
     "mcp": "node packages/mcp/src/server.js",
     "check": "node scripts/check-apps.js",
     "check:catalog": "node scripts/check-catalog.js",
-    "sync": "node scripts/sync-core.js && node scripts/generate-labels.js",
+    "sync": "node scripts/sync-core.js && node scripts/generate-labels.js && node scripts/sync-sw.js",
     "sync:labels": "node scripts/generate-labels.js",
+    "sync:sw": "node scripts/sync-sw.js",
     "web": "npx serve apps/web",
     "demo": "npx serve apps/demo"
   },

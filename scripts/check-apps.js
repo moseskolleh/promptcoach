@@ -16,6 +16,9 @@
 //   9. an app script calling fetch(): the core bundle carries the data
 //  10. an app defining grade colours or rounding figures of its own instead
 //      of core's present.js, or CSS grade colours that differ from core's
+//  11. version drift across packages, data and manifests; missing privacy files
+//  12. a PWA cache name that no longer matches the files it serves
+//  13. UI copy claiming "telemetry" or "peer-reviewed" data
 //
 // Run:  node scripts/check-apps.js      (also part of `npm test`)
 'use strict';
@@ -358,6 +361,41 @@ for (const m of currentModels) {
   if (!fs.existsSync(path.join(root, svgRel))) {
     fail(`missing eco-label SVG ${svgRel} — run: node scripts/generate-labels.js`);
   }
+}
+
+// ---------------------------------------------------------------------------
+// 12. The PWA cache name tracks the files it serves. sw.js answers from its
+//     cache first, so an edit that leaves CACHE_NAME unchanged never reaches
+//     a returning visitor. scripts/sync-sw.js writes the name from a hash.
+// ---------------------------------------------------------------------------
+{
+  const { expectedCacheName, currentCacheName } = require('./sync-sw');
+  checks++;
+  const want = expectedCacheName();
+  const have = currentCacheName();
+  if (have !== want) {
+    fail(`apps/web/sw.js: CACHE_NAME is ${JSON.stringify(have)} but apps/web has changed (expected "${want}") — run: npm run sync`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 13. Say what the numbers are. They are estimates from published research
+//     (preprints, provider reports, a few peer-reviewed studies), not
+//     telemetry and not uniformly peer-reviewed: README "Status" and
+//     docs/RESEARCH-2026.md. "Telemetry" may appear only where the copy
+//     says there is none ("zero telemetry", "no analytics or telemetry").
+// ---------------------------------------------------------------------------
+const NEGATED_TELEMETRY = /\b(zero|no|without|never|nor)\b.{0,40}telemetry/i;
+for (const file of walk(path.join(root, 'apps'), (f) => /\.(html|js)$/.test(f) && !f.includes(`${path.sep}vendor${path.sep}`))) {
+  checks++;
+  fs.readFileSync(file, 'utf8').split('\n').forEach((text, i) => {
+    if (/telemetry/i.test(text) && !NEGATED_TELEMETRY.test(text)) {
+      fail(`${rel(file)}:${i + 1}: the figures are estimates, not telemetry — say "estimate"`);
+    }
+    if (/peer[\s-]reviewed/i.test(text)) {
+      fail(`${rel(file)}:${i + 1}: most sources are preprints or provider reports — say "published research", and name a peer-reviewed source in docs/METHODOLOGY.md if one matters`);
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
