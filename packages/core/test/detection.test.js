@@ -16,25 +16,25 @@ const shape = (r) => (r ? { modelId: r.modelId, effort: r.effort, multiAgent: r.
 
 test('every site default is a current model, a declared gap, or a router', () => {
   const expected = {
-    'chatgpt.com': 'gpt-6-sol',
+    'chatgpt.com': 'gpt-6.2-sol',
     'claude.ai': 'claude-sonnet-5-5',
-    'gemini.google.com': 'gemini-3.8-flash',
+    'gemini.google.com': 'gemini-4-hydrogen',
     'copilot.microsoft.com': 'gpt-6-sol',
-    'chat.mistral.ai': 'mistral-medium-3.5',
+    'chat.mistral.ai': 'mistral-large-4',
+    'chat.deepseek.com': 'deepseek-v4.1-flash',
     'grok.com': 'grok-4.7',
     'www.meta.ai': 'muse-spark-1.3',
     'poe.com': 'claude-sonnet-5-5'
   };
   for (const [host, id] of Object.entries(expected)) {
     assert.strictEqual(core.autoDetectModel(host), id, host);
-    // A current model, or GPT-6 Sol: ChatGPT still serves it while the API
-    // has moved on (a reference entry that keeps its estimate).
+    // A current model, or GPT-6 Sol: Copilot is assumed to serve it while
+    // the API has moved on (a reference entry that keeps its estimate).
     assert.ok(currentIds.has(id) || id === 'gpt-6-sol', `${host} default ${id} is not current`);
     assert.ok(engine.getModel(id), id);
   }
-  // DeepSeek's current models are not in the catalog: a known site with no
-  // default, never another lab's model.
-  assert.deepStrictEqual(core.hostDefault('chat.deepseek.com'), { modelId: null, known: true, routed: false, family: 'deepseek' });
+  // DeepSeek's web and app serve DeepSeek-V4.1-Flash-1017 (catalog refresh 2026-12).
+  assert.deepStrictEqual(core.hostDefault('chat.deepseek.com'), { modelId: 'deepseek-v4.1-flash', known: true, routed: false, family: 'deepseek' });
   // Perplexity routes to its own Sonar model, which has no entry.
   assert.deepStrictEqual(core.hostDefault('www.perplexity.ai'), { modelId: null, known: true, routed: true, family: null });
   for (const host of ['perplexity.ai', 'poe.com', 'copilot.microsoft.com', 'gemini.google.com']) {
@@ -45,7 +45,7 @@ test('every site default is a current model, a declared gap, or a router', () =>
 });
 
 test('site matching takes domains and subdomains, never substrings', () => {
-  assert.strictEqual(core.autoDetectModel('CHATGPT.COM'), 'gpt-6-sol');
+  assert.strictEqual(core.autoDetectModel('CHATGPT.COM'), 'gpt-6.2-sol');
   assert.strictEqual(core.autoDetectModel('www.meta.ai'), 'muse-spark-1.3');
   assert.strictEqual(core.autoDetectModel('notclaude.ai'), null);
   assert.strictEqual(core.autoDetectModel('claude.ai.evil.example'), null);
@@ -70,11 +70,12 @@ test('the 23 picker labels of finding 2 resolve correctly', () => {
     ['claude.ai', 'Opus 5.5', { modelId: 'claude-opus-5-5', effort: null, multiAgent: false }],
     ['claude.ai', 'Fable 5.1', { modelId: 'claude-fable-5-1', effort: null, multiAgent: false }],
     ['gemini.google.com', 'Auto', null],
-    // Twelve matched nothing.
-    ['chatgpt.com', 'Instant', { modelId: 'gpt-6-sol', effort: 'none', multiAgent: false }],
-    ['chatgpt.com', 'Medium', { modelId: 'gpt-6-sol', effort: 'standard', multiAgent: false }],
-    ['chatgpt.com', 'High', { modelId: 'gpt-6-sol', effort: 'high', multiAgent: false }],
-    ['chatgpt.com', 'Extra High', { modelId: 'gpt-6-sol', effort: 'xhigh', multiAgent: false }],
+    // Twelve matched nothing. ChatGPT's modes now mean GPT-6.2 Sol, whose
+    // version of the picker ("Latest") paid plans have had since 2026-11-23.
+    ['chatgpt.com', 'Instant', { modelId: 'gpt-6.2-sol', effort: 'none', multiAgent: false }],
+    ['chatgpt.com', 'Medium', { modelId: 'gpt-6.2-sol', effort: 'standard', multiAgent: false }],
+    ['chatgpt.com', 'High', { modelId: 'gpt-6.2-sol', effort: 'high', multiAgent: false }],
+    ['chatgpt.com', 'Extra High', { modelId: 'gpt-6.2-sol', effort: 'xhigh', multiAgent: false }],
     ['chatgpt.com', 'Pro', { modelId: 'gpt-6-astra', effort: null, multiAgent: false }],
     // An effort with no model of its own: the caller pairs it with Sonnet 5.5.
     ['claude.ai', 'Extra high', { modelId: null, effort: 'xhigh', multiAgent: false }],
@@ -110,10 +111,11 @@ const LINES = [
   { host: 'claude.ai', label: (v) => `Fable ${v}`, id: /^claude-fable-(\d+(?:-\d+)?)$/ },
   { host: 'gemini.google.com', label: (v) => `Gemini ${v}`, id: /^gemini-(\d+(?:\.\d+)?)(?=-)/ },
   { host: 'grok.com', label: (v) => `Grok ${v}`, id: /^grok-(\d+(?:\.\d+)?)$/ },
-  { host: 'chat.deepseek.com', label: (v) => `DeepSeek V${v}`, id: /^deepseek-v(\d+(?:\.\d+)?)$/ },
+  { host: 'chat.deepseek.com', label: (v) => `DeepSeek V${v}`, id: /^deepseek-v(\d+(?:\.\d+)?)(?=-|$)/ },
   { host: 'www.meta.ai', label: (v) => `Muse ${v}`, id: /^muse-spark-(\d+(?:\.\d+)?)$/ },
   { host: 'chat.mistral.ai', label: (v) => `Medium ${v}`, id: /^mistral-medium-(\d+(?:\.\d+)?)$/ },
-  { host: 'chat.mistral.ai', label: (v) => `Small ${v}`, id: /^mistral-small-(\d+(?:\.\d+)?)$/ }
+  { host: 'chat.mistral.ai', label: (v) => `Small ${v}`, id: /^mistral-small-(\d+(?:\.\d+)?)$/ },
+  { host: 'chat.mistral.ai', label: (v) => `Large ${v}`, id: /^mistral-large-(\d+(?:\.\d+)?)$/ }
 ];
 
 function newestIn(re) {
@@ -140,16 +142,16 @@ test('for every family, the next version after the catalog\'s newest fails close
   // A later generation blocks a mode too: GPT-7 at Extra High is not GPT-6 Sol.
   assert.strictEqual(detect('chatgpt.com', ['GPT-7', 'Extra High']).modelId, null);
   // The newest version comes from the catalog given: once a refresh adds
-  // GPT-6.2, a "GPT-6.2" label stops failing closed (and, with no pattern
+  // GPT-6.3, a "GPT-6.3" label stops failing closed (and, with no pattern
   // for it yet, names nothing rather than an older sibling).
-  assert.strictEqual(core.detectModelFromLabels('chatgpt.com', ['GPT-6.2'], { modelIds: [...catalogIds, 'gpt-6.2-sol'] }), null);
+  assert.strictEqual(core.detectModelFromLabels('chatgpt.com', ['GPT-6.3'], { modelIds: [...catalogIds, 'gpt-6.3-sol'] }), null);
 });
 
 test('no bare catch-all absorbs a new generation', () => {
   for (const [host, label] of [
     ['claude.ai', 'Sonnet'], ['claude.ai', 'Haiku'], ['claude.ai', 'Opus 5'],
     ['gemini.google.com', 'Flash'], ['gemini.google.com', 'Pro'], ['gemini.google.com', 'Gemini 3 Pro'],
-    ['chat.mistral.ai', 'Large'], ['chat.mistral.ai', 'Medium'], ['chat.mistral.ai', 'Large 4'],
+    ['chat.mistral.ai', 'Large'], ['chat.mistral.ai', 'Medium'], ['chat.mistral.ai', 'Large 5'],
     ['chatgpt.com', 'Thinking'], ['chatgpt.com', '5'], ['chatgpt.com', 'Auto'], ['grok.com', 'Grok'], ['chat.deepseek.com', 'V4.1']
   ]) {
     const r = detect(host, [label]);
@@ -158,6 +160,24 @@ test('no bare catch-all absorbs a new generation', () => {
   // A bare mode word only counts on its own family's site.
   assert.strictEqual(detect('claude.ai', ['Pro']), null);
   assert.strictEqual(detect('gemini.google.com', ['Extra High']), null);
+});
+
+test('catalog refresh 2026-12: the new models resolve, and the ones they replaced still do', () => {
+  for (const [host, label, id] of [
+    ['claude.ai', 'Fable 5.2', 'claude-fable-5-2'], ['claude.ai', 'Claude Fable 5.2', 'claude-fable-5-2'],
+    ['chatgpt.com', 'GPT-6.2', 'gpt-6.2-sol'], ['chatgpt.com', 'ChatGPT 6.2', 'gpt-6.2-sol'],
+    ['gemini.google.com', '4 Carbon', 'gemini-4-carbon'], ['gemini.google.com', 'Gemini 4 Neon', 'gemini-4-neon'],
+    ['gemini.google.com', 'Hydrogen', 'gemini-4-hydrogen'],
+    ['chat.mistral.ai', 'Mistral Large 4', 'mistral-large-4'],
+    ['chat.deepseek.com', 'DeepSeek V4.1 Flash', 'deepseek-v4.1-flash'], ['chat.deepseek.com', 'V4 Pro', 'deepseek-v4-pro'],
+    // Superseded, still resolvable where a page names them.
+    ['claude.ai', 'Fable 5.1', 'claude-fable-5-1'], ['chatgpt.com', 'GPT-6.1', 'gpt-6.1-sol'],
+    ['gemini.google.com', '3.8 Flash', 'gemini-3.8-flash'], ['chat.mistral.ai', 'Medium 3.5', 'mistral-medium-3.5']
+  ]) {
+    assert.strictEqual(detect(host, [label]).modelId, id, `${host} "${label}"`);
+  }
+  // GPT-6.2 Astra is not in the catalog: its label must not count as Sol.
+  assert.notStrictEqual((detect('chatgpt.com', ['GPT-6.2 Astra']) || {}).modelId, 'gpt-6.2-sol');
 });
 
 test('2025 labels still resolve to their reference entries', () => {
@@ -178,7 +198,7 @@ test('2025 labels still resolve to their reference entries', () => {
 test('every id detection can return exists, and noise is ignored', () => {
   const all = new Set(catalogIds);
   for (const host of ['chatgpt.com', 'claude.ai', 'gemini.google.com', 'chat.mistral.ai', 'chat.deepseek.com', 'grok.com', 'www.meta.ai']) {
-    for (const label of ['GPT-6', 'GPT-6.1', 'Astra', 'Luna', 'Pro', 'Instant', 'Extra High', 'Fable 5.1', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5',
+    for (const label of ['GPT-6', 'GPT-6.1', 'Astra', 'Luna', 'Pro', 'Instant', 'Extra High', 'Fable 5.2', 'Fable 5.1', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5',
       'Argon', '3.8 Flash', '3.5 Flash-Lite', 'Medium 3.5', 'Small 4', 'Grok 4.7', 'Fast', 'Heavy', 'Muse Spark', 'Thinking']) {
       const r = detect(host, [label]);
       if (r && r.modelId) assert.ok(all.has(r.modelId), `${host} "${label}" -> ${r.modelId}`);
