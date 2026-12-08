@@ -200,7 +200,9 @@ test('a saved model id follows superseded_by to a current model', () => {
     const { modelId } = real.migrateModelId(m.id);
     assert.strictEqual(real.getModel(modelId).status, 'current', `${m.id} -> ${modelId}`);
   }
-  assert.strictEqual(real.migrateModelId('gpt-4o').modelId, 'gpt-6.1-sol');
+  assert.strictEqual(real.migrateModelId('gpt-4o').modelId, 'gpt-6.2-sol');
+  // Catalog refresh 2026-12: a saved default of GPT-6.1 Sol moves to its successor.
+  assert.strictEqual(real.migrateModelId('gpt-6.1-sol').modelId, 'gpt-6.2-sol');
   assert.strictEqual(real.migrateModelId('claude-4.5-sonnet').modelId, 'claude-sonnet-5-5');
   assert.strictEqual(real.getModel(DEFAULT_MODEL_ID).status, 'current');
 });

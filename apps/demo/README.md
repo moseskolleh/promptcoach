@@ -29,7 +29,7 @@ with the site's 2026 labels. Cycle it to see the pill re-estimate:
 | Page | Labels | What the extension reads |
 |---|---|---|
 | NovaChat | Instant · Medium · High · Extra High · Pro | GPT-6 Sol at that effort; Pro is GPT-6 Astra |
-| Clarion | Sonnet 5.5 · Opus 5.5 · Haiku 5.5 · Fable 5.1, and an effort switch (Low … Max) | the model, at the effort shown |
+| Clarion | Sonnet 5.5 · Opus 5.5 · Haiku 5.5 · Fable 5.2, and an effort switch (Low … Max) | the model, at the effort shown |
 | Lumina | Auto · 3.8 Flash · 3.5 Flash-Lite · 4 Argon | the model; Auto names none, so the page default |
 | Orbit | Instant · Thinking · Contemplating | Muse Spark 1.3; Contemplating runs several agents (a floor) |
 | Quasar | Fast · Expert · Heavy | Grok 4.7 at rising effort; Heavy is a team of agents (a floor) |

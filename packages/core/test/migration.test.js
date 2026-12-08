@@ -44,10 +44,13 @@ test('the default model is defined once, in core, and every surface reads it', (
 test('saved extension settings move to a current model once, and say so', () => {
   const { Settings, Defaults, writes } = loadExtensionSettings();
   const expected = {
-    'gpt-4o': ['gpt-6.1-sol', 'successor'],
+    'gpt-4o': ['gpt-6.2-sol', 'successor'],
     'claude-4.5-sonnet': ['claude-sonnet-5-5', 'successor'],
-    'gpt-6-sol': ['gpt-6.1-sol', 'successor'],
-    'deepseek-v3': [core.DEFAULT_MODEL_ID, 'default']
+    'gpt-6-sol': ['gpt-6.2-sol', 'successor'],
+    // The default until the 2026-12 catalog refresh: it moves once, with a notice.
+    'gpt-6.1-sol': ['gpt-6.2-sol', 'successor'],
+    // DeepSeek's change log routes deepseek-chat to V4 Flash, now V4.1 Flash.
+    'deepseek-v3': ['deepseek-v4.1-flash', 'successor']
   };
   for (const saved of fixture.extensionSettings) {
     writes.sync.length = 0;
@@ -86,7 +89,7 @@ test('saved mobile settings move the same way', () => {
     const move = engine.migrateModelId(saved.defaultModelId);
     assert.ok(move.changed && current(move.modelId), saved.defaultModelId);
   }
-  assert.strictEqual(engine.migrateModelId('gpt-5').modelId, 'gpt-6.1-sol');
+  assert.strictEqual(engine.migrateModelId('gpt-5').modelId, 'gpt-6.2-sol');
   // Llama 3.2 1B's line ended: the default model.
   assert.strictEqual(engine.migrateModelId('llama-3.2-1b').modelId, core.DEFAULT_MODEL_ID);
 });
@@ -119,8 +122,9 @@ test('a share link with an old id opens that model, and knows its successor', ()
     if (model.status === 'current') assert.strictEqual(successor, id);
     else assert.ok(successor === null || current(successor), `${id} -> ${successor}`);
   }
-  assert.strictEqual(engine.currentSuccessor('gpt-4o'), 'gpt-6.1-sol');
-  assert.strictEqual(engine.currentSuccessor('deepseek-v3'), null);
+  assert.strictEqual(engine.currentSuccessor('gpt-4o'), 'gpt-6.2-sol');
+  assert.strictEqual(engine.currentSuccessor('deepseek-v3'), 'deepseek-v4.1-flash');
+  assert.strictEqual(engine.currentSuccessor('llama-3.2-1b'), null);
 });
 
 test('library entries name their own model', () => {
