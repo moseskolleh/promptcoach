@@ -55,6 +55,7 @@ Full math + citations: **[docs/METHODOLOGY.md](docs/METHODOLOGY.md)**.
 | [`PLAN.md`](PLAN.md) | Build plan v4: 46 steps from the 2026 catalog to the closed-loop coach. |
 | [`docs/RESEARCH-2026.md`](docs/RESEARCH-2026.md) | The 2026 evidence audit: what was verified, what collapsed under fact-checking, and the citations that must not be shipped. |
 | [`docs/CATALOG-REFRESH.md`](docs/CATALOG-REFRESH.md) | The monthly model-catalog refresh: which pages to check, how to record sources, and what CI refuses. |
+| [`docs/REASONING-TOKEN-STUDY.md`](docs/REASONING-TOKEN-STUDY.md) | Measuring the hidden reasoning tokens thinking models really spend, from the providers' own usage counts (`scripts/reasoning-token-study.js`). |
 
 One engine, every surface: extension, offline PWA, CLI, SDK wrapper, and MCP server all
 run the exact same `@ecoprompt/core` code and data, so the numbers always agree.
@@ -122,13 +123,13 @@ What is verified working, by running it rather than by reading it:
 
 | | |
 |---|---|
-| **Engine, CLI, SDK & MCP** | ✅ v2.2.0: 23 current 2026 models (estimated) + 23 reference entries, CJS + ESM exports, `ecoprompt` CLI, `withFootprint` OpenAI/Anthropic SDK wrapper, `@ecoprompt/mcp` stdio server, EWMA output calibration & `ecoprompt-team-v1` rollups |
-| **Static & data gates** | ✅ **1,600+ static checks** across scripts, JSON/webmanifest files, HTML pages & 23 SVG eco-labels (`npm run check`), plus schema, 90d/365d freshness, single-version & citation gates (`npm run check:catalog`) |
+| **Engine, CLI, SDK & MCP** | ✅ v2.2.0: 28 current 2026 models (estimated) + 28 reference entries, CJS + ESM exports, `ecoprompt` CLI, `withFootprint` OpenAI/Anthropic SDK wrapper, `@ecoprompt/mcp` stdio server, EWMA output calibration & `ecoprompt-team-v1` rollups |
+| **Static & data gates** | ✅ **~1,600 static checks** across scripts, JSON/webmanifest files, HTML pages & 28 SVG eco-labels (`npm run check`), including a self-renewing PWA cache name and a gate on "telemetry"/"peer-reviewed" wording, plus schema, 90d/365d freshness, single-version & citation gates (`npm run check:catalog`) |
 | **Browser E2E** | ✅ Zero-dependency headless Chrome E2E suite (`npm run test:browser`) verifying Budget Dial, unknown-generation `≥` floors, instant `0 Wh` answers, attachments, multi-turn context, PWA share target, SVG labels & Team Rollup |
 | **CI** | ✅ Node 20 + 22 on `main` pushes and PRs, including bundle sync and browser E2E |
 | **Offline PWA + eco-labels + demo** | ✅ Live on GitHub Pages (`/`, `/labels/<model>.svg`, `/demo/`, `/privacy.html`), installable offline via `sw.js` with Web Share Target intake |
-| **Chrome/Firefox extension** | ⚠️ Store-ready (`PRIVACY.md` + MV3 manifest at `2.2.0`), pending live-site selector verification (`lastVerified`) & store submission |
-| **Model catalog** | ✅ Current (`2026-10-20`, enforced by 90-day CI freshness gate); 2026 entries are honestly labelled ranges and newer generations render `≥` floors |
+| **Chrome/Firefox extension** | ⚠️ Store-ready on paper (`PRIVACY.md` + MV3 manifest at `2.2.0`), but none of the 10 live-site adapters has been confirmed on the real site yet (`lastVerified: null`); then store submission |
+| **Model catalog** | ✅ Refreshed `2026-12-08` (Fable 5.2, GPT-6.2 Sol, Gemini 4 Carbon/Neon/Hydrogen, Mistral Large 4, DeepSeek V4.1 Flash and more; [refresh log](docs/CATALOG-REFRESH.md#6-refresh-log)), enforced by the 90-day CI freshness gate; 2026 entries are honestly labelled ranges and newer generations render `≥` floors |
 
 Three things are worth knowing before you rely on a number:
 
@@ -142,11 +143,12 @@ Three things are worth knowing before you rely on a number:
   is titled "read before quoting numbers" for good reason, and
   [RESEARCH-2026.md](docs/RESEARCH-2026.md) is the evidence audit behind it.
 
-**Next up** — verify the 10 live site adapters in authenticated sessions, submit
-the extension to Chrome Web Store & Firefox Add-ons, add the savings ledger &
-set-once brevity card (Steps 26 & 28), and run the open-weight GPU validation
-study (Step 33). Full breakdown: [**ROADMAP.md**](ROADMAP.md)
-and [**PLAN.md**](PLAN.md).
+**Next up** — verify the 10 live site adapters in logged-in sessions and
+submit the extension to the Chrome Web Store and Firefox Add-ons; run the
+[reasoning-token study](docs/REASONING-TOKEN-STUDY.md), because for thinking
+models today's ranges are too wide for the grade to respond to the prompt;
+then the open-weight GPU validation study (Step 33). Full breakdown:
+[**ROADMAP.md**](ROADMAP.md) and [**PLAN.md**](PLAN.md).
 
 ## Provenance
 

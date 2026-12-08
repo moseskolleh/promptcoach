@@ -27,7 +27,29 @@ GitHub's hosts:
 |---|---|
 | platform.claude.com, support.claude.com, www.anthropic.com, github.com, raw.githubusercontent.com | help.openai.com, platform.openai.com, openai.com, ai.google.dev, deepmind.google, blog.google, dev.meta.ai, ai.meta.com, x.ai, docs.x.ai, mistral.ai, docs.mistral.ai, api-docs.deepseek.com, huggingface.co, perplexity.ai, poe.com, arxiv.org |
 
-That is why most non-Anthropic facts are `search-only` today.
+That is why most non-Anthropic facts were `search-only` then.
+
+**2026-12-08.** platform.openai.com, help.openai.com, openai.com,
+ai.google.dev, deepmind.google, blog.google, ai.meta.com, huggingface.co,
+docs.x.ai, x.ai, docs.mistral.ai, mistral.ai and api-docs.deepseek.com were
+added to the environment's allowed hosts. Several vendors have since moved
+their docs to hosts that were still blocked, and the next refresh needs them:
+
+| Moved or still blocked | Why it matters |
+|---|---|
+| developers.openai.com (platform.openai.com/docs redirects there) | API model pages: `none` support and default effort for GPT-6.2 Astra, GPT-6.2 Sol and GPT-6.1 Terra |
+| docs.grok.com (docs.x.ai redirects there); x.ai answers 403 to scripts | xAI's model list after 2026-11-24 and grok.com's modes |
+| aistudio.google.com, gemma.ai (ai.google.dev redirects there), support.google.com, gemini.google.com | Gemini API docs, the Gemini app's picker labels and default |
+| www.meta.ai, dev.meta.ai | meta.ai's modes and default; Muse Ember and Wonder thinking modes |
+| chat.mistral.ai, help.mistral.ai | Vibe's (formerly Le Chat's) default model and its fast/think default |
+| chat.deepseek.com | which model DeepSeek's Instant and Expert modes serve |
+| build.nvidia.com, developer.nvidia.com | NVIDIA release posts |
+| platform.moonshot.ai, docs.z.ai, qwen.ai | Moonshot, Z.ai and Qwen docs (their Hugging Face cards were used instead) |
+
+The GitHub web pages of vendor repositories also answer 403 in this
+environment, because a session can reach only its own repositories through
+the GitHub proxy; raw.githubusercontent.com serves the same files at a
+pinned commit, and those raw URLs are what the 2026-12-08 sources cite.
 
 To check again:
 
@@ -139,4 +161,4 @@ refresh. The body lists:
 
 | Date | PR | What changed |
 |---|---|---|
-| — | — | Not yet used for real. The first use is Mistral Large 4's open weights, expected Oct 27–31 2026 (search-only; sources conflict). It needs mistral.ai or huggingface.co to be reachable. |
+| 2026-12-08 | (this PR) | **First full refresh.** Added: Claude Fable 5.2, GPT-6.2 Sol, Gemini 4 Carbon, Gemini 4 Neon, Gemini 4 Hydrogen, Mistral Large 4, DeepSeek V4.1 Flash, DeepSeek V4 Pro, Kimi K3.1 Pro, Qwen4-35B-A3B. Moved to `reference`: Claude Fable 5.1 → Fable 5.2; GPT-6.1 Sol → GPT-6.2 Sol (and the default model with it); Gemini 3.8 Flash → Gemini 4 Hydrogen; Mistral Medium 3.5 → Mistral Large 4; Kimi K3 → Kimi K3.1 Pro. Re-pointed: Mistral Large 2 → Large 4, DeepSeek V3 and R1 → V4.1 Flash. Corrected: Qwen3.8-27B thinks optionally (was `always`), default xhigh; Gemini 3.5 Flash-Lite defaults to minimal (recorded as `low`); Mistral Small 4 and Medium 3.5 ship FP8; Gemma 4 parameter counts and BF16 precision from the model cards. Site defaults: chatgpt.com → GPT-6.2 Sol, gemini.google.com → Hydrogen, chat.mistral.ai → Large 4 (an inference), chat.deepseek.com → V4.1 Flash (was none). Unchanged and re-confirmed: Opus, Sonnet and Haiku 5.5, GPT-6 Astra (still ChatGPT's Pro), GPT-6 Luna, Grok 4.7, the three Muse models, GLM-5.3 and -Flash, Nemotron 3 Ultra, Gemini 4 Argon. **Waiting** (a fact the estimate needs could not be opened): GPT-6.2 Astra and GPT-6.1 Terra (API thinking mode), Muse Ember 1.0/1.1 and Muse Wonder 1.0 (thinking mode, release date), Qwen4-Max (no reachable page). **Not added** (no supported site offers them): NVIDIA Nemotron 3.5 Bolt, Super VL and Lightning, Nemotron-Labs models, MedGemma 2, MobileLLM-R2. **Judgement calls**: GPT-6.2 Sol and Gemini 4 Neon recorded as frontier tier (both err high); DeepSeek's mixed FP4/FP8 weights recorded as `fp4`, as Kimi's were. |

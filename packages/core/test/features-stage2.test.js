@@ -333,3 +333,65 @@ test('Step 37: MCP server handles JSON-RPC tools in-memory and over spawned stdi
     child.kill();
   }
 });
+
+test('MCP server: arguments are checked against each tool\'s schema, and bad input is answered, never fatal', async () => {
+  const mcp = createMcpHandler();
+  const call = (name, args) => mcp.handleRpc({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name, arguments: args } }).result;
+
+  for (const tool of mcp.TOOLS) {
+    assert.equal(tool.inputSchema.additionalProperties, false, `${tool.name} rejects unknown arguments in its schema`);
+  }
+
+  // A misnamed argument is an error with a pointer, not a silent default model.
+  const misnamed = call('estimate_footprint', { prompt: 'Explain entanglement', model: 'claude-haiku-5-5' });
+  assert.equal(misnamed.isError, true);
+  const text = misnamed.content[0].text;
+  assert.match(text, /unknown argument "model" — did you mean "modelId"\?/);
+  assert.match(text, /unknown argument "prompt" — to start from prompt text, call coach_prompt/);
+  assert.match(text, /missing required argument "inputTokens"/);
+  assert.match(text, /missing required argument "outputTokens"/);
+
+  // Values the engine would otherwise ignore are refused.
+  const unknownValues = call('estimate_footprint', { inputTokens: 10, outputTokens: 10, reasoningEffort: 'bogus', regionKey: 'mars', modelId: 'gpt-7' });
+  assert.equal(unknownValues.isError, true);
+  assert.match(unknownValues.content[0].text, /unknown reasoningEffort "bogus"/);
+  assert.match(unknownValues.content[0].text, /unknown regionKey "mars"/);
+  assert.match(unknownValues.content[0].text, /unknown modelId "gpt-7"/);
+  assert.match(call('compare_models', { inputTokens: 10, outputTokens: 10, modelIds: ['nope'] }).content[0].text, /unknown model id "nope"/);
+  assert.match(call('estimate_footprint', { inputTokens: '120', outputTokens: -1 }).content[0].text, /"inputTokens" must be a non-negative number.*"outputTokens" must be a non-negative number/);
+  assert.match(call('compare_models', {}).content[0].text, /missing required argument "inputTokens"/);
+  assert.match(call('no_such_tool', {}).content[0].text, /Unknown tool "no_such_tool"/);
+
+  // Effort aliases the engine accepts stay accepted.
+  assert.equal(call('estimate_footprint', { inputTokens: 20, outputTokens: 300, reasoningEffort: 'Medium', regionKey: 'france' }).isError, false);
+
+  // Protocol errors are JSON-RPC errors.
+  assert.equal(mcp.handleText('not json').error.code, -32700);
+  assert.equal(mcp.handleRpc({ jsonrpc: '1.0', id: 9, method: 'ping' }).error.code, -32600);
+  assert.equal(mcp.handleRpc({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+
+  // Over real stdio, a malformed line gets a parse error and the server keeps answering.
+  const serverPath = path.join(__dirname, '..', '..', 'mcp', 'src', 'server.js');
+  const child = spawn(process.execPath, [serverPath], { stdio: ['pipe', 'pipe', 'pipe'] });
+  try {
+    const replies = new Promise((resolve, reject) => {
+      let out = '';
+      const timer = setTimeout(() => reject(new Error(`MCP stdio timeout: ${out}`)), 5000);
+      child.stdout.on('data', (chunk) => {
+        out += chunk.toString('utf8');
+        const lines = out.split('\n').filter(Boolean);
+        if (lines.length >= 2) {
+          clearTimeout(timer);
+          resolve(lines.map((l) => JSON.parse(l)));
+        }
+      });
+    });
+    child.stdin.write('not json\n' + JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) + '\n');
+    const [parseError, pong] = await replies;
+    assert.equal(parseError.error.code, -32700);
+    assert.equal(pong.id, 1);
+    assert.deepEqual(pong.result, {});
+  } finally {
+    child.kill();
+  }
+});

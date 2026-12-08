@@ -243,6 +243,43 @@
       "benchMaxOutput": 1500,
       "estimate": null
     },
+    "claude-fable-5-2": {
+      "coefficients": {
+        "eIn": 0.00012059829059829047,
+        "eOut": 0.0015484615384615398,
+        "eFixed": 0.102905982905979,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "tier",
+        "band": null,
+        "members": [
+          "gpt-5",
+          "gpt-4o",
+          "claude-4.5-sonnet",
+          "claude-3.7-sonnet",
+          "gemini-2.5-pro",
+          "mistral-large",
+          "deepseek-v3",
+          "grok-3"
+        ],
+        "inputs": {
+          "tier": "frontier",
+          "members": [
+            "gpt-5",
+            "gpt-4o",
+            "claude-4.5-sonnet",
+            "claude-3.7-sonnet",
+            "gemini-2.5-pro",
+            "mistral-large",
+            "deepseek-v3",
+            "grok-3"
+          ]
+        }
+      }
+    },
     "claude-fable-5-1": {
       "coefficients": {
         "eIn": 0.00012059829059829047,
@@ -390,6 +427,43 @@
       }
     },
     "gpt-6-astra": {
+      "coefficients": {
+        "eIn": 0.00012059829059829047,
+        "eOut": 0.0015484615384615398,
+        "eFixed": 0.102905982905979,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "tier",
+        "band": null,
+        "members": [
+          "gpt-5",
+          "gpt-4o",
+          "claude-4.5-sonnet",
+          "claude-3.7-sonnet",
+          "gemini-2.5-pro",
+          "mistral-large",
+          "deepseek-v3",
+          "grok-3"
+        ],
+        "inputs": {
+          "tier": "frontier",
+          "members": [
+            "gpt-5",
+            "gpt-4o",
+            "claude-4.5-sonnet",
+            "claude-3.7-sonnet",
+            "gemini-2.5-pro",
+            "mistral-large",
+            "deepseek-v3",
+            "grok-3"
+          ]
+        }
+      }
+    },
+    "gpt-6.2-sol": {
       "coefficients": {
         "eIn": 0.00012059829059829047,
         "eOut": 0.0015484615384615398,
@@ -667,6 +741,93 @@
         }
       }
     },
+    "deepseek-v4.1-flash": {
+      "coefficients": {
+        "eIn": 0.00003651000317371725,
+        "eOut": 0.001560161267691432,
+        "eFixed": 0.026910352904707502,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 16,
+          "totalB": 763,
+          "bits": 4,
+          "gpus": 8,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "deepseek-v4-pro": {
+      "coefficients": {
+        "eIn": 0.00010259565111870911,
+        "eOut": 0.0043841617966284075,
+        "eFixed": 0.07561996543676588,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 49,
+          "totalB": 1600,
+          "bits": 4,
+          "gpus": 16,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "kimi-k3.1-pro": {
+      "coefficients": {
+        "eIn": 0.0003037767848083335,
+        "eOut": 0.012981121130741957,
+        "eFixed": 0.22390412963136797,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 104,
+          "totalB": 2800,
+          "bits": 4,
+          "gpus": 32,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
     "kimi-k3": {
       "coefficients": {
         "eIn": 0.0003037767848083335,
@@ -754,6 +915,35 @@
         }
       }
     },
+    "qwen4-35b-a3b": {
+      "coefficients": {
+        "eIn": 0.000007671124346358973,
+        "eOut": 0.00032780580784637294,
+        "eFixed": 0.005654139835436113,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 3,
+          "totalB": 35,
+          "bits": 16,
+          "gpus": 2,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
     "qwen3.8-27b": {
       "coefficients": {
         "eIn": 0.0000051799096627828785,
@@ -783,11 +973,40 @@
         }
       }
     },
+    "mistral-large-4": {
+      "coefficients": {
+        "eIn": 0.00009948127190354257,
+        "eOut": 0.004251076795203266,
+        "eFixed": 0.073324456357776,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 52,
+          "totalB": 1050,
+          "bits": 8,
+          "gpus": 16,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
     "mistral-small-4": {
       "coefficients": {
-        "eIn": 0.00001523759186927867,
-        "eOut": 0.0006511393749878444,
-        "eFixed": 0.011231140481394862,
+        "eIn": 0.000007618795934639335,
+        "eOut": 0.0003255696874939222,
+        "eFixed": 0.005615570240697431,
         "relStd": 0
       },
       "benchMaxInput": 10000,
@@ -802,8 +1021,8 @@
         "inputs": {
           "activeB": 6.5,
           "totalB": 119,
-          "bits": 16,
-          "gpus": 4,
+          "bits": 8,
+          "gpus": 2,
           "calibratedOn": [
             "llama-3.3-70b",
             "llama-3.2-1b"
@@ -814,9 +1033,9 @@
     },
     "mistral-medium-3.5": {
       "coefficients": {
-        "eIn": 0.00004096014619791047,
-        "eOut": 0.0017503267067081984,
-        "eFixed": 0.030190410665526073,
+        "eIn": 0.000020480073098955234,
+        "eOut": 0.0008751633533540992,
+        "eFixed": 0.015095205332763036,
         "relStd": 0
       },
       "benchMaxInput": 10000,
@@ -831,8 +1050,8 @@
         "inputs": {
           "activeB": 128,
           "totalB": 128,
-          "bits": 16,
-          "gpus": 4,
+          "bits": 8,
+          "gpus": 2,
           "calibratedOn": [
             "llama-3.3-70b",
             "llama-3.2-1b"
@@ -870,6 +1089,80 @@
         }
       }
     },
+    "gemini-4-carbon": {
+      "coefficients": {
+        "eIn": 0.00012059829059829047,
+        "eOut": 0.0015484615384615398,
+        "eFixed": 0.102905982905979,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "tier",
+        "band": null,
+        "members": [
+          "gpt-5",
+          "gpt-4o",
+          "claude-4.5-sonnet",
+          "claude-3.7-sonnet",
+          "gemini-2.5-pro",
+          "mistral-large",
+          "deepseek-v3",
+          "grok-3"
+        ],
+        "inputs": {
+          "tier": "frontier",
+          "members": [
+            "gpt-5",
+            "gpt-4o",
+            "claude-4.5-sonnet",
+            "claude-3.7-sonnet",
+            "gemini-2.5-pro",
+            "mistral-large",
+            "deepseek-v3",
+            "grok-3"
+          ]
+        }
+      }
+    },
+    "gemini-4-neon": {
+      "coefficients": {
+        "eIn": 0.00012059829059829047,
+        "eOut": 0.0015484615384615398,
+        "eFixed": 0.102905982905979,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "tier",
+        "band": null,
+        "members": [
+          "gpt-5",
+          "gpt-4o",
+          "claude-4.5-sonnet",
+          "claude-3.7-sonnet",
+          "gemini-2.5-pro",
+          "mistral-large",
+          "deepseek-v3",
+          "grok-3"
+        ],
+        "inputs": {
+          "tier": "frontier",
+          "members": [
+            "gpt-5",
+            "gpt-4o",
+            "claude-4.5-sonnet",
+            "claude-3.7-sonnet",
+            "gemini-2.5-pro",
+            "mistral-large",
+            "deepseek-v3",
+            "grok-3"
+          ]
+        }
+      }
+    },
     "gemini-4-argon": {
       "coefficients": {
         "eIn": 0.00012059829059829047,
@@ -903,6 +1196,41 @@
             "mistral-large",
             "deepseek-v3",
             "grok-3"
+          ]
+        }
+      }
+    },
+    "gemini-4-hydrogen": {
+      "coefficients": {
+        "eIn": 0.0000185470085470085,
+        "eOut": 0.00037615384615384664,
+        "eFixed": 0.030299145299145035,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "tier",
+        "band": null,
+        "members": [
+          "gpt-4o-mini",
+          "gpt-4.1-nano",
+          "claude-4.5-haiku",
+          "gemini-2.5-flash",
+          "gemini-2.0-flash",
+          "mistral-small",
+          "llama-4-scout"
+        ],
+        "inputs": {
+          "tier": "small",
+          "members": [
+            "gpt-4o-mini",
+            "gpt-4.1-nano",
+            "claude-4.5-haiku",
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "mistral-small",
+            "llama-4-scout"
           ]
         }
       }
@@ -979,9 +1307,9 @@
     },
     "gemma-4-26b-a4b": {
       "coefficients": {
-        "eIn": 0.000003340014606759944,
-        "eOut": 0.00014272695069886355,
-        "eFixed": 0.0024618176927328037,
+        "eIn": 0.000003330399523008843,
+        "eOut": 0.00014231607477582678,
+        "eFixed": 0.0024547307227394213,
         "relStd": 0
       },
       "benchMaxInput": 10000,
@@ -994,8 +1322,8 @@
         },
         "members": null,
         "inputs": {
-          "activeB": 4,
-          "totalB": 26,
+          "activeB": 3.8,
+          "totalB": 25.2,
           "bits": 16,
           "gpus": 1,
           "calibratedOn": [
@@ -1008,9 +1336,9 @@
     },
     "gemma-4-31b": {
       "coefficients": {
-        "eIn": 0.000004638050913158493,
-        "eOut": 0.00019819520030882586,
-        "eFixed": 0.0034185586418394253,
+        "eIn": 0.0000046236282875318426,
+        "eOut": 0.00019757888642427072,
+        "eFixed": 0.0034079281868493517,
         "relStd": 0
       },
       "benchMaxInput": 10000,
@@ -1023,8 +1351,8 @@
         },
         "members": null,
         "inputs": {
-          "activeB": 31,
-          "totalB": 31,
+          "activeB": 30.7,
+          "totalB": 30.7,
           "bits": 16,
           "gpus": 1,
           "calibratedOn": [

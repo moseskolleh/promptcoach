@@ -12,23 +12,23 @@ durability and trust** rather than construction.
 
 ## Where the project actually stands
 
-Verified by execution on 2026-11-30, not by reading the code.
+Verified by execution on 2026-12-08, not by reading the code.
 
 | Check | Result |
 |---|---|
-| `npm test` | ✅ **164/164 engine, analyzer, property, corpus & contract tests pass** |
-| `npm run check` | ✅ **1,505 static checks** across 48 scripts, 24 JSON files, 10 pages + single-version & privacy gates |
-| `npm run check:catalog` | ✅ 46 catalog entries (23 current 2026 models), schema + 90d/365d freshness + citation gates |
-| `npm run test:browser` | ✅ 4 headless Chrome E2E suites pass (Apply + Undo, send confirmation, observed receipts, Regenerate, web app) |
-| Vendored-copy sync test | ✅ present and enforced in CI and on deploy |
-| CI on Node 20 and 22 | ✅ runs on `main` pushes and PRs (incl. browser E2E) |
-| GitHub Pages deploy | ✅ web app, demo playground and `/privacy.html` live |
-| Chrome/Firefox extension | ⚠️ store-ready (`PRIVACY.md` + MV3 `2.2.0`); **not yet submitted to stores**, live-site adapters await verification |
-| Mobile app | ⏸️ explicitly parked skeleton (`apps/mobile/README.md`); PWA share-target planned first (`PLAN.md` Step 38) |
-| Repo weight | ⚠️ **58 MB `.git`**, ~58 MB of unreferenced binaries in `Context/` & `docs/brand-assets/` (`.gitignore` updated to block new ones) |
+| `npm test` | ✅ **194 engine, analyzer, property, corpus, contract, MCP & study-harness tests pass**, plus the catalog and app gates |
+| `npm run check` | ✅ **1,590 static checks**, now including the PWA cache-name gate and the UI-wording gate (no "telemetry", no blanket "peer-reviewed") |
+| `npm run check:catalog` | ✅ 56 entries, **28 current models**; schema, 90d/365d freshness and citation gates. Refreshed on 2026-12-08 (`docs/CATALOG-REFRESH.md` §6); the 90-day gate next fails on **2027-03-08** |
+| `npm run test:browser` | ✅ 5 headless Chrome suites (Apply + Undo, send confirmation, receipts, instant answers, attachments, web app, themes) |
+| CI on Node 20 and 22 | ✅ runs on `main` pushes and PRs, browser E2E included |
+| GitHub Pages deploy | ✅ web app, demo playground and `/privacy.html` live. The offline cache now renews itself on every deploy (`scripts/sync-sw.js`) |
+| Chrome/Firefox extension | ⛔ store-ready on paper (`PRIVACY.md`, MV3 `2.2.0`, store manifest without `localhost`), but **all 10 live-site adapters still have `lastVerified: null`**: none has been seen working on the real site |
+| Mobile app | ✅ parked deliberately and archived to `docs/legacy/mobile`; the installable PWA with a Web Share Target replaced it (`PLAN.md` Step 38) |
+| Repo weight | ⚠️ `Context/` removed from the working tree (24 MB). `.git` is still **58 MB**, because history keeps every file; see 1.1 |
 | Governance files | ⚠️ `CHANGELOG.md`, `PRIVACY.md`, `.github/dependabot.yml` shipped; `CONTRIBUTING.md`, `SECURITY.md`, `CITATION.cff` still open |
+| Grades for thinking models | ⚠️ any always-thinking model is graded C–E for a 7-token unit conversion, the default (GPT-6.2 Sol, thinking optional) is A–E, and grades for always-thinking models don't respond to the prompt. **Next measurement:** `docs/REASONING-TOKEN-STUDY.md` (4.5) |
 
-The honest summary: Stage 0 (2026 catalog), Stage 1 (Steps 10–17), and the core closed-loop coach features (Steps 18–19 observed receipts + Step 23 one-click Apply & Undo) are built and verified. What remains before broad adoption is verifying the 10 third-party site adapters in live sessions, submitting to the browser stores, and reviewing `Context/` binary files.
+The honest summary: the engine, the web app and the coaching features are built and tested. Three things stand between this and real users: **seeing the 10 site adapters work in logged-in sessions** (2.5), **submitting to the stores** (2.2), and **measuring hidden reasoning tokens** so the grades for thinking models carry information (4.5).
 
 ---
 
@@ -56,6 +56,10 @@ outright: *"The defensible asset is the methodology + trust."*
 ⚠️ This phase is small, and one part of it may be urgent.
 
 ### 1.1 ⚠️ ~58 MB of binaries that nothing references
+
+**Status 2026-12-08:** `Context/` is removed from the working tree. The brand
+PNGs are still in `docs/brand-assets/`, and history still holds both, so a
+clone is still 58 MB until the history is rewritten (below).
 
 `.git` is **58 MB** for a project whose entire source is under 6,000 lines.
 
@@ -85,6 +89,12 @@ it is a deliberate call to make with anyone who has a fork.
 
 ### 1.2 ⚠️ Check what is in `Context/` before it stays public
 
+**Status 2026-12-08:** removed from HEAD. On inspection, the partner-feedback
+report attributes opinions to named individuals (by first name), which makes
+the history question below more pressing, not less: `git rm` hides it from
+the current tree only. Whether to rewrite history (`git filter-repo`, then a
+force-push that every clone and open PR must follow) is the maintainer's call.
+
 Two of those files deserve a look before anything else happens to them, because
 this is a **public repository**:
 
@@ -102,7 +112,8 @@ this is a **public repository**:
 This is the one item in this document worth doing this week regardless of
 everything else.
 
-### 1.3 🔧 Extend `.gitignore`
+### 1.3 ✅ Extend `.gitignore`
+**Done:** `*.pdf`, `*.xlsx` and `*.docx` are ignored, with the reason in a comment.
 The current file is good. Add `*.pdf`, `*.xlsx` and `*.docx` under a comment
 explaining that source documents belong in a drive, not in git — so this does
 not recur.
@@ -115,7 +126,9 @@ The extension is the product's whole distribution story and it is currently
 installable only by developers who clone the repo and enable Developer Mode.
 Everything in Phase 2 is between here and a real user.
 
-### 2.1 ⛔ Write a privacy policy
+### 2.1 ✅ Write a privacy policy
+
+**Done:** `PRIVACY.md`, hosted at `/privacy.html`.
 
 **File:** `PRIVACY.md` + a hosted URL
 
@@ -138,7 +151,10 @@ producing clean ones), a promotional tile, a category, a support contact, and
 a description that leads with the relatable-units hook rather than the
 methodology.
 
-### 2.3 🔧 Justify the host permissions before review
+### 2.3 ✅ Justify the host permissions before review
+
+**Done:** the store manifest lists only the AI hosts; `localhost` and the demo
+hosts live in `manifest.dev.json`.
 The manifest requests content-script access to ten AI hosts plus
 `moseskolleh.github.io`, `localhost` and `127.0.0.1`. The last three are
 development conveniences and reviewers treat broad host permissions as the
@@ -151,7 +167,14 @@ MV3 is broadly portable and both stores are less crowded. Firefox needs a
 `browser_specific_settings` key and uses the `browser.*` promise API;
 `background.service_worker` may need a fallback.
 
-### 2.5 ⚠️ The selector fragility problem
+### 2.5 ⛔ The selector fragility problem
+
+**Status 2026-12-08:** site adapters and attach health shipped (Step 15): the
+popup says when the pill could not attach. What is still missing is the one
+thing no test here can do: **open each of the 10 sites logged in, confirm the
+pill attaches and the model label resolves, and set `lastVerified`** in
+`apps/extension/sites/<host>.json`. Every adapter is `null` today. This is
+now the blocker for shipping.
 
 **File:** `apps/extension/content.js`
 
@@ -173,7 +196,10 @@ mock DOM does not track the real sites.
   state in the popup rather than failing silently.
 - Keep selectors in one table with a "last verified" date per site.
 
-### 2.6 🔧 Add browser-level tests
+### 2.6 ✅ Add browser-level tests
+
+**Done:** `npm run test:browser` drives the real content script against the
+demo playground in headless Chrome, in CI.
 Playwright against `apps/demo` would exercise the real content script against
 the three mock interfaces — the injection, the pill, the history write — none
 of which any current test covers. The playground already exists for exactly
@@ -182,6 +208,10 @@ this purpose; wire it to CI.
 ---
 
 ## Phase 3 — Mobile: decide before building
+
+**Status 2026-12-08: decided.** Parked and archived to `docs/legacy/mobile`;
+the installable PWA with a Web Share Target took its place (Step 38). The
+notes below are kept for whoever reopens it.
 
 `apps/mobile` is a well-structured skeleton where every screen is a TODO:
 `CoachScreen`, `CompareScreen`, `ImpactScreen`, `LibraryScreen`,
@@ -233,12 +263,26 @@ independent measurements. Doing so — even on a handful of models — converts
 "a well-sourced estimator" into "a validated estimator", which is the
 difference between a useful tool and a citable one.
 
-### 4.3 📄 Surface uncertainty in the UI, not just the docs
+### 4.3 ✅ Surface uncertainty in the UI, not just the docs
+
+**Done:** every figure shows a range and a method chip, and *"Why this
+number?"* opens the provenance chain. The flip side is 4.5.
 Every model carries a `data_source` of `measured`, `extrapolated` or
 `anchored`, and `energy_wh_std` alongside every mean — **12 of 21 models are
 `extrapolated`** and only 8 are `measured`. The engine knows how confident it is. Show it: a figure from an
 extrapolated model should not look identical to one from a measured model. This
 is the same discipline `METHODOLOGY.md §8` already applies in prose.
+
+### 4.5 ⚠️ Measure hidden reasoning tokens
+
+For thinking models the range is now so wide that the grade stops carrying
+information: the default model (GPT-6.2 Sol) is B–E for "How many km is 26.2
+miles?", every always-thinking frontier model is D–E whatever the prompt, and
+most of them get the same number. All of it traces to two 2025 evidence pairs for hidden
+tokens. The providers report the real count on every API response, so this
+needs API calls, not GPUs. Design, harness and decision rules:
+[`docs/REASONING-TOKEN-STUDY.md`](docs/REASONING-TOKEN-STUDY.md). Start with
+the 120-call pilot.
 
 ### 4.4 ⚠️ Keep grid factors current
 `grids.json` carries regional carbon intensity and water factors that move
@@ -270,7 +314,10 @@ English-only. Also run a real accessibility pass: colour-coded A–E grades need
 a non-colour channel, and the web app's grade badges and charts need
 screen-reader text.
 
-### 5.4 🚀 The zero-AI alternatives feature is underplayed
+### 5.4 ✅ The zero-AI alternatives feature is underplayed
+
+**Done:** instant `0 Wh` answers solve arithmetic, conversions and clock
+questions locally, in the pill, the web coach, the CLI and the MCP server.
 `analyzer.js` detects when a calculator, a weather app or a search would answer
 the question better than an LLM — arguably the highest-leverage advice the tool
 gives, since it is the only one that takes the footprint to zero. It is one tip
@@ -322,11 +369,13 @@ what a second one would need.
                                             5.2 org dashboard ──▶ REVENUE ─────────┘
 ```
 
-**If only three things get done:** refresh the model catalog (0.1), check
-what is in `Context/` (1.2), and write the privacy policy so the extension can
-ship (2.1). The first protects the product's core claim, the second is a
-licensing and partner-trust question with a clock on it, and the third unblocks
-every user who is not a developer.
+**If only three things get done (2026-12-08):** confirm the 10 site adapters
+in logged-in sessions and submit the extension (2.5, 2.2), run the
+reasoning-token pilot (4.5), and decide whether to rewrite history to drop
+`Context/` (1.2). The first is the only thing between the product and its
+users, the second decides whether the grades for thinking models mean
+anything, and the third is a partner-trust question that `git rm` did not
+settle.
 
 ---
 

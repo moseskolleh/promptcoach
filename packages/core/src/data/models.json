@@ -2,7 +2,7 @@
   "_metadata": {
     "version": "2.2.0",
     "schema_version": 3,
-    "last_updated": "2026-10-20",
+    "last_updated": "2026-12-08",
     "primary_source": "Jegham et al. (2025), How Hungry is AI? Benchmarking Energy, Water, and Carbon Footprint of LLM Inference, arXiv:2505.09598 (v6, Nov 2025 — 30 models, DEA eco-efficiency ranking)",
     "anchor_sources": [
       "Google (Aug 2025), Measuring the environmental impact of delivering AI at Google, arXiv:2508.15734 — median Gemini Apps text prompt: 0.24 Wh, 0.26 mL water, 0.03 gCO2e (market-based, incl. embodied)",
@@ -35,7 +35,7 @@
       "roster_2026_10_20": "The 2026 roster (PLAN.md Step 5). Every key fact was opened on the vendor's own pages: Anthropic's docs, and the labs' own GitHub repositories (SDKs, model catalogs, cookbooks, model cards), since the other vendor sites were unreachable from the build environment. Waiting until a primary source can be read: DeepSeek V4 (only secondary sources), Qwen3.8-2.4T-A95B (no published precision, and at 2.4T it is past the 200B the estimator was fitted on, so 16 bits cannot be assumed), Gemini 3.1 Pro (still a preview id), Gemma 4 E4B (total parameters unpublished), Mistral Large 4 (open weights not released). Until DeepSeek V4 enters, deepseek-v3 and deepseek-r1 point nowhere (superseded_by null)."
     },
     "data_source_field": "measured = an independent third-party hardware measurement (open-weight models only); benchmarked = estimated by the Jegham et al. infrastructure-aware framework, not instrumented - no third party can meter a closed hosted model; extrapolated = estimated from size class, hardware and measured siblings; anchored = calibrated against a provider-reported per-prompt figure; estimated = no benchmark points at all: the engine derives the figures from the reference entries through the entry's estimate block (METHODOLOGY §2.5), and the apps show them as a range with the method named",
-    "last_checked": "2026-10-20"
+    "last_checked": "2026-12-08"
   },
   "models": [
     {
@@ -322,7 +322,7 @@
     {
       "model_id": "mistral-large",
       "status": "reference",
-      "superseded_by": "mistral-medium-3.5",
+      "superseded_by": "mistral-large-4",
       "name": "Mistral Large 2",
       "provider": "Mistral AI",
       "host": "Mistral (EU)",
@@ -434,7 +434,7 @@
     {
       "model_id": "deepseek-v3",
       "status": "reference",
-      "superseded_by": null,
+      "superseded_by": "deepseek-v4.1-flash",
       "name": "DeepSeek V3",
       "provider": "DeepSeek",
       "host": "DeepSeek (China)",
@@ -457,7 +457,7 @@
     {
       "model_id": "deepseek-r1",
       "status": "reference",
-      "superseded_by": null,
+      "superseded_by": "deepseek-v4.1-flash",
       "name": "DeepSeek R1 (reasoning)",
       "provider": "DeepSeek",
       "host": "DeepSeek (China)",
@@ -495,8 +495,29 @@
       }
     },
     {
-      "model_id": "claude-fable-5-1",
+      "model_id": "claude-fable-5-2",
       "status": "current",
+      "name": "Claude Fable 5.2",
+      "provider": "Anthropic",
+      "host": "AWS",
+      "host_key": "aws",
+      "size_class": "Large",
+      "data_source": "estimated",
+      "thinking": "always",
+      "effort_vocab": "anthropic",
+      "default_effort": "high",
+      "released": "2026-11-09",
+      "estimate": { "method": "tier", "tier": "frontier" },
+      "sources": [
+        { "fact": "name, thinking, effort, tier, pricing", "url": "https://platform.claude.com/docs/en/models/overview", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "released, thinking, effort, status", "url": "https://platform.claude.com/docs/en/models/fable-5-2/overview", "status": "fetched", "checked_on": "2026-12-08" }
+      ],
+      "notes": "Anthropic: \"Use Claude Fable 5.2 for demanding reasoning and long-horizon agentic work\"; \"Adaptive thinking is always on and can't be turned off\" (default effort high). Frontier tier, as Fable 5.1 before it."
+    },
+    {
+      "model_id": "claude-fable-5-1",
+      "status": "reference",
+      "superseded_by": "claude-fable-5-2",
       "name": "Claude Fable 5.1",
       "provider": "Anthropic",
       "host": "AWS",
@@ -510,8 +531,9 @@
       "estimate": { "method": "tier", "tier": "frontier" },
       "sources": [
         { "fact": "name, thinking, effort, tier, pricing", "url": "https://platform.claude.com/docs/en/models/overview", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "released, thinking, effort", "url": "https://platform.claude.com/docs/en/models/fable-5-1/overview", "status": "fetched", "checked_on": "2026-10-20" }
-      ]
+        { "fact": "released, thinking, effort, status", "url": "https://platform.claude.com/docs/en/models/fable-5-1/overview", "status": "fetched", "checked_on": "2026-12-08" }
+      ],
+      "notes": "Superseded by Claude Fable 5.2 (2026-11-09): Anthropic's page lists Fable 5.1 as \"Active (legacy)\" and moves it to the legacy-models table. Kept as a reference with its estimate so claude.ai detection, stored history and share links still resolve."
     },
     {
       "model_id": "claude-opus-5-5",
@@ -528,8 +550,8 @@
       "released": "2026-09-22",
       "estimate": { "method": "tier", "tier": "frontier" },
       "sources": [
-        { "fact": "name, thinking, effort, tier, pricing", "url": "https://platform.claude.com/docs/en/models/overview", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "released, thinking, effort", "url": "https://platform.claude.com/docs/en/models/opus-5-5/overview", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "name, thinking, effort, tier, pricing", "url": "https://platform.claude.com/docs/en/models/overview", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "released, thinking, effort", "url": "https://platform.claude.com/docs/en/models/opus-5-5/overview", "status": "fetched", "checked_on": "2026-12-08" }
       ]
     },
     {
@@ -547,8 +569,8 @@
       "released": "2026-09-28",
       "estimate": { "method": "tier", "tier": "frontier" },
       "sources": [
-        { "fact": "name, thinking, effort, tier, pricing", "url": "https://platform.claude.com/docs/en/models/overview", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "released, thinking, effort", "url": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "name, thinking, effort, tier, pricing", "url": "https://platform.claude.com/docs/en/models/overview", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "released, thinking, effort", "url": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview", "status": "fetched", "checked_on": "2026-12-08" }
       ]
     },
     {
@@ -566,8 +588,8 @@
       "released": "2026-10-07",
       "estimate": { "method": "tier", "tier": "small" },
       "sources": [
-        { "fact": "name, thinking, effort, tier, pricing", "url": "https://platform.claude.com/docs/en/models/overview", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "released, thinking, effort", "url": "https://platform.claude.com/docs/en/models/haiku-5-5/overview", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "name, thinking, effort, tier, pricing", "url": "https://platform.claude.com/docs/en/models/overview", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "released, thinking, effort", "url": "https://platform.claude.com/docs/en/models/haiku-5-5/overview", "status": "fetched", "checked_on": "2026-12-08" }
       ]
     },
     {
@@ -587,13 +609,38 @@
         { "fact": "name", "url": "https://github.com/openai/openai-python/blob/0e5794dc48b8f8d51f6047f8a0b1814eb1e65850/src/openai/types/shared/chat_model.py#L8", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "released", "url": "https://github.com/openai/openai-python/blob/0e5794dc48b8f8d51f6047f8a0b1814eb1e65850/CHANGELOG.md#L521", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "thinking", "url": "https://github.com/openai/codex/blob/fa71afc8a701a88cc8c92b94240f7a23e31b3568/codex-rs/skills/src/assets/samples/openai-docs/references/upgrading-to-gpt-6-astra.md#L211", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "tier", "url": "https://github.com/openai/codex/blob/fa71afc8a701a88cc8c92b94240f7a23e31b3568/codex-rs/skills/src/assets/samples/openai-docs/references/upgrading-to-gpt-6-astra.md#L160-L162", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "tier", "url": "https://github.com/openai/codex/blob/fa71afc8a701a88cc8c92b94240f7a23e31b3568/codex-rs/skills/src/assets/samples/openai-docs/references/upgrading-to-gpt-6-astra.md#L160-L162", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "released, status", "url": "https://openai.com/index/gpt-6-astra/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "status", "url": "https://help.openai.com/en/articles/20001354-gpt-6-and-other-models-in-chatgpt", "status": "fetched", "checked_on": "2026-12-08" }
       ],
-      "notes": "released is the date OpenAI's Python SDK added the id (its CHANGELOG); OpenAI's launch page could not be opened from the build environment."
+      "notes": "Still current: ChatGPT's Pro option runs on it (\"Pro uses GPT-6 Pro, powered by GPT-6 Astra\"; \"Pro still uses GPT-6 Pro, so you won't see a GPT-6.2 Pro option\"). In the API, Work and Codex its successor is GPT-6.2 Astra (2026-11-17), which waits for a fetched thinking fact (docs/CATALOG-REFRESH.md section 6). OpenAI's launch post (September 3, 2026) confirms the released date."
+    },
+    {
+      "model_id": "gpt-6.2-sol",
+      "status": "current",
+      "name": "GPT-6.2 Sol",
+      "provider": "OpenAI",
+      "host": "Microsoft Azure",
+      "host_key": "microsoft_azure",
+      "size_class": "Large",
+      "data_source": "estimated",
+      "thinking": "optional",
+      "effort_vocab": "openai",
+      "released": "2026-11-17",
+      "estimate": { "method": "tier", "tier": "frontier" },
+      "sources": [
+        { "fact": "name, released, tier, status, pricing", "url": "https://openai.com/index/introducing-gpt-6-2-astra-sol/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "name, released", "url": "https://raw.githubusercontent.com/openai/openai-python/f808e42350113d7b83caec95d66f34b0c104656e/CHANGELOG.md", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "thinking, effort, status", "url": "https://help.openai.com/en/articles/20001354-gpt-6-and-other-models-in-chatgpt", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "status", "url": "https://help.openai.com/en/articles/6825453-chatgpt-release-notes", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "status, pricing", "url": "https://openai.com/api/", "status": "fetched", "checked_on": "2026-12-08" }
+      ],
+      "notes": "ChatGPT's paid plans run \"a version of GPT-6.2 Sol\" since 2026-11-23 (\"Latest uses GPT-6.2 for Instant, Medium, High, and Extra High\"), so thinking is optional: Instant answers without it. Tier frontier is a judgement: OpenAI positions it as \"efficient, versatile\" with \"frontier performance at costs that make sense at scale\", at GPT-6.1 Sol's price, and GPT-6.1 Sol was frontier. The API's own default effort and its support for none could not be read (developers.openai.com was blocked), so no default_effort is recorded."
     },
     {
       "model_id": "gpt-6.1-sol",
-      "status": "current",
+      "status": "reference",
+      "superseded_by": "gpt-6.2-sol",
       "name": "GPT-6.1 Sol",
       "provider": "OpenAI",
       "host": "Microsoft Azure",
@@ -609,9 +656,11 @@
         { "fact": "name", "url": "https://github.com/openai/openai-python/blob/0e5794dc48b8f8d51f6047f8a0b1814eb1e65850/src/openai/types/shared/chat_model.py#L9", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "released", "url": "https://github.com/openai/openai-python/blob/0e5794dc48b8f8d51f6047f8a0b1814eb1e65850/CHANGELOG.md#L229", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "thinking, effort", "url": "https://github.com/openai/codex/blob/fa71afc8a701a88cc8c92b94240f7a23e31b3568/codex-rs/skills/src/assets/samples/openai-docs/references/upgrading-to-gpt-6-astra.md#L192-L194", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "tier", "url": "https://github.com/openai/codex/blob/fa71afc8a701a88cc8c92b94240f7a23e31b3568/codex-rs/skills/src/assets/samples/openai-docs/references/upgrading-to-gpt-6-astra.md#L166-L168", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "tier", "url": "https://github.com/openai/codex/blob/fa71afc8a701a88cc8c92b94240f7a23e31b3568/codex-rs/skills/src/assets/samples/openai-docs/references/upgrading-to-gpt-6-astra.md#L166-L168", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "released", "url": "https://openai.com/index/introducing-gpt-6-1-sol/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "status", "url": "https://raw.githubusercontent.com/openai/codex/0078bdfe14582e0648eafc0fdf27b0d968d5cfb1/codex-rs/models-manager/models.json", "status": "fetched", "checked_on": "2026-12-08" }
       ],
-      "notes": "released is the date OpenAI's Python SDK added the id (its CHANGELOG); OpenAI's launch page could not be opened from the build environment."
+      "notes": "Superseded by GPT-6.2 Sol (2026-11-17): OpenAI's API lineup no longer lists it and Codex calls it \"Previous generation model for coding and everyday work\". Still selectable in the API, Work and Codex; never in ChatGPT's Chat tab. Kept as a reference with its estimate so stored history, share links and saved defaults still resolve. OpenAI's launch post (September 29, 2026) confirms the released date."
     },
     {
       "model_id": "gpt-6-luna",
@@ -673,7 +722,8 @@
         { "fact": "name", "url": "https://github.com/meta-models/meta-model-cookbook/blob/0a99b987858ec4e49c04fc3f114bf33851e81deb/README.md#L13", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "released", "url": "https://github.com/meta-models/meta-model-cookbook/commit/70013b7a97d03f1983a157011e91c7bb596d5d8e", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "thinking, effort", "url": "https://github.com/meta-models/meta-model-cookbook/blob/0a99b987858ec4e49c04fc3f114bf33851e81deb/01_api_fundamentals/06_reasoning_tokens.ipynb#L84", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "tier", "url": "https://github.com/facebookresearch/RAM/blob/d43828d969621a01d100af8ffed8227de56349b4/projects/hackbench/README.md#L70", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "tier", "url": "https://github.com/facebookresearch/RAM/blob/d43828d969621a01d100af8ffed8227de56349b4/projects/hackbench/README.md#L70", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "name, status", "url": "https://raw.githubusercontent.com/meta-models/meta-model-cookbook/307dea292da7cf53035a9bd5703ab5e4e42de7af/README.md", "status": "fetched", "checked_on": "2026-12-08" }
       ],
       "notes": "Meta's API defines reasoning_effort \"none\" but says it \"isn't reliably available yet on the public endpoint\", so thinking counts as always on (errs high). Meta publishes no size or price; the tier is frontier, as Meta's own HackBench calls it a \"frontier proprietary\" model. Released in September 2026: Meta's cookbook moved to muse-spark-1.3 \"ahead of the 1.3 release\" on 2026-09-02."
     },
@@ -740,13 +790,90 @@
         { "fact": "name", "url": "https://github.com/xai-org/xai-sdk-ts/blob/857ea432df656aa2a315a8d42d13d69e160c65d7/src/models.ts#L12", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "released", "url": "https://github.com/xai-org/xai-sdk-ts/blob/480a86d4187538106d59da824413efcd740af8f7/src/models.ts#L2-L11", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "thinking, effort", "url": "https://github.com/xai-org/xai-cookbook/blob/58b8d68bfc1ef8fff0a9c0561342e6d11d4b9571/examples/prompt-injection-defenses/README.md#L136", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "tier", "url": "https://github.com/xai-org/xai-cookbook/blob/58b8d68bfc1ef8fff0a9c0561342e6d11d4b9571/examples/reviews-to-themes/README.md#L61", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "tier", "url": "https://github.com/xai-org/xai-cookbook/blob/58b8d68bfc1ef8fff0a9c0561342e6d11d4b9571/examples/reviews-to-themes/README.md#L61", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "name, status", "url": "https://raw.githubusercontent.com/xai-org/xai-sdk-ts/ad456759e51a8003b8d2ac14a417bddf7ca5a2ba/src/models.ts", "status": "fetched", "checked_on": "2026-12-08" }
       ],
       "notes": "xAI lists reasoning efforts low, medium, high (the default) and xhigh, with no \"none\", so thinking counts as always on. xAI calls it \"the most capable model\". Released by 2026-09-22: it is in xAI's generated model list from that day's docs snapshot. The API's multi-agent model is grok-4.20-multi-agent, not a 4.7 id."
     },
     {
-      "model_id": "kimi-k3",
+      "model_id": "deepseek-v4.1-flash",
       "status": "current",
+      "name": "DeepSeek V4.1 Flash",
+      "provider": "DeepSeek",
+      "host": "DeepSeek (China)",
+      "host_key": "deepseek",
+      "size_class": "Large",
+      "data_source": "estimated",
+      "thinking": "optional",
+      "default_effort": "high",
+      "released": "2026-10-17",
+      "open_weight": true,
+      "params": { "total_b": 763, "active_b": 16, "precision": "fp4" },
+      "estimate": { "method": "active-params" },
+      "sources": [
+        { "fact": "name, released, status", "url": "https://api-docs.deepseek.com/updates/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "name, released, open_weight", "url": "https://api-docs.deepseek.com/news/news261017/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "name, status, thinking, pricing", "url": "https://api-docs.deepseek.com/quick_start/pricing/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "thinking, effort", "url": "https://api-docs.deepseek.com/guides/thinking_mode/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "params", "url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/README.md#L45-L51", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "params", "url": "https://huggingface.co/api/models/deepseek-ai/DeepSeek-V4.1-Flash-1017", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "precision", "url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/blob/08c8657f02291e11b6f6b63e0e16014f8e748518/config.json#L13-L20", "status": "fetched", "checked_on": "2026-12-08" }
+      ],
+      "notes": "DeepSeek-V4.1-Flash-1017, API id deepseek-flash, the model on DeepSeek's web, app and API (\"The official web and APP models have also been updated to the new version\"). Thinking on by default and off by switch; reasoning_effort low, high or max, default high. 552B backbone plus a 196B Engram conditional memory: total_b is the 763B the published weights hold, which errs high for GPU count; 16B active in decode (8B in prefill), so decode's 16B is used. MoE experts ship in FP4 and most other weights in FP8: fp4 is recorded, as for Kimi K3's MXFP4 experts."
+    },
+    {
+      "model_id": "deepseek-v4-pro",
+      "status": "current",
+      "name": "DeepSeek V4 Pro",
+      "provider": "DeepSeek",
+      "host": "DeepSeek (China)",
+      "host_key": "deepseek",
+      "size_class": "Large",
+      "data_source": "estimated",
+      "thinking": "optional",
+      "default_effort": "high",
+      "released": "2026-08-13",
+      "open_weight": true,
+      "params": { "total_b": 1600, "active_b": 49, "precision": "fp4" },
+      "estimate": { "method": "active-params" },
+      "sources": [
+        { "fact": "name, released, status", "url": "https://api-docs.deepseek.com/updates/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "name", "url": "https://api-docs.deepseek.com/news/news260813/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "name, status, thinking, pricing", "url": "https://api-docs.deepseek.com/quick_start/pricing/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "thinking, effort", "url": "https://api-docs.deepseek.com/guides/thinking_mode/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "params, precision", "url": "https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro/blob/b5968e9190ef611bbf34a7229255be88a0e937c1/README.md#L68-L72", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "name, released, params, effort", "url": "https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813/blob/72e1d3230f6c080a530b0a1d46f8eb4602340597/README.md#L43-L73", "status": "fetched", "checked_on": "2026-12-08" }
+      ],
+      "notes": "DeepSeek-V4-Pro-0813, API id deepseek-v4-pro; general availability 2026-08-13 on app, web and API, where it was offered as \"Expert Mode\". Still served on the API. 1.6T total, 49B active; \"FP4 + FP8 Mixed: MoE expert parameters use FP4 precision\", so fp4 is recorded. Thinking on by default and off by switch; reasoning_effort low, high or max, default high."
+    },
+    {
+      "model_id": "kimi-k3.1-pro",
+      "status": "current",
+      "name": "Kimi K3.1 Pro",
+      "provider": "Moonshot AI",
+      "host": "Moonshot AI (China)",
+      "host_key": "moonshot",
+      "size_class": "Large",
+      "data_source": "estimated",
+      "thinking": "always",
+      "default_effort": "max",
+      "released": "2026-11",
+      "open_weight": true,
+      "params": { "total_b": 2800, "active_b": 104, "precision": "mxfp4" },
+      "estimate": { "method": "active-params" },
+      "sources": [
+        { "fact": "name, open_weight", "url": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro/blob/80aff651e9b2d2f5b9f70f92a0a7a77054418e16/README.md#L38", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "params", "url": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro/blob/80aff651e9b2d2f5b9f70f92a0a7a77054418e16/README.md#L51-L55", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "precision", "url": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro/blob/80aff651e9b2d2f5b9f70f92a0a7a77054418e16/README.md#L135", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "thinking, effort", "url": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro/blob/80aff651e9b2d2f5b9f70f92a0a7a77054418e16/README.md#L661", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "released", "url": "https://huggingface.co/api/models/moonshotai/Kimi-K3.1-Pro/commits/main", "status": "fetched", "checked_on": "2026-12-08" }
+      ],
+      "notes": "Post-trained from Kimi K3, which Moonshot's K3 card now points to (new_version). 2.8T total, 104B active; MXFP4 weights with MXFP8 activations. reasoning_effort low, high or max, default max, and no documented way to switch thinking off, so it counts as always on, as K3's card said outright (errs high). Released November 2026: the Hugging Face repo's first commit is 2026-11-02."
+    },
+    {
+      "model_id": "kimi-k3",
+      "status": "reference",
+      "superseded_by": "kimi-k3.1-pro",
       "name": "Kimi K3",
       "provider": "Moonshot AI",
       "host": "Moonshot AI (China)",
@@ -763,7 +890,8 @@
         { "fact": "params", "url": "https://github.com/MoonshotAI/Kimi-K3/blob/3cb39dfd32e51c3328e2e4b4af21341247d06c43/README.md#L49-L53", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "precision", "url": "https://github.com/MoonshotAI/Kimi-K3/blob/3cb39dfd32e51c3328e2e4b4af21341247d06c43/README.md#L121", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "thinking, effort", "url": "https://github.com/MoonshotAI/Kimi-K3/blob/3cb39dfd32e51c3328e2e4b4af21341247d06c43/README.md#L617", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "released", "url": "https://github.com/MoonshotAI/Kimi-K3/commit/521359a5cae5e79d02e5a2102c2cea9ce3b9b79a", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "released", "url": "https://github.com/MoonshotAI/Kimi-K3/commit/521359a5cae5e79d02e5a2102c2cea9ce3b9b79a", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "status", "url": "https://huggingface.co/moonshotai/Kimi-K3/blob/0352df43ab9ad7b90c37b473adbcdda2d4a7a66b/README.md#L9", "status": "fetched", "checked_on": "2026-12-08" }
       ],
       "notes": "MoE expert weights are MXFP4 (quantization-aware training); the other components stay in higher precision, a small share of the weights. Thinking is always on; reasoning_effort low, high or max, default max. Released July 2026: Moonshot's repo was created on 2026-07-27 (+0800)."
     },
@@ -812,6 +940,29 @@
       "notes": "The main checkpoint ships in FP8 (a separate BF16 repo exists). reasoning_effort low, high or max, default max; no documented off switch, so thinking counts as always on (errs high). Released August 2026: Z.ai's README added it on 2026-08-26."
     },
     {
+      "model_id": "qwen4-35b-a3b",
+      "status": "current",
+      "name": "Qwen4-35B-A3B",
+      "provider": "Alibaba",
+      "host": "Alibaba Cloud (China)",
+      "host_key": "alibaba",
+      "size_class": "Medium",
+      "data_source": "estimated",
+      "thinking": "optional",
+      "default_effort": "high",
+      "released": "2026-12-04",
+      "open_weight": true,
+      "params": { "total_b": 35, "active_b": 3, "precision": "bf16" },
+      "estimate": { "method": "active-params" },
+      "sources": [
+        { "fact": "name, params, open_weight", "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/c93e56b88723044caa5fb44d752795e41f7a0cc8/README.md#L43", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "thinking, effort", "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/c93e56b88723044caa5fb44d752795e41f7a0cc8/README.md#L123", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "released", "url": "https://raw.githubusercontent.com/QwenLM/Qwen4/main/README.md", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "precision", "url": "https://huggingface.co/api/models/Qwen/Qwen4-35B-A3B", "status": "fetched", "checked_on": "2026-12-08" }
+      ],
+      "notes": "\"35B with 3B activated, plus 20B n-gram embedding and 2B MTP\": the 35B/3B core is used (the n-gram embedding is a lookup table, not per-token compute). Thinking on by default (reasoning_effort high) and off with \"off\"; levels xhigh, high, low, off. The main repo ships BF16. Released 2026-12-04 per Qwen's README; the Hugging Face repo was created 2026-12-03."
+    },
+    {
       "model_id": "qwen3.8-27b",
       "status": "current",
       "name": "Qwen3.8-27B",
@@ -820,16 +971,42 @@
       "host_key": "alibaba",
       "size_class": "Medium",
       "data_source": "estimated",
-      "thinking": "always",
+      "thinking": "optional",
+      "default_effort": "xhigh",
       "released": "2026-08-14",
       "open_weight": true,
       "params": { "total_b": 27, "active_b": 27 },
       "estimate": { "method": "active-params" },
       "sources": [
         { "fact": "name, released, params", "url": "https://github.com/QwenLM/Qwen3.8/blob/2ea10dc725823bf7c3e21ce8557cbe15245132ae/README.md#L48", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "thinking, effort", "url": "https://github.com/QwenLM/Qwen3.8/blob/2ea10dc725823bf7c3e21ce8557cbe15245132ae/README.md#L25", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "thinking, effort", "url": "https://github.com/QwenLM/Qwen3.8/blob/2ea10dc725823bf7c3e21ce8557cbe15245132ae/README.md#L25", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "params, thinking, effort", "url": "https://huggingface.co/Qwen/Qwen3.8-27B/blob/37561816e66b5b9153b1b64c10968c18c1e6f4a0/README.md#L28", "status": "fetched", "checked_on": "2026-12-08" }
       ],
-      "notes": "27B from Qwen's own model name; with no A-suffix it is taken as dense, all 27B active (errs high if it is not). No weight precision is published, so 16 bits is assumed (errs high). Thinking counts as always on, as for the 2.4T model."
+      "notes": "27B dense, confirmed by Qwen's card (\"a compact, deployment-friendly dense model\"). The repo's weights are BF16 only, which matches the 16 bits assumed (a separate -FP8 repo exists). Corrected on 2026-12-08: thinking is optional, not always (\"Thinking mode is on by default and can be disabled per request\"); reasoning_effort xhigh, medium or low, default xhigh."
+    },
+    {
+      "model_id": "mistral-large-4",
+      "status": "current",
+      "name": "Mistral Large 4",
+      "provider": "Mistral AI",
+      "host": "Mistral (EU)",
+      "host_key": "mistral_eu",
+      "size_class": "Large",
+      "data_source": "estimated",
+      "thinking": "always",
+      "default_effort": "high",
+      "released": "2026-10-29",
+      "open_weight": true,
+      "params": { "total_b": 1050, "active_b": 52, "precision": "fp8" },
+      "estimate": { "method": "active-params" },
+      "sources": [
+        { "fact": "name, status, open_weight, params", "url": "https://docs.mistral.ai/models/mistral-large-4-0", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "released, open_weight, effort, pricing", "url": "https://mistral.ai/news/mistral-large-4-oss/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "thinking, effort", "url": "https://docs.mistral.ai/inference/conversations/reasoning", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "params, effort, open_weight", "url": "https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/raw/main/README.md", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "precision", "url": "https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/raw/main/config.json", "status": "fetched", "checked_on": "2026-12-08" }
+      ],
+      "notes": "Open weights and general availability 2026-10-29 (API preview from 2026-10-06, which still had a none level). \"Mistral Large 4 always reasons, so no level matches none\"; reasoning_effort low, medium or high, default high. 1,050B total and 52B active as Mistral's docs count it (the card: 49B active, 52B including embeddings and output layers). The main checkpoint is FP8, block-wise; the vision tower and some projections stay BF16, a small share. Replaces Mistral Medium 3.5, deprecated 2026-10-31."
     },
     {
       "model_id": "mistral-small-4",
@@ -843,17 +1020,21 @@
       "thinking": "optional",
       "released": "2026-03-16",
       "open_weight": true,
-      "params": { "total_b": 119, "active_b": 6.5 },
+      "params": { "total_b": 119, "active_b": 6.5, "precision": "fp8" },
       "estimate": { "method": "active-params" },
       "sources": [
         { "fact": "name, released, params", "url": "https://github.com/mistralai/platform-docs-public/blob/e7de7a7b7c5856809d17e3ee9b497eff6ef5b434/src/schema/models/models/mistral-small-4-0-26-03.ts#L5-L30", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "thinking, effort", "url": "https://github.com/mistralai/platform-docs-public/blob/e7de7a7b7c5856809d17e3ee9b497eff6ef5b434/src/content/en/docs/studio/conversations/reasoning/page.mdx#L38", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "thinking, effort", "url": "https://github.com/mistralai/platform-docs-public/blob/e7de7a7b7c5856809d17e3ee9b497eff6ef5b434/src/content/en/docs/studio/conversations/reasoning/page.mdx#L38", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "name, released, params, status, open_weight", "url": "https://docs.mistral.ai/models/mistral-small-4-0-26-03", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "precision", "url": "https://huggingface.co/mistralai/Mistral-Small-4-119B-2603/raw/main/config.json", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "thinking, effort", "url": "https://docs.mistral.ai/inference/conversations/reasoning", "status": "fetched", "checked_on": "2026-12-08" }
       ],
-      "notes": "119B total, 6.5B active, as Mistral counts it. Mistral lists GPU memory at bf16, fp8 and fp4 but not the shipped precision, so 16 bits is assumed (errs high). Reasoning is adjustable with reasoning_effort."
+      "notes": "119B total, 6.5B active, as Mistral counts it. The weights ship in FP8 (config quant_method fp8; 117.9B of the parameters are F8_E4M3, 1.5B BF16). The platform-docs-public repo cited on 2026-10-20 can no longer be opened; Mistral's docs site and the Hugging Face card now carry the same facts. Reasoning is adjustable with reasoning_effort."
     },
     {
       "model_id": "mistral-medium-3.5",
-      "status": "current",
+      "status": "reference",
+      "superseded_by": "mistral-large-4",
       "name": "Mistral Medium 3.5",
       "provider": "Mistral AI",
       "host": "Mistral (EU)",
@@ -863,14 +1044,16 @@
       "thinking": "optional",
       "released": "2026-04-28",
       "open_weight": true,
-      "params": { "total_b": 128, "active_b": 128 },
+      "params": { "total_b": 128, "active_b": 128, "precision": "fp8" },
       "estimate": { "method": "active-params" },
       "sources": [
         { "fact": "name, released, params", "url": "https://github.com/mistralai/platform-docs-public/blob/e7de7a7b7c5856809d17e3ee9b497eff6ef5b434/src/schema/models/models/mistral-medium-3-5-26-04.ts#L9-L30", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "thinking, effort", "url": "https://github.com/mistralai/platform-docs-public/blob/e7de7a7b7c5856809d17e3ee9b497eff6ef5b434/src/content/en/docs/studio/conversations/reasoning/page.mdx#L39-L46", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "effort", "url": "https://github.com/mistralai/mistral-vibe/blob/dd2c04ce717c417731ab89c333cd0a72541e33ba/vibe/core/config/vibe_schema.py#L191-L203", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "effort", "url": "https://github.com/mistralai/mistral-vibe/blob/dd2c04ce717c417731ab89c333cd0a72541e33ba/vibe/core/config/vibe_schema.py#L191-L203", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "status", "url": "https://docs.mistral.ai/models/mistral-medium-3-5-26-04", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "precision", "url": "https://huggingface.co/mistralai/Mistral-Medium-3.5-128B/raw/main/config.json", "status": "fetched", "checked_on": "2026-12-08" }
       ],
-      "notes": "128B total and 128B active: dense. No shipped precision is published, so 16 bits is assumed (errs high). reasoning_effort none or high; Mistral's Vibe defaults to it with thinking high (levels off and high)."
+      "notes": "Deprecated by Mistral on 2026-10-31 in favour of Mistral Large 4 (\"This model is deprecated since October 31, 2026. Use Mistral Large 4 for new integrations\"; retirement 2027-04-30). 128B dense; the weights ship in FP8. Kept as a reference so Vibe history and saved defaults still resolve. Mistral's launch post is dated 2026-05-22, its docs say released 2026-04-28; the docs date is kept."
     },
     {
       "model_id": "nemotron-3-ultra",
@@ -890,9 +1073,54 @@
         { "fact": "params", "url": "https://github.com/NVIDIA-NeMo/Nemotron/blob/2beb76bacd545a0a6848703e67caebc2b7ce9110/README.md#L188", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "precision", "url": "https://github.com/NVIDIA-NeMo/Nemotron/blob/2beb76bacd545a0a6848703e67caebc2b7ce9110/skills/nemotron-ultra/model-card.md#L33-L35", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "thinking", "url": "https://github.com/NVIDIA-NeMo/Nemotron/blob/2beb76bacd545a0a6848703e67caebc2b7ce9110/usage-cookbook/Nemotron-3-Ultra/sglang_cookbook.ipynb#L424", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "released", "url": "https://github.com/NVIDIA-NeMo/Nemotron/commit/a30073c171369e9bedcbf6ed0c0a549d4803d5e8", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "released", "url": "https://github.com/NVIDIA-NeMo/Nemotron/commit/a30073c171369e9bedcbf6ed0c0a549d4803d5e8", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "released, params, thinking, effort", "url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16/raw/main/README.md", "status": "fetched", "checked_on": "2026-12-08" }
       ],
       "notes": "Hybrid Mamba-attention MoE. NVIDIA ships BF16 (the reference) and NVFP4 checkpoints; the estimate uses BF16, so any error runs high. The precision table is from a summary of the official card in NVIDIA's own repo. Reasoning is on by default and can be switched off. Released June 2026: NVIDIA added it to its repo on 2026-06-04. No first-party chat host, so it runs on aws (PLAN.md Step 4)."
+    },
+    {
+      "model_id": "gemini-4-carbon",
+      "status": "current",
+      "name": "Gemini 4 Carbon",
+      "provider": "Google",
+      "host": "Google Cloud",
+      "host_key": "google_cloud",
+      "size_class": "Large",
+      "data_source": "estimated",
+      "thinking": "always",
+      "effort_vocab": "google",
+      "default_effort": "medium",
+      "released": "2026-11-10",
+      "estimate": { "method": "tier", "tier": "frontier" },
+      "sources": [
+        { "fact": "name, released, tier, pricing, status", "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "name, tier", "url": "https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Carbon-Model-Card.pdf", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "name, released", "url": "https://raw.githubusercontent.com/googleapis/python-genai/c50418dbe6d3310d580fed0e1e539781f0d958cf/CHANGELOG.md", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "thinking, effort", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/c065aec9cf13abd603b2208d3f3f2ed590446c3e/quickstarts/Get_started_thinking.ipynb", "status": "fetched", "checked_on": "2026-12-08" }
+      ],
+      "notes": "\"Carbon is our strongest model\"; Google calls Carbon and Argon \"our frontier models\". \"thinking is always on for Gemini 4 models\"; levels low, medium (default) and high, no minimal and no thinking budget. In the Gemini app for Google AI Ultra subscribers. Announced 2026-10-28 for a cyber-defender programme; generally available 2026-11-10."
+    },
+    {
+      "model_id": "gemini-4-neon",
+      "status": "current",
+      "name": "Gemini 4 Neon",
+      "provider": "Google",
+      "host": "Google Cloud",
+      "host_key": "google_cloud",
+      "size_class": "Large",
+      "data_source": "estimated",
+      "thinking": "always",
+      "effort_vocab": "google",
+      "default_effort": "high",
+      "released": "2026-11-18",
+      "estimate": { "method": "tier", "tier": "frontier" },
+      "sources": [
+        { "fact": "name, released, tier, thinking, effort, pricing, status", "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "tier", "url": "https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Neon-Model-Card.pdf", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "name", "url": "https://raw.githubusercontent.com/googleapis/python-genai/c50418dbe6d3310d580fed0e1e539781f0d958cf/google/genai/_gaos/types/interactions/model.py", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "thinking, effort", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/c065aec9cf13abd603b2208d3f3f2ed590446c3e/quickstarts/Get_started_thinking.ipynb", "status": "fetched", "checked_on": "2026-12-08" }
+      ],
+      "notes": "Tier is a judgement: Google places Neon between Hydrogen and Carbon (\"Neon balances depth and efficiency\", \"frontier-level capabilities to a faster, lower-cost model\", adapted from Gemini 4 Carbon) and never calls it its frontier model. Two tiers fit it poorly, so frontier is recorded, which errs high. Thinking always on; low, medium, high (default) and xhigh. In the Gemini app's model drop-down for Google AI Pro and Ultra subscribers."
     },
     {
       "model_id": "gemini-4-argon",
@@ -912,30 +1140,58 @@
         { "fact": "name, tier", "url": "https://github.com/googleapis/python-genai/blob/ddd7d821497afe97a392e599ccffd5dd5011e44c/google/genai/_gaos/types/interactions/model.py#L75-L76", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "released", "url": "https://github.com/googleapis/python-genai/blob/ddd7d821497afe97a392e599ccffd5dd5011e44c/CHANGELOG.md#L3-L8", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "thinking, effort", "url": "https://github.com/google-gemini/cookbook/blob/550674681574d7aa24304b8fa9b31234e241ed7e/quickstarts/Get_started_thinking.ipynb#L1104-L1105", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "tier", "url": "https://github.com/google-gemini/cookbook/blob/550674681574d7aa24304b8fa9b31234e241ed7e/README.md#L40", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "tier", "url": "https://github.com/google-gemini/cookbook/blob/550674681574d7aa24304b8fa9b31234e241ed7e/README.md#L40", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "released, status", "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-argon/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "status", "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/", "status": "fetched", "checked_on": "2026-12-08" }
       ],
-      "notes": "Thinking levels low, medium (the default) and high; no minimal and no thinking budget, so thinking cannot be switched off. Released 2026-10-13: Google added it to its SDK and cookbook that day (SDK release 2026-10-14)."
+      "notes": "Still current: \"Argon remains the ideal choice for the majority of software engineering and knowledge work\" (Google, 2026-11-10), beside the newer Carbon. Thinking levels low, medium (the default) and high; no minimal and no thinking budget, so thinking cannot be switched off. Released 2026-10-13: Google added it to its SDK and cookbook that day (SDK release 2026-10-14)."
+    },
+    {
+      "model_id": "gemini-4-hydrogen",
+      "status": "current",
+      "name": "Gemini 4 Hydrogen",
+      "provider": "Google",
+      "host": "Google Cloud",
+      "host_key": "google_cloud",
+      "size_class": "Small",
+      "data_source": "estimated",
+      "thinking": "always",
+      "effort_vocab": "google",
+      "default_effort": "high",
+      "released": "2026-11-12",
+      "estimate": { "method": "tier", "tier": "small" },
+      "sources": [
+        { "fact": "name, released, tier, thinking, effort, pricing, status", "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "tier, thinking", "url": "https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Hydrogen-Model-Card.pdf", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "name, released", "url": "https://raw.githubusercontent.com/googleapis/python-genai/c50418dbe6d3310d580fed0e1e539781f0d958cf/CHANGELOG.md", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "thinking, effort", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/c065aec9cf13abd603b2208d3f3f2ed590446c3e/quickstarts/Get_started_thinking.ipynb", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "status", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/c065aec9cf13abd603b2208d3f3f2ed590446c3e/quickstarts/Get_started.ipynb", "status": "fetched", "checked_on": "2026-12-08" }
+      ],
+      "notes": "Google's \"fast, cost-efficient daily driver\", set against \"our frontier models, Gemini 4 Carbon and Gemini 4 Argon\", and the upgrade path from Gemini 3.8 Flash: small tier. Thinking always on; low, medium, high (default) and xhigh. In the Gemini app for everyone; free users reach it through auto model selection."
     },
     {
       "model_id": "gemini-3.8-flash",
-      "status": "current",
+      "status": "reference",
+      "superseded_by": "gemini-4-hydrogen",
       "name": "Gemini 3.8 Flash",
       "provider": "Google",
       "host": "Google Cloud",
       "host_key": "google_cloud",
       "size_class": "Small",
       "data_source": "estimated",
-      "thinking": "adaptive",
+      "thinking": "always",
       "effort_vocab": "google",
-      "default_effort": "high",
+      "default_effort": "medium",
       "released": "2026-09-02",
       "estimate": { "method": "tier", "tier": "small" },
       "sources": [
         { "fact": "name, tier", "url": "https://github.com/googleapis/python-genai/blob/ddd7d821497afe97a392e599ccffd5dd5011e44c/google/genai/_gaos/types/interactions/model.py#L73-L74", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "released", "url": "https://github.com/googleapis/python-genai/blob/ddd7d821497afe97a392e599ccffd5dd5011e44c/CHANGELOG.md#L173-L178", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "thinking, effort", "url": "https://github.com/google-gemini/cookbook/blob/550674681574d7aa24304b8fa9b31234e241ed7e/quickstarts/Get_started_thinking.ipynb#L59-L79", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "thinking, effort", "url": "https://github.com/google-gemini/cookbook/blob/550674681574d7aa24304b8fa9b31234e241ed7e/quickstarts/Get_started_thinking.ipynb#L59-L79", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "thinking, effort", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/c065aec9cf13abd603b2208d3f3f2ed590446c3e/quickstarts/Get_started_thinking.ipynb", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "status", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/c065aec9cf13abd603b2208d3f3f2ed590446c3e/quickstarts/Get_started.ipynb", "status": "fetched", "checked_on": "2026-12-08" }
       ],
-      "notes": "Google: thinking is always on, but Gemini 3 Flash models accept minimal, \"roughly equivalent to off\", so the range starts at no thinking. high is the Gemini 3 default. Released 2026-09-02, the day Google's SDK added it."
+      "notes": "Superseded by Gemini 4 Hydrogen (2026-11-12): Google's migration table sends gemini-3.8-flash to it (\"Default Gemini 4 daily driver\"); 3.8 Flash stays callable as a previous-generation model. Google's docs changed on 2026-11-12: minimal is now listed for \"Gemini 3.6 / 3.5 Flash models only\" and medium is 3.8 Flash's default, so thinking is always on at default medium. Released 2026-09-02, the day Google's SDK added it."
     },
     {
       "model_id": "gemini-3.5-flash-lite",
@@ -948,16 +1204,17 @@
       "data_source": "estimated",
       "thinking": "adaptive",
       "effort_vocab": "google",
-      "default_effort": "high",
+      "default_effort": "low",
       "released": "2026-07-21",
       "estimate": { "method": "tier", "tier": "small" },
       "sources": [
         { "fact": "name, tier", "url": "https://github.com/googleapis/python-genai/blob/ddd7d821497afe97a392e599ccffd5dd5011e44c/google/genai/_gaos/types/interactions/model.py#L43", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "tier", "url": "https://github.com/google-gemini/cookbook/blob/550674681574d7aa24304b8fa9b31234e241ed7e/README.md#L43", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "released", "url": "https://github.com/google-gemini/cookbook/commit/1cbaa8d2e7a275a38d499365bada282b35372f79", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "thinking, effort", "url": "https://github.com/google-gemini/cookbook/blob/550674681574d7aa24304b8fa9b31234e241ed7e/quickstarts/Get_started_thinking.ipynb#L59-L79", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "thinking, effort", "url": "https://github.com/google-gemini/cookbook/blob/550674681574d7aa24304b8fa9b31234e241ed7e/quickstarts/Get_started_thinking.ipynb#L59-L79", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "thinking, effort, status", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/c065aec9cf13abd603b2208d3f3f2ed590446c3e/quickstarts/Get_started.ipynb", "status": "fetched", "checked_on": "2026-12-08" }
       ],
-      "notes": "Google's thinking guide covers Gemini 3 Flash models in general (always on, minimal roughly off, high by default); no statement names Flash-Lite alone. Released 2026-07-21, the day Google's cookbook added it."
+      "notes": "Still current: \"gemini-3.5-flash-lite remains the active model\"; there is no Gemini 4 Flash-Lite. Since 2026-11-12 Google documents it as defaulting to minimal (\"near-off thinking\"), with levels minimal, low, medium and high. The engine has no minimal level, so the default is recorded as low, the nearest level above it (errs high); adaptive thinking keeps the range starting at no thinking. Released 2026-07-21, the day Google's cookbook added it."
     },
     {
       "model_id": "gemma-4-26b-a4b",
@@ -971,15 +1228,17 @@
       "thinking": "optional",
       "released": "2026-04-02",
       "open_weight": true,
-      "params": { "total_b": 26, "active_b": 4 },
+      "params": { "total_b": 25.2, "active_b": 3.8, "precision": "bf16" },
       "estimate": { "method": "active-params" },
       "sources": [
         { "fact": "name, params", "url": "https://github.com/google-gemini/gemma-cookbook/blob/3c2935f537ecb667ad8444490e13f1edcfef993c/README.md#L24", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "params", "url": "https://github.com/google-deepmind/gemma/blob/9e1f74131ba9d45e5fe6ae7bb3941d9f2abb39c3/gemma/gm/nn/gemma4/_gemma4.py#L238-L239", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "thinking", "url": "https://github.com/google-gemini/gemma-cookbook/blob/3c2935f537ecb667ad8444490e13f1edcfef993c/docs/capabilities/text/function-calling-gemma4.ipynb#L722", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "released", "url": "https://github.com/google-deepmind/gemma/commit/b2dc124b6b1fb3eebb34010c0c5f1e0cf42cf3c5", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "released", "url": "https://github.com/google-deepmind/gemma/commit/b2dc124b6b1fb3eebb34010c0c5f1e0cf42cf3c5", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "params, thinking, open_weight", "url": "https://huggingface.co/google/gemma-4-26B-A4B-it/blob/4d7ae4984b7db7de8f8457170b3f1a419ee76d52/README.md", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "precision", "url": "https://huggingface.co/google/gemma-4-26B-A4B-it/blob/4d7ae4984b7db7de8f8457170b3f1a419ee76d52/config.json", "status": "fetched", "checked_on": "2026-12-08" }
       ],
-      "notes": "Parameter counts from Google's size label \"26B A4B\" (a mixture of experts); the model card with exact counts is on a host the build environment cannot reach. No shipped precision is published in Google's repos, so 16 bits is assumed (errs high). Thinking is switched on with enable_thinking. Runs on google_cloud: no first-party chat host (PLAN.md Step 4)."
+      "notes": "Google's model card: 25.2B total, 3.8B active (a mixture of experts); the weights ship in BF16 (the published safetensors also hold the ~550M vision encoder). Thinking is switched on with the <|think|> token in the system prompt. Runs on google_cloud: no first-party chat host (PLAN.md Step 4)."
     },
     {
       "model_id": "gemma-4-31b",
@@ -993,15 +1252,17 @@
       "thinking": "optional",
       "released": "2026-04-02",
       "open_weight": true,
-      "params": { "total_b": 31, "active_b": 31 },
+      "params": { "total_b": 30.7, "active_b": 30.7, "precision": "bf16" },
       "estimate": { "method": "active-params" },
       "sources": [
         { "fact": "name, params", "url": "https://github.com/google-gemini/gemma-cookbook/blob/3c2935f537ecb667ad8444490e13f1edcfef993c/README.md#L24", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "params", "url": "https://github.com/google-deepmind/gemma/blob/9e1f74131ba9d45e5fe6ae7bb3941d9f2abb39c3/gemma/gm/nn/gemma4/_gemma4.py#L195-L196", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "thinking", "url": "https://github.com/google-gemini/gemma-cookbook/blob/3c2935f537ecb667ad8444490e13f1edcfef993c/docs/capabilities/text/function-calling-gemma4.ipynb#L722", "status": "fetched", "checked_on": "2026-10-20" },
-        { "fact": "released", "url": "https://github.com/google-deepmind/gemma/commit/b2dc124b6b1fb3eebb34010c0c5f1e0cf42cf3c5", "status": "fetched", "checked_on": "2026-10-20" }
+        { "fact": "released", "url": "https://github.com/google-deepmind/gemma/commit/b2dc124b6b1fb3eebb34010c0c5f1e0cf42cf3c5", "status": "fetched", "checked_on": "2026-10-20" },
+        { "fact": "params, thinking, open_weight", "url": "https://huggingface.co/google/gemma-4-31B-it/blob/842da3794eaa0b77d5f08bae87a17459d91ff475/README.md", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "precision", "url": "https://huggingface.co/google/gemma-4-31B-it/blob/842da3794eaa0b77d5f08bae87a17459d91ff475/config.json", "status": "fetched", "checked_on": "2026-12-08" }
       ],
-      "notes": "31B from Google's size label; dense (no mixture-of-experts settings in Google's model code). No shipped precision is published, so 16 bits is assumed (errs high). Thinking is switched on with enable_thinking. Runs on google_cloud."
+      "notes": "Google's model card: 31B dense, 30.7B parameters; the weights ship in BF16. Thinking is switched on with the <|think|> token in the system prompt. Runs on google_cloud."
     }
   ]
 }

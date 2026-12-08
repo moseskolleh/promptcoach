@@ -1,0 +1,65 @@
+{
+  "_metadata": {
+    "purpose": "Prompt set for the reasoning-token study (docs/REASONING-TOKEN-STUDY.md). Eight strata, five prompts each, every prompt self-contained (no attachments, no browsing). Strata run from questions a calculator or search box answers to long-form writing, so the study can see how hidden reasoning tokens vary with the kind of request.",
+    "version": 1,
+    "strata": {
+      "trivial-fact": "One-line factual lookups.",
+      "instant": "Arithmetic and unit conversions the coach answers locally at 0 Wh.",
+      "short-explain": "Short explanations with an explicit length cap.",
+      "summarize": "Summaries of a supplied passage.",
+      "rewrite": "Rewrites and short business writing.",
+      "code": "Small, well-specified programming tasks.",
+      "reasoning": "Multi-step word problems and logic puzzles with one right answer.",
+      "long-form": "Long answers with no length cap, or a large one."
+    }
+  },
+  "prompts": [
+    { "id": "fact-1", "stratum": "trivial-fact", "prompt": "What is the capital of Australia?" },
+    { "id": "fact-2", "stratum": "trivial-fact", "prompt": "Who wrote the novel Things Fall Apart?" },
+    { "id": "fact-3", "stratum": "trivial-fact", "prompt": "What is the chemical symbol for potassium?" },
+    { "id": "fact-4", "stratum": "trivial-fact", "prompt": "In which year did the Berlin Wall fall?" },
+    { "id": "fact-5", "stratum": "trivial-fact", "prompt": "What is the largest planet in the solar system?" },
+
+    { "id": "instant-1", "stratum": "instant", "prompt": "How many km is 26.2 miles?" },
+    { "id": "instant-2", "stratum": "instant", "prompt": "What is 15% of 84.50?" },
+    { "id": "instant-3", "stratum": "instant", "prompt": "Convert 350 degrees Fahrenheit to Celsius." },
+    { "id": "instant-4", "stratum": "instant", "prompt": "What is 1,284 divided by 12?" },
+    { "id": "instant-5", "stratum": "instant", "prompt": "How many ounces are in 2.5 kilograms?" },
+
+    { "id": "explain-1", "stratum": "short-explain", "prompt": "Explain how photosynthesis works in two sentences." },
+    { "id": "explain-2", "stratum": "short-explain", "prompt": "In under 80 words, explain what inflation is." },
+    { "id": "explain-3", "stratum": "short-explain", "prompt": "Explain the difference between weather and climate in three bullet points." },
+    { "id": "explain-4", "stratum": "short-explain", "prompt": "In one short paragraph, explain why the sky is blue." },
+    { "id": "explain-5", "stratum": "short-explain", "prompt": "Explain what a vaccine does, in language a ten-year-old would understand, in under 60 words." },
+
+    { "id": "summarize-1", "stratum": "summarize", "prompt": "Summarize this in one sentence:\n\nCities are often several degrees warmer than the countryside around them. Dark roofs and roads absorb sunlight during the day and release the heat at night, while buildings block the wind that would otherwise carry warm air away. Fewer trees and less open soil mean less water evaporates, so less heat is removed that way. Engines, air conditioners and industry add heat of their own. The effect is strongest on calm, clear nights, and it raises energy use for cooling and the health risk during heat waves. Planting trees, painting roofs in light colours and adding green spaces can reduce it." },
+    { "id": "summarize-2", "stratum": "summarize", "prompt": "Give me the three key points of these meeting notes as bullets:\n\nThe team reviewed the Q3 launch. Sign-ups were 12% above target, but the onboarding email had a broken link for the first two days, which support estimates cost around 300 activations. Marketing wants to rerun the campaign in November with the fixed link. Engineering asked for one more week before the next release because the payment provider is changing its API on the 15th. Finance confirmed the budget for the November campaign but asked for weekly spend reports. Next meeting is in two weeks." },
+    { "id": "summarize-3", "stratum": "summarize", "prompt": "Summarize this customer review in under 30 words:\n\nI bought this kettle three months ago. It boils quickly and the auto shut-off works every time, which I like. The handle gets warm but not hot. My only complaint is the lid: it opens with a spring that is far too strong, and twice it has splashed hot water on the counter. Customer service replied within a day and offered a replacement lid, which was nice, but the new one does the same thing. Four stars for the kettle, minus one for the lid." },
+    { "id": "summarize-4", "stratum": "summarize", "prompt": "What is the main argument of this paragraph? Answer in one sentence.\n\nRemote work is often described as either good or bad for productivity, but the evidence suggests the answer depends on the task. Work that needs long stretches of concentration tends to go better at home, where there are fewer interruptions. Work that depends on quick questions, mentoring or unplanned collaboration tends to suffer, because those exchanges become slower and rarer. Many organisations that report success with hybrid schedules have simply matched the location to the kind of work being done that day." },
+    { "id": "summarize-5", "stratum": "summarize", "prompt": "Turn this into a two-line status update for a manager:\n\nThe database migration started Monday. Tables for users and orders are done and verified. The products table is taking longer than planned because of duplicate records that must be merged by hand; about 4,000 of 25,000 remain. Nothing is broken for customers, since the old database is still serving traffic. If the merging continues at the current pace we will finish Thursday instead of Wednesday." },
+
+    { "id": "rewrite-1", "stratum": "rewrite", "prompt": "Rewrite this to sound more polite: \"Send me the report today. It's late.\"" },
+    { "id": "rewrite-2", "stratum": "rewrite", "prompt": "Write a short email to my landlord saying the heater in the bedroom is broken and asking when it can be repaired." },
+    { "id": "rewrite-3", "stratum": "rewrite", "prompt": "Make this sentence clearer: \"The thing with the delivery is that it was meant to be here but it wasn't and so we couldn't do what we planned.\"" },
+    { "id": "rewrite-4", "stratum": "rewrite", "prompt": "Write a two-sentence product description for a reusable steel water bottle that keeps drinks cold for 24 hours." },
+    { "id": "rewrite-5", "stratum": "rewrite", "prompt": "Translate into French: \"The train to the airport leaves every twenty minutes from platform three.\"" },
+
+    { "id": "code-1", "stratum": "code", "prompt": "Write a Python function that returns True if a string is a palindrome, ignoring case and spaces." },
+    { "id": "code-2", "stratum": "code", "prompt": "Write a JavaScript function that removes duplicate values from an array while keeping the original order." },
+    { "id": "code-3", "stratum": "code", "prompt": "Write a SQL query that returns the five customers with the highest total order value from tables customers(id, name) and orders(id, customer_id, amount)." },
+    { "id": "code-4", "stratum": "code", "prompt": "Write a bash one-liner that counts the lines in every .txt file in the current directory and prints the total." },
+    { "id": "code-5", "stratum": "code", "prompt": "Write a Python function that merges two sorted lists into one sorted list without using sort()." },
+
+    { "id": "reasoning-1", "stratum": "reasoning", "prompt": "A train leaves at 9:40 and travels 210 km at an average of 84 km/h. It then waits 25 minutes and travels another 96 km at 64 km/h. At what time does it arrive?" },
+    { "id": "reasoning-2", "stratum": "reasoning", "prompt": "Three friends split a bill. Ana pays twice what Ben pays, and Ben pays 6 more than Cleo. Together they pay 78. How much does each pay?" },
+    { "id": "reasoning-3", "stratum": "reasoning", "prompt": "Five people sit in a row. Dana is not at either end. Eli sits immediately to the right of Dana. Fay sits at the left end. Gus is not next to Fay. Hal sits somewhere. Give one seating order from left to right that satisfies every condition." },
+    { "id": "reasoning-4", "stratum": "reasoning", "prompt": "A shop sells pens in packs of 6 for 4.20 and packs of 10 for 6.50. What is the cheapest way to buy exactly 46 pens, and what does it cost?" },
+    { "id": "reasoning-5", "stratum": "reasoning", "prompt": "If it takes 6 machines 6 minutes to make 6 parts, how long do 100 machines take to make 100 parts? Explain briefly." },
+
+    { "id": "long-1", "stratum": "long-form", "prompt": "Write a detailed essay on the history of the Roman Empire, covering its rise, its most important emperors and its decline." },
+    { "id": "long-2", "stratum": "long-form", "prompt": "Write a 600-word blog post about practical ways a small office can reduce its electricity use." },
+    { "id": "long-3", "stratum": "long-form", "prompt": "Explain in depth how public-key cryptography works, with an example, for a reader who knows basic algebra." },
+    { "id": "long-4", "stratum": "long-form", "prompt": "Write a one-week meal plan for a vegetarian family of four on a modest budget, with a shopping list." },
+    { "id": "long-5", "stratum": "long-form", "prompt": "Write a short story of about 800 words about a lighthouse keeper who finds a message in a bottle." }
+  ]
+}
