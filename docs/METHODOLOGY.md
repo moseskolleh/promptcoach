@@ -219,6 +219,12 @@ the reference entries:
 
 #### 2.5.3 Thinking: hidden tokens
 
+> **Under measurement.** This range dominates every thinking model's
+> estimate and rests on the two 2025 pairs below.
+> [REASONING-TOKEN-STUDY.md](REASONING-TOKEN-STUDY.md) measures it from the
+> providers' own usage counts; until a run is in, read thinking models'
+> grades as wide ranges, not rankings.
+
 2026 models don't split into a "thinking" entry and a "chat" entry. GPT-6
 Sol serves Instant through Extra High, and Claude's thinking is adaptive.
 So thinking is an extra cost on top of the plain answer, counted in
@@ -298,8 +304,11 @@ What replaces each estimate:
   the active-parameter estimate. That measurement is the independent check
   now, because §2.5.1 ports EcoLogits, so an EcoLogits cross-check would
   be circular.
-- **Real reasoning-token counts** from the SDK wrapper (Step 36) replace
-  the hidden-token evidence.
+- **Real reasoning-token counts** replace the hidden-token evidence. The
+  providers report them on every API response; the measurement design,
+  harness and decision rules are in
+  [REASONING-TOKEN-STUDY.md](REASONING-TOKEN-STUDY.md). The SDK wrapper
+  (Step 36) can add counts from real use later.
 - **Observed answer lengths** from receipts (Step 19) replace output
   guesses.
 
