@@ -744,7 +744,9 @@ code {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr);
   gap: 28px 36px;
-  align-items: end;
+  /* The facts card sits level with the middle of the copy, not under a
+     column of empty space. */
+  align-items: center;
 }
 
 .hero-eyebrow {
@@ -2920,6 +2922,34 @@ button.info-chip[aria-expanded="true"] {
 
 .explorer-row .explorer-provider {
   margin-top: 1px;
+}
+
+/* A row's short-query range on the log axis every row shares. */
+.explorer-range {
+  position: relative;
+  display: block;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: var(--divider);
+}
+.explorer-row .explorer-range {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+.explorer-range-tick {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--divider-strong);
+}
+.explorer-range-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--g-from), var(--g-to));
 }
 
 .explorer-row-range {

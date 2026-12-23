@@ -2405,6 +2405,34 @@
     return !!(state.explorerSearch.trim() || state.explorerProvider || state.explorerKind || state.explorerSource);
   }
 
+  /**
+   * A short-query range drawn on one log axis that every Explorer row
+   * shares (0.01–100 Wh, as the measured card's), so ranges compare by eye:
+   * where a range sits and how wide it is. Its colours run between the
+   * grades it spans. Decorative: the figures are in the text beside it.
+   */
+  function explorerRangeBar(desc) {
+    const { minLog, maxLog } = MEASURED_SCALE;
+    const pos = (wh) => Math.min(100, Math.max(0, ((Math.log10(wh) - minLog) / (maxLog - minLog)) * 100));
+    const bar = el('span', 'explorer-range');
+    bar.setAttribute('aria-hidden', 'true');
+    for (let d = minLog + 1; d < maxLog; d += 1) {
+      const tick = el('span', 'explorer-range-tick');
+      tick.style.left = `${pos(10 ** d)}%`;
+      bar.appendChild(tick);
+    }
+    const fill = el('span', 'explorer-range-fill');
+    const low = pos(desc.lowWh);
+    // A floor runs to the end of the axis; a single figure is a short mark.
+    const high = desc.highWh === null ? 100 : pos(desc.highWh);
+    fill.style.left = `${Math.min(low, 98.5)}%`;
+    fill.style.width = `${Math.max(1.5, high - low)}%`;
+    fill.dataset.grade = desc.gradeLow;
+    fill.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow;
+    bar.appendChild(fill);
+    return bar;
+  }
+
   function renderExplorer() {
     const grid = $('explorer-grid');
     clearChildren(grid);
@@ -2456,6 +2484,7 @@
       }
       const card = el('article', compact ? 'explorer-card is-compact' : 'explorer-card');
       const desc = describeImpact(short);
+      const bar = explorerRangeBar(desc);
       const whOf = (impact) => (impact.energy.range ? describeImpact(impact).rangeText : formatWh(impact.energy.wh));
       const kind = (EXPLORER_KINDS.find(([k]) => k === explorerKindOf(meta)) || [null, null])[1];
       const metaLine = [meta.host, meta.sizeClass, kind].filter(Boolean).join(' · ');
@@ -2479,7 +2508,7 @@
         row.append(pill, main, el('span', 'explorer-row-range', whOf(short)));
         const chevron = el('span', 'explorer-row-chevron');
         chevron.setAttribute('aria-hidden', 'true');
-        row.appendChild(chevron);
+        row.append(chevron, bar);
         card.appendChild(row);
         body = el('div', 'explorer-more');
         body.id = moreId;
@@ -2509,7 +2538,9 @@
         s.appendChild(el('span', 'stat-value', value));
         return s;
       };
-      stats.appendChild(mkStat('Short query', whOf(short)));
+      const shortStat = mkStat('Short query', whOf(short));
+      if (!compact) shortStat.appendChild(bar);
+      stats.appendChild(shortStat);
       if (long) stats.appendChild(mkStat('Long query', whOf(long)));
       body.appendChild(stats);
 
