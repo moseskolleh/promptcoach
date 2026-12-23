@@ -1610,10 +1610,10 @@
   }, 150));
 
   // A decade's tick label on the chart's Wh axis: "0.01", "1", "100 Wh", "1 kWh".
-  function decadeLabel(k, last) {
+  function decadeLabel(k, withUnit) {
     if (k >= 3) return `1${'0'.repeat(k - 3)} kWh`;
     const n = k < 0 ? `0.${'0'.repeat(-k - 1)}1` : `1${'0'.repeat(k)}`;
-    return last ? `${n} Wh` : n;
+    return withUnit ? `${n} Wh` : n;
   }
 
   /**
@@ -1677,14 +1677,24 @@
       rows.map((row) => `${row.r.model.name} ${row.valueText}` +
         (row.median !== null ? ` (${row.medianBy}'s measured median ${row.median} Wh)` : '')).join(', '));
 
-    // Decade gridlines and their labels, behind the bars.
+    // Decade gridlines and their labels, behind the bars. On a narrow
+    // chart with many decades, every second or third label is left out so
+    // none overlap; the first and last always show.
     const plotBottom = rows.length * rowH;
+    const decades = maxLog - minLog;
+    const widest = Math.max(...Array.from({ length: decades + 1 }, (_, i) => decadeLabel(minLog + i, true).length));
+    const every = Math.max(1, Math.ceil(((widest * 7 + 10) * decades) / plotW));
+    const labelled = (k) => k === maxLog || ((k - minLog) % every === 0 && maxLog - k >= every);
+    // "Wh" on the largest Wh label; kWh labels carry their own unit.
+    let whUnitAt = null;
+    for (let k = minLog; k <= Math.min(maxLog, 2); k++) if (labelled(k)) whUnitAt = k;
     for (let k = minLog; k <= maxLog; k++) {
       const gx = x(10 ** k);
       svg.appendChild(svgEl('line', { x1: gx, x2: gx, y1: labelH - 2, y2: plotBottom }, 'chart-grid'));
+      if (!labelled(k)) continue;
       const anchor = k === minLog ? 'start' : k === maxLog ? 'end' : 'middle';
       const tick = svgEl('text', { x: k === minLog ? 0 : k === maxLog ? width : gx, y: plotBottom + 16, 'text-anchor': anchor }, 'chart-tick');
-      tick.textContent = decadeLabel(k, k === maxLog);
+      tick.textContent = decadeLabel(k, k === whUnitAt);
       svg.appendChild(tick);
     }
 
