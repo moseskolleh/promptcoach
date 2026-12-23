@@ -878,6 +878,23 @@ async function main() {
         assert.strictEqual(saved, true);
         await page.waitFor('document.querySelector("#reasoning-control button[data-effort=\\"high\\"]").getAttribute("aria-checked") === "true"');
         await new Promise((r) => setTimeout(r, 400));
+        // The save dialog is a native modal: the page behind it is inert, the
+        // default title stops at a word boundary, and closing it returns
+        // focus to the Save button.
+        const dialog = await page.evalJs(`(() => {
+          document.getElementById('save-library-btn').click();
+          const d = document.getElementById('save-modal');
+          const out = { modal: d.matches(':modal'), title: document.getElementById('save-title-input').value };
+          document.getElementById('save-modal-cancel').click();
+          out.closed = !d.open;
+          out.focus = document.activeElement && document.activeElement.id;
+          return out;
+        })()`);
+        assert.strictEqual(dialog.modal, true);
+        assert.match(dialog.title, /^Explain how a heat pump moves heat from cold air into a( warm)?…$/);
+        assert.strictEqual(dialog.closed, true);
+        assert.strictEqual(dialog.focus, 'save-library-btn');
+
         const roundTrip = await page.evalJs(`(() => {
           const coachGrade = document.getElementById('grade-badge').textContent.replace(/GRADE/i, '').trim();
           document.getElementById('save-library-btn').click();

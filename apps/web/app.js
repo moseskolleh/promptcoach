@@ -1971,7 +1971,7 @@
     });
     writeLibrary(items);
     renderLibrary();
-    showToast('Saved to your library');
+    showToast('Saved to your library', { label: 'View', onClick: () => scrollToEl($('library')) });
   }
 
   const libraryCards = new Map();
@@ -2551,56 +2551,53 @@
     toast.addEventListener('focusout', () => setTimeout(release, 0));
   }
 
+  /** A default title: the prompt's start, cut at a word boundary. */
+  function defaultSaveTitle(text, max = 60) {
+    const flat = text.replace(/\s+/g, ' ').trim();
+    if (flat.length <= max) return flat;
+    const head = flat.slice(0, max + 1);
+    const space = head.lastIndexOf(' ');
+    const cut = space >= max / 2 ? head.slice(0, space) : flat.slice(0, max);
+    return `${cut.replace(/[\s,;:.!?\u2013\u2014-]+$/, '')}…`;
+  }
+
   function openSaveModal() {
-    const text = $('prompt-input').value.trim();
-    const auto = text.slice(0, 40) + (text.length > 40 ? '…' : '');
-    $('save-title-input').value = auto;
-    $('save-modal').classList.remove('hidden');
+    const dialog = $('save-modal');
+    $('save-title-input').value = defaultSaveTitle($('prompt-input').value);
+    if (typeof dialog.showModal === 'function') {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
     $('save-title-input').focus();
     $('save-title-input').select();
   }
 
   function closeSaveModal() {
-    $('save-modal').classList.add('hidden');
+    const dialog = $('save-modal');
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
     $('save-library-btn').focus();
   }
 
   function initModal() {
+    const dialog = $('save-modal');
     $('save-modal-cancel').addEventListener('click', closeSaveModal);
-    $('save-modal-confirm').addEventListener('click', () => {
+    // Save (or Enter in the title) submits the form; saving happens here,
+    // before the dialog closes, so the library shows it at once.
+    $('save-modal-form').addEventListener('submit', (e) => {
+      e.preventDefault();
       saveLibraryEntry($('save-title-input').value.trim());
       closeSaveModal();
     });
-    $('save-title-input').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        saveLibraryEntry($('save-title-input').value.trim());
-        closeSaveModal();
-      }
+    // A click on the backdrop lands on the <dialog> itself (the form fills it).
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) closeSaveModal();
     });
-    $('save-modal').addEventListener('click', (e) => {
-      if (e.target === $('save-modal')) closeSaveModal();
-    });
-    document.addEventListener('keydown', (e) => {
-      const modal = $('save-modal');
-      if (modal.classList.contains('hidden')) return;
-      if (e.key === 'Escape') {
-        closeSaveModal();
-        return;
-      }
-      if (e.key === 'Tab') {
-        const focusable = Array.from(modal.querySelectorAll('input, button:not([disabled])'));
-        if (!focusable.length) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
+    // However it closed (Save, Cancel, Escape, backdrop), focus goes back
+    // to the button that opened it.
+    dialog.addEventListener('close', () => {
+      $('save-library-btn').focus();
     });
   }
 

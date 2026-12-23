@@ -759,7 +759,7 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
           <div class="card team-contributors-card">
             <h3>Contributor privacy boundary</h3>
             <p class="explorer-note" id="team-contributors-note"></p>
-            <div class="table-scroll hidden" id="team-contributors-wrap">
+            <div class="table-scroll hidden" id="team-contributors-wrap" tabindex="0" role="region" aria-label="Contributors">
               <table class="compare-table">
                 <thead>
                   <tr>
@@ -919,8 +919,10 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
   </footer>
 
   <!-- ============================ Save modal ============================ -->
-  <div class="modal-backdrop hidden" id="save-modal" role="dialog" aria-modal="true" aria-labelledby="save-modal-title">
-    <div class="modal-card">
+  <!-- A native modal dialog: showModal() makes the page behind it inert,
+       Escape closes it, and focus goes back to the Save button. -->
+  <dialog class="modal-dialog" id="save-modal" aria-labelledby="save-modal-title">
+    <form class="modal-card" id="save-modal-form" method="dialog">
       <h3 id="save-modal-title">Save to library</h3>
       <div class="field">
         <label for="save-title-input">Title</label>
@@ -928,10 +930,10 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
       </div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="save-modal-cancel">Cancel</button>
-        <button type="button" class="btn btn-primary" id="save-modal-confirm">Save</button>
+        <button type="submit" class="btn btn-primary" id="save-modal-confirm">Save</button>
       </div>
-    </div>
-  </div>
+    </form>
+  </dialog>
 
   <!-- Sticky mini grade — follows you while scrolling with an active analysis -->
   <button type="button" class="sticky-pill hidden" id="sticky-pill">

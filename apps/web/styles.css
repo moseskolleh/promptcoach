@@ -2372,6 +2372,13 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   color: var(--text-dim);
 }
 
+/* A link inside a sentence is underlined, not told apart by colour alone. */
+.explorer-note a,
+.get-card p a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* ============================ 5. Prompt Library ============================ */
 
 .library-toolbar {
@@ -2888,24 +2895,29 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 
 /* ============================ Modal, Sticky Pill & Toast ============================ */
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
+/* The save dialog (<dialog>, opened with showModal()). The page behind it
+   is inert, and it doesn't scroll while the dialog is open. */
+.modal-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-width: none;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--card-bg);
+  color: var(--text-primary);
+}
+
+.modal-dialog::backdrop {
   background: rgba(0, 0, 0, 0.7);
   backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  z-index: 200;
+}
+
+html:has(.modal-dialog[open]) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 
 .modal-card {
-  width: 100%;
-  max-width: 420px;
-  background: var(--card-bg);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
   padding: 22px;
   display: flex;
   flex-direction: column;
