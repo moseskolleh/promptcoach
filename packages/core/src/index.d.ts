@@ -163,6 +163,9 @@ export interface ImpactOptions {
   multiAgent?: boolean;
   /**
    * The page shows thinking switched on: an optional-thinking model pays the least thinking, like one that always thinks.
+   * Left out with a reasoningEffort given, the switch is unknown: thinking may not run, so the low end is 0. To price
+   * "a picked level means thinking on" (as every shipped surface does), pass thinkingFor(effort), or build the
+   * options with impactOptions, so a pick of the model's default prices as no pick.
    * Left out (unknown) with no reasoningEffort either, an optional model is in its catalog default state:
    * default_effort "none" means off, a thinking level means on; with no default_effort thinking is not assumed.
    */
