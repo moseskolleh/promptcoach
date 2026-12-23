@@ -67,7 +67,7 @@
     describeImpact,
     savingClaim,
     savingPhrase
-  } = window.EcoPromptCore;
+  } = window.EcoPromptCore || {};
 
   function clamp(v, min, max) {
     return Math.min(max, Math.max(min, v));
@@ -154,7 +154,8 @@
     conv: null,
     modelsRaw: null,
 
-    modelId: EcoPromptCore.DEFAULT_MODEL_ID,
+    // Read from core once loaded; a missing bundle is reported by boot().
+    modelId: window.EcoPromptCore ? window.EcoPromptCore.DEFAULT_MODEL_ID : null,
     regionKey: 'default',
     // null = price each model at its own default effort (the rule every
     // view uses); a level key once the user picks one.
@@ -211,7 +212,7 @@
   /* ============================ 3. Data loading ============================ */
 
   async function loadData() {
-    if (!EcoPromptCore.createBundledEngine) throw new Error('vendor/core.bundle.js did not load');
+    if (!window.EcoPromptCore || !EcoPromptCore.createBundledEngine) throw new Error('vendor/core.bundle.js did not load');
     const { engine, converters } = EcoPromptCore.createBundledEngine();
     state.modelsRaw = EcoPromptCore.data.models;
     referenceImpactCache.clear();
@@ -2521,20 +2522,24 @@
   }
 
   async function boot() {
+    // The page's own text is already on screen (the scripts are deferred);
+    // only the figures wait for the engine.
     $('app-loading').classList.remove('hidden');
     $('app-error').classList.add('hidden');
-    $('app-main').classList.add('hidden');
+    $('app-main').classList.remove('hidden');
+    $('app-main').setAttribute('aria-busy', 'true');
     try {
       await loadData();
     } catch (err) {
       $('app-loading').classList.add('hidden');
+      $('app-main').classList.add('hidden');
       $('app-error').classList.remove('hidden');
       $('app-error-detail').textContent =
-        `The bundled engine could not initialize (${err && err.message ? err.message : 'unknown error'}).`;
+        `The estimates couldn’t start (${err && err.message ? err.message : 'unknown error'}).`;
       return;
     }
     $('app-loading').classList.add('hidden');
-    $('app-main').classList.remove('hidden');
+    $('app-main').removeAttribute('aria-busy');
 
     if (!state.compareIds.length || state.compareIds.some((id) => !state.engine.getModel(id))) {
       state.compareIds = defaultCompareIds();

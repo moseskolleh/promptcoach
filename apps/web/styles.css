@@ -654,6 +654,33 @@ code {
   gap: 12px;
 }
 
+/* Loading: a small floating note, out of the page's flow, so the page
+   below it never moves when the estimates arrive. */
+.app-loading {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 240;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 10px 18px;
+  background: var(--card-bg-2);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-size: 0.84rem;
+}
+
+.app-loading .spinner {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
 .spinner {
   width: 28px;
   height: 28px;

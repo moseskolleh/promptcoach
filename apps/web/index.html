@@ -19,7 +19,16 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="manifest" href="manifest.webmanifest">
   <script src="theme-init.js"></script>
+  <!-- The hero's two fonts, fetched with the stylesheet rather than after it,
+       so the first screen doesn't reflow when they arrive. -->
+  <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/newsreader-latin-500.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
+  <!-- The core bundle: engine, data and precomputed coefficients, so the page
+       needs no fetch and works from file:// (PLAN.md Step 13). Deferred, so
+       the page's own text shows while it loads. -->
+  <script defer src="vendor/core.bundle.js"></script>
+  <script defer src="app.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#coach">Skip to Prompt Coach</a>
@@ -111,22 +120,22 @@
   </header>
 
   <!-- ============================ Loading / error ============================ -->
-  <div class="app-status" id="app-loading" role="status">
-    <div class="status-card">
-      <div class="spinner" aria-hidden="true"></div>
-      <p>Loading bundled impact engine…</p>
-    </div>
+  <!-- The page shows at once; this floats above it (taking no space, so
+       nothing moves when it goes) until the estimates are ready. -->
+  <div class="app-loading" id="app-loading" role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    <span>Loading the model catalog…</span>
   </div>
   <div class="app-status hidden" id="app-error" role="alert">
     <div class="status-card">
-      <h2>Couldn’t initialize the impact engine</h2>
-      <p id="app-error-detail">The bundled engine script did not finish loading.</p>
-      <p class="status-hint">Reload the page or verify <code>vendor/core.bundle.js</code> is present alongside <code>index.html</code>.</p>
+      <h2>The estimates couldn’t load</h2>
+      <p id="app-error-detail">Part of the page didn’t finish loading.</p>
+      <p class="status-hint">Reload the page. If you host it yourself, check that <code>vendor/core.bundle.js</code> sits next to <code>index.html</code>.</p>
       <button type="button" class="btn btn-primary" id="retry-load">Try again</button>
     </div>
   </div>
 
-  <main id="app-main" class="hidden">
+  <main id="app-main" aria-busy="true">
 
     <!-- ============================ 1. Hero ============================ -->
     <section class="hero" id="hero" aria-labelledby="hero-title">
@@ -155,7 +164,7 @@
           </div>
           <div class="demo-fact" id="demo-fact">
             <span class="demo-emoji" id="demo-fact-emoji" aria-hidden="true">BENCH</span>
-            <span class="demo-text" id="demo-fact-text">Computing live examples…</span>
+            <span class="demo-text" id="demo-fact-text">Loading examples…</span>
           </div>
         </div>
       </div>
@@ -191,11 +200,11 @@
             <div class="field-row">
               <div class="field">
                 <label for="model-select">Model</label>
-                <select id="model-select"></select>
+                <select id="model-select"><option value="">Loading models…</option></select>
               </div>
               <div class="field">
                 <label for="region-select">Electricity grid <span class="label-hint">(carbon)</span></label>
-                <select id="region-select"></select>
+                <select id="region-select"><option value="default">Provider default grid</option></select>
               </div>
             </div>
 
@@ -815,9 +824,5 @@
   <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <!-- The core bundle: engine, data and precomputed coefficients, so the page
-       needs no fetch and works from file:// (PLAN.md Step 13) -->
-  <script src="vendor/core.bundle.js"></script>
-  <script src="app.js"></script>
 </body>
 </html>
