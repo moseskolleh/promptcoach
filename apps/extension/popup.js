@@ -476,6 +476,7 @@
       for (const m of models) {
         const row = document.createElement('label');
         row.className = 'check-row';
+        row.dataset.find = `${m.name} ${provider}`.toLowerCase();
         const box = document.createElement('input');
         box.type = 'checkbox';
         box.value = m.id;
@@ -494,6 +495,30 @@
       }
     }
     enforceCheckLimit();
+    filterChecklist();
+  }
+
+  // The checklist's search: rows whose model or provider matches, and the
+  // provider labels that still head one.
+  function filterChecklist() {
+    const q = $('compare-search').value.trim().toLowerCase();
+    let label = null;
+    let labelHasRow = false;
+    const closeGroup = () => {
+      if (label) label.classList.toggle('hidden', !labelHasRow);
+    };
+    for (const node of $('model-checklist').children) {
+      if (node.classList.contains('check-group-label')) {
+        closeGroup();
+        label = node;
+        labelHasRow = false;
+      } else {
+        const hit = !q || node.dataset.find.includes(q);
+        node.classList.toggle('hidden', !hit);
+        if (hit) labelHasRow = true;
+      }
+    }
+    closeGroup();
   }
 
   function onCheckChange(box) {
@@ -546,6 +571,7 @@
     if (state.compareIds.length < 2) {
       banner.classList.add('hidden');
       tableWrap.classList.add('hidden');
+      $('compare-note').classList.add('hidden');
       empty.classList.remove('hidden');
       return;
     }
@@ -561,57 +587,83 @@
     });
 
     const { best, worst } = comparison;
+    const results = comparison.results;
+    // One everyday unit per metric across the rows, each row led by how it
+    // stands against the greenest (core forImpacts, versusGreenest).
+    const rels = state.conv.forImpacts(results);
+    const versus = Core.versusGreenest(results);
     const claim = best && worst && best !== worst ? Core.savingClaim(best, worst) : null;
     if (claim) {
       banner.classList.remove('hidden');
-      banner.textContent = claim.claim === 'percent'
-        ? `Save ${Core.savingPercent(claim)} by switching from ${worst.model.name} to ${best.model.name}`
-        : `${best.model.name} probably uses less than ${worst.model.name}; estimated ranges overlap`;
+      if (claim.claim === 'percent') {
+        const per100 = state.conv.inSharedUnit(results, 'energy', claim.energyWh * 100);
+        banner.textContent = `Save ${Core.savingPercent(claim)} of the energy by switching from ${worst.model.name} to ${best.model.name}: ` +
+          `${claim.atLeast ? 'at least ' : ''}${per100.primary} (${per100.secondary}) per 100 queries.`;
+      } else {
+        banner.textContent = `${best.model.name} probably uses less than ${worst.model.name}; estimated ranges overlap`;
+      }
     } else {
       banner.classList.add('hidden');
     }
 
-    const tbody = $('compare-tbody');
-    tbody.textContent = '';
-    for (const impact of comparison.results) {
-      const cc = state.conv.forImpact(impact);
-      const tr = document.createElement('tr');
-      if (comparison.best && impact.model.id === comparison.best.model.id) {
-        tr.classList.add('is-best');
-      }
+    const table = $('compare-table');
+    table.querySelectorAll('tbody').forEach((tb) => tb.remove());
+    const coachId = $('model-select').value;
+    let anyEstimate = false;
+    results.forEach((impact, i) => {
       const desc = Core.describeImpact(impact);
-      const nameTd = document.createElement('td');
-      nameTd.textContent = impact.model.name;
-      if (desc.estimated) {
-        const est = document.createElement('span');
-        est.className = 'cell-secondary';
-        est.textContent = desc.chipText;
-        est.title = desc.noteReason;
-        nameTd.appendChild(est);
-      }
-      const gradeTd = document.createElement('td');
+      if (desc.estimated) anyEstimate = true;
+      const group = document.createElement('tbody');
+      group.className = 'cmp-model' + (i === 0 ? ' is-best' : '');
+
+      const headRow = document.createElement('tr');
+      headRow.className = 'cmp-head';
+      const head = document.createElement('th');
+      head.scope = 'rowgroup';
+      head.colSpan = 3;
+      const line = document.createElement('span');
+      line.className = 'cmp-name-line';
+      const name = document.createElement('span');
+      name.className = 'cmp-name';
+      name.textContent = impact.model.name;
       const pill = document.createElement('span');
       pill.className = 'grade-pill';
       pill.textContent = desc.gradeText;
       pill.title = desc.gradeLabel;
       setGradeAttrs(pill, desc);
-      gradeTd.appendChild(pill);
-      tr.append(nameTd, gradeTd);
-      for (const metric of [
-        { primary: cc.energy.primary, secondary: cc.energy.secondary },
-        { primary: cc.water.primary, secondary: cc.water.secondary },
-        { primary: cc.carbon.primary, secondary: cc.carbon.secondary }
-      ]) {
+      line.append(name, pill);
+      if (impact.model.id === coachId) {
+        const yours = document.createElement('span');
+        yours.className = 'cmp-yours';
+        yours.textContent = 'Your model';
+        line.appendChild(yours);
+      }
+      const lead = document.createElement('span');
+      lead.className = 'cmp-lead';
+      lead.dataset.kind = versus[i].kind;
+      lead.textContent = versus[i].text;
+      head.append(line, lead);
+      headRow.appendChild(head);
+
+      const figures = document.createElement('tr');
+      figures.className = 'cmp-figures';
+      for (const metric of [rels[i].energy, rels[i].water, rels[i].carbon]) {
         const td = document.createElement('td');
         td.textContent = metric.primary;
-        const sec = document.createElement('span');
-        sec.className = 'cell-secondary';
-        sec.textContent = metric.secondary;
-        td.appendChild(sec);
-        tr.appendChild(td);
+        // No everyday unit fits the set: the figure is already technical.
+        if (metric.secondary !== metric.primary) {
+          const sec = document.createElement('span');
+          sec.className = 'cell-secondary';
+          sec.textContent = metric.secondary;
+          td.appendChild(sec);
+        }
+        figures.appendChild(td);
       }
-      tbody.appendChild(tr);
-    }
+      group.append(headRow, figures);
+      table.appendChild(group);
+    });
+    // The estimate caveat once, under the table, not on every row.
+    $('compare-note').classList.toggle('hidden', !anyEstimate);
     tableWrap.classList.remove('hidden');
   }
 
@@ -1114,6 +1166,7 @@
       setTimeout(() => { btn.textContent = 'Copy answer'; }, 1500);
     });
 
+    $('compare-search').addEventListener('input', filterChecklist);
     $('compare-in').addEventListener('input', onTokensInput);
     $('compare-out').addEventListener('input', onTokensInput);
     $('compare-reset-btn').addEventListener('click', () => {

@@ -72,6 +72,7 @@ export const {
   recapScopeLine,
   fitLines,
   savingClaim,
+  versusGreenest,
   savingPercent,
   savingPhrase,
   impactOptions,

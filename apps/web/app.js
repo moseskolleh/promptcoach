@@ -172,6 +172,9 @@
     impact: null,
 
     compareIds: [],
+    // True once the user picks Compare's models (chips, a preset, the
+    // explorer); until then Compare follows the coach's model.
+    compareEdited: false,
     compareTouched: false,
     compareInput: 100,
     compareOutput: 300,
@@ -185,6 +188,7 @@
     explorerKind: '',
     explorerSource: '',
     explorerSort: 'short-asc',
+    explorerShowAll: false,
 
     teamFiles: [],
 
@@ -260,7 +264,42 @@
     return models.find((m) => m.thinking === 'always') || models.find((m) => m.isReasoning) || null;
   }
 
+  /**
+   * Compare's own set while it follows the coach: the coach's model; the
+   * greener model the coach's tip would offer for this prompt (core
+   * greenerModel), or else the lowest-energy model likely below it; and one
+   * frontier peer, the large model from another provider whose short-query
+   * estimate sits closest to the coach model's.
+   */
   function defaultCompareIds() {
+    const coachId = state.modelId;
+    const coach = state.engine.getModel(coachId);
+    if (!coach) return balancedTrioIds();
+    const q = EcoPromptCore.QUICK_QUERY;
+    const inputs = state.analysis
+      ? coachInputs(state.analysis)
+      : { modelId: coachId, inTokens: q.inTokens, outTokens: q.outTokens, ...effortInputs(), region: state.regionKey };
+    const likely = (id) => describeImpact(shortQueryImpact(id)).likelyWh || shortQueryImpact(id).energy.wh;
+    const coachWh = likely(coachId);
+    // No clearly greener model (the ranges overlap): the lowest-energy one
+    // that is likely greener, so the set still shows the low end.
+    const greener = EcoPromptCore.greenerModel(state.engine, inputs);
+    const alt = greener
+      ? greener.model
+      : modelsByShortQuery((m) => m.sizeClass !== 'Nano' && m.id !== coachId).find((m) => likely(m.id) < coachWh);
+    const peer = state.engine.listModels()
+      .filter((m) => m.sizeClass === 'Large' && m.id !== coachId && m.provider !== coach.provider && (!alt || m.id !== alt.id))
+      .map((m) => ({ m, gap: Math.abs(Math.log(likely(m.id) / coachWh)) }))
+      .sort((a, b) => a.gap - b.gap || (alt && a.m.provider === alt.provider) - (alt && b.m.provider === alt.provider))[0];
+    const ids = [...new Set([coachId, alt && alt.id, peer && peer.m.id].filter(Boolean))];
+    for (const id of balancedTrioIds()) {
+      if (ids.length >= 3) break;
+      if (!ids.includes(id)) ids.push(id);
+    }
+    return ids;
+  }
+
+  function balancedTrioIds() {
     const models = state.engine.listModels();
     const small = modelsByShortQuery((m) => m.sizeClass === 'Small')[0];
     const large = models.find((m) => m.sizeClass === 'Large' && m.thinking !== 'always');
@@ -515,6 +554,7 @@
   function compareWithSuccessor() {
     const successorId = $('successor-compare-btn').dataset.successorId;
     if (!successorId) return;
+    state.compareEdited = true;
     state.compareIds = [state.modelId, successorId];
     renderCompareChips();
     renderCompare();
@@ -1620,7 +1660,49 @@
     $('compare-output-value').textContent = String(state.compareOutput);
   }
 
+  // While the user hasn't picked models in Compare, it follows the coach:
+  // its model, a greener one and a frontier peer (defaultCompareIds), kept
+  // in step whenever the coach's model, prompt, effort or grid changes.
+  let compareSeedKey = null;
+
+  function followCoach() {
+    if (state.compareEdited || !state.engine) return;
+    const a = state.analysis;
+    const key = JSON.stringify([
+      state.modelId, a ? a.tokens : null, a ? state.outputTokens : null, a ? a.energyMultiplier : null,
+      state.reasoningEffort, state.regionKey
+    ]);
+    if (key === compareSeedKey) return;
+    compareSeedKey = key;
+    const ids = defaultCompareIds();
+    if (JSON.stringify(ids) === JSON.stringify(state.compareIds)) return;
+    state.compareIds = ids;
+    $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    renderCompareChips();
+    renderCompare();
+  }
+
+  /**
+   * Point Compare back at the coach: the coach prompt's token lengths, and
+   * the coach's model with a greener model and a frontier peer, in place of
+   * any models or lengths the user picked. For a "Compare this prompt"
+   * action in the coach.
+   */
+  function syncCompareToCoach() {
+    state.compareEdited = false;
+    state.compareTouched = false;
+    compareSeedKey = null;
+    if (state.analysis) {
+      state.compareInput = state.analysis.tokens;
+      state.compareOutput = state.outputTokens;
+      syncCompareSliders();
+    }
+    syncCompareContextBar();
+    renderCompare();
+  }
+
   function syncCompareContextBar() {
+    followCoach();
     const syncStatus = $('compare-sync-status');
     const envEl = $('compare-context-env');
     const resetBtn = $('compare-sync-reset');
@@ -1636,21 +1718,22 @@
       : `${regionName} · each model at its default effort`;
 
     if (state.compareTouched) {
-      syncStatus.textContent = 'Custom token lengths';
-      resetBtn.classList.toggle('hidden', !state.analysis);
+      syncStatus.textContent = state.compareEdited ? 'Your models · custom token lengths' : 'Custom token lengths';
+    } else if (state.analysis) {
+      syncStatus.textContent = state.compareEdited ? 'Your models · Coach prompt lengths' : 'Synced with Coach prompt';
     } else {
-      syncStatus.textContent = state.analysis
-        ? 'Synced with Coach prompt'
-        : 'Standard reference query (100 in / 300 out)';
-      resetBtn.classList.add('hidden');
+      syncStatus.textContent = state.compareEdited
+        ? 'Your models · standard query (100 in / 300 out)'
+        : 'Coach model · standard query (100 in / 300 out)';
     }
+    resetBtn.classList.toggle('hidden', !(state.compareEdited || (state.compareTouched && state.analysis)));
   }
 
   function applyComparePreset(preset) {
     const models = state.engine.listModels();
     let ids = [];
     if (preset === 'default') {
-      ids = defaultCompareIds();
+      ids = balancedTrioIds();
     } else if (preset === 'small-vs-large') {
       const smalls = modelsByShortQuery((m) => m.sizeClass === 'Small' || m.sizeClass === 'Nano').slice(0, 2);
       const larges = modelsByShortQuery((m) => m.sizeClass === 'Large').slice(-2);
@@ -1665,14 +1748,16 @@
       ids = modelsByShortQuery((m) => open.has(m.id)).slice(0, 4).map((m) => m.id);
     }
     if (ids.length < 2) {
-      ids = defaultCompareIds();
+      ids = balancedTrioIds();
       preset = 'default';
       showToast('Not enough models for that preset — showing the balanced trio');
     }
     $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.comparePreset === preset));
     });
+    state.compareEdited = true;
     state.compareIds = ids;
+    syncCompareContextBar();
     renderCompareChips();
     syncCompareChipStates();
     renderCompare();
@@ -1693,6 +1778,8 @@
       }
       state.compareIds.push(modelId);
     }
+    state.compareEdited = true;
+    syncCompareContextBar();
     // A hand-picked set is no longer the preset.
     $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
     syncCompareChipStates();
@@ -1751,16 +1838,50 @@
       wrap.appendChild(row);
     }
     syncCompareChipStates();
+    filterCompareChips();
+  }
+
+  // The picker's search: chips whose model or provider matches, and the
+  // provider rows that still have one.
+  function filterCompareChips() {
+    const q = $('compare-search').value.trim().toLowerCase();
+    let shown = 0;
+    $('compare-chips').querySelectorAll('.compare-provider-row').forEach((row) => {
+      const provider = row.querySelector('.compare-provider-label').textContent.toLowerCase();
+      let any = false;
+      row.querySelectorAll('.chip').forEach((chip) => {
+        const hit = !q || provider.includes(q) || chip.textContent.toLowerCase().includes(q);
+        chip.classList.toggle('hidden', !hit);
+        if (hit) any = true;
+      });
+      row.classList.toggle('hidden', !any);
+      if (any) shown++;
+    });
+    $('compare-no-match').classList.toggle('hidden', shown > 0);
+  }
+
+  // A figure and, when it says something more, its technical second line
+  // (forImpacts shows the technical figure itself when no unit fits a set).
+  function compareFigure(node, primary, tech) {
+    node.appendChild(el('span', null, primary));
+    if (tech && tech !== primary) node.appendChild(el('span', 'cm-tech', tech));
+    return node;
   }
 
   function compareMetricRow(label, primary, tech) {
     const row = el('div', 'compare-metric');
     row.appendChild(el('span', 'cm-label', label));
-    const val = el('span', 'cm-value');
-    val.appendChild(el('span', null, primary));
-    val.appendChild(el('span', 'cm-tech', tech));
-    row.appendChild(val);
+    row.appendChild(compareFigure(el('span', 'cm-value'), primary, tech));
     return row;
+  }
+
+  // A row's lead: how it stands against the greenest row (core
+  // versusGreenest), "≈ 30× Gemini 3.5 Flash-Lite", or the greenest's tag.
+  function compareLead(vs) {
+    if (vs.kind === 'greenest') return el('span', 'best-tag', vs.text);
+    const lead = el('span', 'compare-vs', vs.text);
+    lead.dataset.kind = vs.kind;
+    return lead;
   }
 
   let compareDrawnKey = null;
@@ -1769,7 +1890,7 @@
   function compareKey() {
     return JSON.stringify([
       state.compareIds, state.compareInput, state.compareOutput,
-      state.compareTaskMultiplier, state.reasoningEffort, state.regionKey
+      state.compareTaskMultiplier, state.reasoningEffort, state.regionKey, state.modelId
     ]);
   }
 
@@ -1792,16 +1913,22 @@
         region: state.regionKey
       })
     });
+    const results = cmp.results;
+    // One everyday unit per metric across the rows, so they read against
+    // each other; each row led by how it stands against the greenest.
+    const rels = state.conv.forImpacts(results);
+    const versus = EcoPromptCore.versusGreenest(results);
+    const descs = results.map((r) => describeImpact(r));
 
     const banner = $('savings-banner');
     const claim = cmp.best && cmp.worst && cmp.best !== cmp.worst ? savingClaim(cmp.best, cmp.worst) : null;
     if (claim && claim.claim === 'percent') {
-      const per100 = state.conv.energy(claim.energyWh * 100);
+      // The saving in the same everyday thing as the Energy column.
+      const per100 = state.conv.inSharedUnit(results, 'energy', claim.energyWh * 100);
+      const amount = `${claim.atLeast ? 'at least ' : ''}${per100.primary} (${per100.secondary})`;
       $('savings-text').textContent =
         `Switching from ${cmp.worst.model.name} to ${cmp.best.model.name} saves ` +
-        (claim.atLeast
-          ? `at least ${claim.percentage}% — at least ${per100.primary} per 100 queries.`
-          : `${claim.percentage}% — that's ${per100.primary} per 100 queries.`);
+        `${EcoPromptCore.savingPercent(claim)} of the energy: ${amount} per 100 queries.`;
       banner.classList.remove('hidden');
     } else if (claim) {
       $('savings-text').textContent =
@@ -1812,40 +1939,34 @@
       banner.classList.add('hidden');
     }
     $('compare-live-summary').textContent = cmp.best
-      ? `Compared ${cmp.results.length} models: ${cmp.best.model.name} is lowest energy.`
+      ? `Compared ${results.length} models: ${cmp.best.model.name} is lowest energy.`
       : '';
 
     const wrap = $('compare-results');
     clearChildren(wrap);
-    const greenest = cmp.results.some((r) => r.energy.range) ? 'Likely greenest' : 'Greenest';
+    const metrics = (rel) => [['Energy', rel.energy], ['Water', rel.water], ['Carbon', rel.carbon]];
+    const yourTag = () => el('span', 'your-tag', 'Your model');
 
     // Mobile cards
     const cards = el('div', 'compare-cards');
-    cmp.results.forEach((r, idx) => {
-      const rel = state.conv.forImpact(r);
+    results.forEach((r, idx) => {
+      const desc = descs[idx];
       const card = el('div', 'compare-card' + (idx === 0 ? ' is-best' : ''));
       const head = el('div', 'compare-card-head');
       const nameWrap = el('div');
-      nameWrap.appendChild(el('div', 'compare-card-name', r.model.name));
+      const nameRow = el('div', 'compare-card-name', r.model.name);
+      nameWrap.appendChild(nameRow);
       nameWrap.appendChild(el('div', 'compare-card-provider', r.model.provider));
       head.appendChild(nameWrap);
-      const desc = describeImpact(r);
-      const headRight = el('div');
-      if (idx === 0) headRight.appendChild(el('span', 'best-tag', greenest));
       const pill = el('span', 'grade-pill');
       paintGrade(pill, desc);
-      pill.style.marginLeft = '0.5em';
-      headRight.appendChild(pill);
-      head.appendChild(headRight);
+      head.appendChild(pill);
       card.appendChild(head);
-      if (desc.estimated) {
-        const chips = el('div', 'grade-chips');
-        for (const chip of estimateChips(desc)) chips.appendChild(chip);
-        card.appendChild(chips);
-      }
-      card.appendChild(compareMetricRow('Energy', rel.energy.primary, rel.energy.secondary));
-      card.appendChild(compareMetricRow('Water', rel.water.primary, rel.water.secondary));
-      card.appendChild(compareMetricRow('Carbon', rel.carbon.primary, rel.carbon.secondary));
+      const leadRow = el('div', 'compare-lead');
+      leadRow.appendChild(compareLead(versus[idx]));
+      if (r.model.id === state.modelId) leadRow.appendChild(yourTag());
+      card.appendChild(leadRow);
+      for (const [label, rel] of metrics(rels[idx])) card.appendChild(compareMetricRow(label, rel.primary, rel.secondary));
       cards.appendChild(card);
     });
     wrap.appendChild(cards);
@@ -1853,7 +1974,7 @@
     // Desktop ledger table
     const table = el('table', 'compare-table');
     table.appendChild(el('caption', 'visually-hidden',
-      'Model comparison: eco-grade, energy, water and carbon per query'));
+      'Model comparison: each model against the greenest, eco-grade, energy, water and carbon per query'));
     const thead = el('thead');
     const headRow = el('tr');
     for (const h of ['Model', 'Grade', 'Energy', 'Water', 'Carbon']) {
@@ -1865,49 +1986,38 @@
     table.appendChild(thead);
 
     const tbody = el('tbody');
-    cmp.results.forEach((r, idx) => {
-      const rel = state.conv.forImpact(r);
+    results.forEach((r, idx) => {
       const tr = el('tr', idx === 0 ? 'is-best' : '');
-      const tdModel = el('td');
-      tdModel.appendChild(el('span', 'cell-model', r.model.name));
-      const desc = describeImpact(r);
-      if (idx === 0) {
-        const tag = el('span', 'best-tag', greenest);
-        tag.style.marginLeft = '0.5em';
-        tdModel.appendChild(tag);
-      }
+      const tdModel = el('th');
+      tdModel.scope = 'row';
+      const nameLine = el('span', 'cell-model-line');
+      nameLine.appendChild(el('span', 'cell-model', r.model.name));
+      if (r.model.id === state.modelId) nameLine.appendChild(yourTag());
+      tdModel.appendChild(nameLine);
+      const lead = el('span', 'cell-lead');
+      lead.appendChild(compareLead(versus[idx]));
+      tdModel.appendChild(lead);
       tdModel.appendChild(el('span', 'cell-provider', r.model.provider));
-      if (desc.estimated) {
-        const chips = el('div', 'grade-chips');
-        for (const chip of estimateChips(desc)) chips.appendChild(chip);
-        tdModel.appendChild(chips);
-      }
       tr.appendChild(tdModel);
 
       const tdGrade = el('td');
       const pill = el('span', 'grade-pill');
-      paintGrade(pill, desc);
+      paintGrade(pill, descs[idx]);
       tdGrade.appendChild(pill);
       tr.appendChild(tdGrade);
 
-      const cell = (primary, tech) => {
-        const td = el('td');
-        td.appendChild(el('span', null, primary));
-        td.appendChild(el('span', 'cm-tech', tech));
-        return td;
-      };
-      tr.appendChild(cell(rel.energy.primary, rel.energy.secondary));
-      tr.appendChild(cell(rel.water.primary, rel.water.secondary));
-      tr.appendChild(cell(rel.carbon.primary, rel.carbon.secondary));
+      for (const [, rel] of metrics(rels[idx])) tr.appendChild(compareFigure(el('td'), rel.primary, rel.secondary));
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
     wrap.appendChild(table);
 
-    renderCompareChart(cmp.results);
+    // The caveat once, not on every row.
+    $('compare-note').classList.toggle('hidden', !descs.some((d) => d.estimated));
+
+    renderCompareChart(results, descs);
   }
 
-  const chartBarWidths = new Map();
   let chartResults = [];
   let chartDrawnWidth = 0;
 
@@ -1920,98 +2030,150 @@
     if (chartResults.length && wrap && Math.round(wrap.clientWidth) !== chartDrawnWidth) renderCompareChart(chartResults);
   }, 150));
 
-  function renderCompareChart(results) {
+  // A decade's tick label on the chart's Wh axis: "0.01", "1", "100 Wh", "1 kWh".
+  function decadeLabel(k, withUnit) {
+    if (k >= 3) return `1${'0'.repeat(k - 3)} kWh`;
+    const n = k < 0 ? `0.${'0'.repeat(-k - 1)}1` : `1${'0'.repeat(k)}`;
+    return withUnit ? `${n} Wh` : n;
+  }
+
+  /**
+   * Energy per query on a log axis: each model's estimated range as a bar
+   * floating from its low end to its high end (a single figure as a dot),
+   * and, where the provider has measured its own fleet (core
+   * measuredContext), that median as a tick on the model's row. The axis
+   * covers 0.01–100 Wh, as the measured card's does, widened a decade at a
+   * time when a figure falls outside it.
+   */
+  function renderCompareChart(results, descs = results.map((r) => describeImpact(r))) {
     const wrap = $('compare-chart');
     clearChildren(wrap);
     chartResults = results;
-    if (!results.length) return;
+    const legend = $('compare-chart-legend');
+    if (!results.length) {
+      legend.classList.add('hidden');
+      return;
+    }
 
     const NS = 'http://www.w3.org/2000/svg';
-    const rowH = 54;
-    const labelH = 19;
-    const barH = 16;
-    const width = Math.max(280, Math.round(wrap.clientWidth || 620));
+    const svgEl = (tag, attrs, cls) => {
+      const node = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+      if (cls) node.setAttribute('class', cls);
+      return node;
+    };
+    const rowH = 48;
+    const labelH = 18;
+    const barH = 12;
+    const axisH = 24;
+    const width = Math.max(260, Math.round(wrap.clientWidth || 620));
     chartDrawnWidth = Math.round(wrap.clientWidth || 620);
-    const height = results.length * rowH + 6;
-    const descs = results.map(describeImpact);
-    const reserve = descs.some((d) => d.estimated) ? 130 : 95;
-    const span = width - reserve;
-    const topWh = (r, d) => (d.estimated ? (d.highWh === null ? d.lowWh : d.highWh) : r.energy.wh);
-    const maxWh = Math.max(...results.map((r, i) => topWh(r, descs[i])), 1e-9);
-    const valueText = (r, d) => (d.estimated ? d.rangeText : formatWh(r.energy.wh));
+    const padX = 6;
+    const plotW = width - padX * 2;
 
-    const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    svg.setAttribute('width', String(width));
-    svg.setAttribute('height', String(height));
-    svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label',
-      'Bar chart of energy per query: ' +
-      results.map((r, i) => `${r.model.name} ${valueText(r, descs[i])}`).join(', '));
-
-    const bars = [];
-    results.forEach((r, i) => {
-      const y = i * rowH;
-      const label = document.createElementNS(NS, 'text');
-      label.setAttribute('x', '0');
-      label.setAttribute('y', String(y + labelH - 5));
-      label.setAttribute('class', 'chart-label');
-      label.textContent = r.model.name;
-      svg.appendChild(label);
-
-      const track = document.createElementNS(NS, 'rect');
-      track.setAttribute('x', '0');
-      track.setAttribute('y', String(y + labelH));
-      track.setAttribute('width', String(width));
-      track.setAttribute('height', String(barH));
-      track.setAttribute('rx', '4');
-      track.setAttribute('class', 'chart-track');
-      svg.appendChild(track);
-
+    const rows = results.map((r, i) => {
       const d = descs[i];
-      const solidWh = d.estimated ? d.lowWh : r.energy.wh;
-      const targetW = Math.max(8, (solidWh / maxWh) * span);
-      let endW = targetW;
-      if (d.estimated) {
-        endW = d.highWh === null ? span : Math.max(targetW, (d.highWh / maxWh) * span);
-        const rangeBar = document.createElementNS(NS, 'rect');
-        rangeBar.setAttribute('x', '0');
-        rangeBar.setAttribute('y', String(y + labelH));
-        rangeBar.setAttribute('width', String(endW));
-        rangeBar.setAttribute('height', String(barH));
-        rangeBar.setAttribute('rx', '4');
-        rangeBar.setAttribute('class', i === 0 ? 'chart-span is-best' : 'chart-span');
-        svg.appendChild(rangeBar);
-      }
-      const bar = document.createElementNS(NS, 'rect');
-      bar.setAttribute('x', '0');
-      bar.setAttribute('y', String(y + labelH));
-      bar.setAttribute('width', String(chartBarWidths.get(r.model.id) || 8));
-      bar.setAttribute('height', String(barH));
-      bar.setAttribute('rx', '4');
-      bar.setAttribute('class', i === 0 ? 'chart-bar is-best' : 'chart-bar');
-      svg.appendChild(bar);
-      bars.push({ bar, targetW });
-      chartBarWidths.set(r.model.id, targetW);
+      const ctx = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(r) : null;
+      return {
+        r,
+        d,
+        low: d.lowWh,
+        high: d.highWh, // null: a floor, open to the right
+        point: d.estimated && d.rangeOnly ? null : r.energy.wh,
+        median: ctx ? ctx.measurement.energyWh.median : null,
+        medianBy: ctx ? ctx.measurement.shortName : null,
+        valueText: d.estimated ? (d.floor ? `≥ ${formatWh(d.lowWh)}` : d.rangeText) : formatWh(r.energy.wh)
+      };
+    });
+    const figures = rows.flatMap((row) => [row.low, row.high, row.point, row.median]).filter((v) => Number.isFinite(v) && v > 0);
+    const minLog = Math.min(-2, Math.floor(Math.log10(Math.min(...figures))));
+    const maxLog = Math.max(2, Math.ceil(Math.log10(Math.max(...figures))));
+    const x = (wh) => padX + ((Math.log10(Math.max(wh, 10 ** minLog)) - minLog) / (maxLog - minLog)) * plotW;
 
-      const value = document.createElementNS(NS, 'text');
-      value.setAttribute('x', String(endW + 8));
-      value.setAttribute('y', String(y + labelH + barH - 3));
-      value.setAttribute('class', 'chart-value');
-      value.textContent = valueText(r, d);
+    const height = rows.length * rowH + axisH;
+    const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, width, height, role: 'img' });
+    const medians = rows.filter((row) => row.median !== null);
+    svg.setAttribute('aria-label',
+      'Energy per query on a log scale: ' +
+      rows.map((row) => `${row.r.model.name} ${row.valueText}` +
+        (row.median !== null ? ` (${row.medianBy}'s measured median ${row.median} Wh)` : '')).join(', '));
+
+    // Decade gridlines and their labels, behind the bars. On a narrow
+    // chart with many decades, every second or third label is left out so
+    // none overlap; the first and last always show.
+    const plotBottom = rows.length * rowH;
+    const decades = maxLog - minLog;
+    const widest = Math.max(...Array.from({ length: decades + 1 }, (_, i) => decadeLabel(minLog + i, true).length));
+    const every = Math.max(1, Math.ceil(((widest * 7 + 10) * decades) / plotW));
+    const labelled = (k) => k === maxLog || ((k - minLog) % every === 0 && maxLog - k >= every);
+    // "Wh" on the largest Wh label; kWh labels carry their own unit.
+    let whUnitAt = null;
+    for (let k = minLog; k <= Math.min(maxLog, 2); k++) if (labelled(k)) whUnitAt = k;
+    for (let k = minLog; k <= maxLog; k++) {
+      const gx = x(10 ** k);
+      svg.appendChild(svgEl('line', { x1: gx, x2: gx, y1: labelH - 2, y2: plotBottom }, 'chart-grid'));
+      if (!labelled(k)) continue;
+      const anchor = k === minLog ? 'start' : k === maxLog ? 'end' : 'middle';
+      const tick = svgEl('text', { x: k === minLog ? 0 : k === maxLog ? width : gx, y: plotBottom + 16, 'text-anchor': anchor }, 'chart-tick');
+      tick.textContent = decadeLabel(k, k === whUnitAt);
+      svg.appendChild(tick);
+    }
+
+    rows.forEach((row, i) => {
+      const y = i * rowH;
+      const best = i === 0 ? ' is-best' : '';
+      const label = svgEl('text', { x: 0, y: y + labelH - 5 }, 'chart-label');
+      label.textContent = row.r.model.name;
+      svg.appendChild(label);
+      const value = svgEl('text', { x: width, y: y + labelH - 5, 'text-anchor': 'end' }, 'chart-value');
+      value.textContent = row.valueText;
       svg.appendChild(value);
+
+      const barY = y + labelH + 4;
+      svg.appendChild(svgEl('line', { x1: padX, x2: width - padX, y1: barY + barH / 2, y2: barY + barH / 2 }, 'chart-track'));
+      if (row.d.estimated) {
+        const x0 = x(row.low);
+        const x1 = row.high === null ? width - padX : x(row.high);
+        svg.appendChild(svgEl('rect', { x: x0, y: barY, width: Math.max(4, x1 - x0), height: barH, rx: barH / 2 },
+          `chart-range${best}${row.high === null ? ' is-open' : ''}`));
+      }
+      if (row.point !== null) {
+        svg.appendChild(svgEl('circle', { cx: x(row.point), cy: barY + barH / 2, r: row.d.estimated ? 3 : 5 }, `chart-point${best}`));
+      }
+      if (row.median !== null) {
+        const mx = x(row.median);
+        svg.appendChild(svgEl('line', { x1: mx, x2: mx, y1: barY - 4, y2: barY + barH + 4 }, 'chart-median'));
+      }
     });
 
     wrap.appendChild(svg);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        bars.forEach(({ bar, targetW }) => bar.setAttribute('width', String(targetW)));
-      });
-    });
+
+    // The legend names only the marks this chart draws.
+    const keys = [];
+    if (rows.some((row) => row.d.estimated)) keys.push(['range', 'Estimated range, low to high']);
+    if (rows.some((row) => row.point !== null)) keys.push(['point', rows.some((row) => row.d.estimated && row.point !== null) ? 'Central estimate' : 'Single figure']);
+    if (medians.length) {
+      const who = [...new Set(medians.map((row) => row.medianBy))];
+      keys.push(['median', who.length === 1
+        ? `${who[0]}'s measured median query`
+        : `${who.map((w) => `${w}'s`).join(' and ')} measured median queries`]);
+    }
+    clearChildren(legend);
+    for (const [kind, text] of keys) {
+      const item = el('span', 'chart-key');
+      const swatch = el('span', `chart-swatch chart-swatch-${kind}`);
+      swatch.setAttribute('aria-hidden', 'true');
+      item.append(swatch, document.createTextNode(text));
+      legend.appendChild(item);
+    }
+    legend.classList.toggle('hidden', !keys.length);
   }
 
   function initCompare() {
-    $('compare-picker').open = !(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+    // Folded at every width once two models are chosen: the presets and the
+    // summary of names are enough to change them, and the results stay in view.
+    $('compare-picker').open = state.compareIds.length < 2;
+    $('compare-search').addEventListener('input', debounce(filterCompareChips, 100));
     renderCompareChips();
     syncCompareSliders();
     syncCompareContextBar();
@@ -2028,16 +2190,7 @@
       applyComparePreset(btn.dataset.comparePreset);
     });
 
-    $('compare-sync-reset').addEventListener('click', () => {
-      state.compareTouched = false;
-      if (state.analysis) {
-        state.compareInput = state.analysis.tokens;
-        state.compareOutput = state.outputTokens;
-        syncCompareSliders();
-      }
-      syncCompareContextBar();
-      renderCompare();
-    });
+    $('compare-sync-reset').addEventListener('click', syncCompareToCoach);
 
     const inSlider = $('compare-input-slider');
     const outSlider = $('compare-output-slider');
@@ -2116,12 +2269,21 @@
 
   function initExplorerToolbar() {
     const providerSelect = $('explorer-provider');
-    const providers = [...new Set(state.engine.listModels().map((m) => m.provider))].sort();
+    const listed = state.engine.listModels();
+    const providers = [...new Set(listed.map((m) => m.provider))].sort();
     for (const p of providers) {
       const opt = document.createElement('option');
       opt.value = p;
-      opt.textContent = p;
+      opt.textContent = `${p} (${listed.filter((m) => m.provider === p).length})`;
       providerSelect.appendChild(opt);
+    }
+    $('explorer-more-btn').addEventListener('click', () => {
+      state.explorerShowAll = !state.explorerShowAll;
+      renderExplorer();
+    });
+    if (window.matchMedia) {
+      const mq = window.matchMedia(EXPLORER_COMPACT);
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', renderExplorer);
     }
     fillExplorerFilter($('explorer-kind'), EXPLORER_KINDS, (m) => [explorerKindOf(m)]);
     fillExplorerFilter($('explorer-source'), EXPLORER_SOURCES, explorerSourcesOf);
@@ -2147,9 +2309,31 @@
     });
   }
 
+  // At phone width the explorer is a list of one-line rows that open on tap;
+  // it shows the first few models until the user asks for all of them.
+  const EXPLORER_COMPACT = '(max-width: 760px)';
+  const EXPLORER_FIRST = { compact: 8, grid: 12 };
+  const EXPLORER_SORT_WORDS = {
+    'short-asc': 'energy at a short query, lowest first',
+    'long-asc': 'energy at a long query (10,000 in / 1,500 out), lowest first',
+    'name-asc': 'name, A to Z',
+    provider: 'provider, then lowest energy'
+  };
+  const explorerOpen = new Set();
+
+  function explorerCompact() {
+    return !!(window.matchMedia && window.matchMedia(EXPLORER_COMPACT).matches);
+  }
+
+  function explorerFiltered() {
+    return !!(state.explorerSearch.trim() || state.explorerProvider || state.explorerKind || state.explorerSource);
+  }
+
   function renderExplorer() {
     const grid = $('explorer-grid');
     clearChildren(grid);
+    const compact = explorerCompact();
+    grid.classList.toggle('is-compact', compact);
 
     const allModels = state.engine.listModels();
     const models = allModels
@@ -2161,31 +2345,86 @@
       }))
       .filter((x) => x.short);
 
+    const byShort = (a, b) => a.short.energy.wh - b.short.energy.wh;
     if (state.explorerSort === 'long-asc') {
       models.sort((a, b) => (a.long ? a.long.energy.wh : Infinity) - (b.long ? b.long.energy.wh : Infinity));
     } else if (state.explorerSort === 'name-asc') {
       models.sort((a, b) => a.meta.name.localeCompare(b.meta.name));
+    } else if (state.explorerSort === 'provider') {
+      models.sort((a, b) => a.meta.provider.localeCompare(b.meta.provider) || byShort(a, b));
     } else {
-      models.sort((a, b) => a.short.energy.wh - b.short.energy.wh);
+      models.sort(byShort);
     }
 
-    $('explorer-count').textContent = `Showing ${models.length} of ${allModels.length} current models`;
+    // The first few, unless the user filtered or asked for all.
+    const first = EXPLORER_FIRST[compact ? 'compact' : 'grid'];
+    const capped = !state.explorerShowAll && !explorerFiltered() && models.length > first + 2;
+    const shown = capped ? models.slice(0, first) : models;
+    $('explorer-count').textContent = `Showing ${shown.length} of ${allModels.length} current models`;
+    $('explorer-sorted').textContent = `Sorted by ${EXPLORER_SORT_WORDS[state.explorerSort] || EXPLORER_SORT_WORDS['short-asc']}`;
     $('explorer-no-match').classList.toggle('hidden', models.length > 0);
+    const moreBtn = $('explorer-more-btn');
+    const canFold = state.explorerShowAll && !explorerFiltered() && models.length > first + 2;
+    moreBtn.classList.toggle('hidden', !capped && !canFold);
+    moreBtn.textContent = capped ? `Show all ${models.length} models` : 'Show fewer';
+    moreBtn.setAttribute('aria-expanded', String(!capped));
 
-    for (const { meta, short, long } of models) {
-      const card = el('article', 'explorer-card');
-
-      const head = el('div', 'explorer-head');
-      const names = el('div');
-      names.appendChild(el('div', 'explorer-name', meta.name));
-      names.appendChild(el('div', 'explorer-provider', `${meta.provider} · ${meta.host} · ${meta.sizeClass}`));
-      head.appendChild(names);
+    let group = null;
+    for (const { meta, short, long } of shown) {
+      if (state.explorerSort === 'provider' && meta.provider !== group) {
+        group = meta.provider;
+        const n = models.filter((x) => x.meta.provider === group).length;
+        const heading = el('h3', 'explorer-group', group);
+        heading.appendChild(el('span', 'explorer-group-count', ` · ${n} ${n === 1 ? 'model' : 'models'}`));
+        grid.appendChild(heading);
+      }
+      const card = el('article', compact ? 'explorer-card is-compact' : 'explorer-card');
       const desc = describeImpact(short);
+      const whOf = (impact) => (impact.energy.range ? describeImpact(impact).rangeText : formatWh(impact.energy.wh));
+      const kind = (EXPLORER_KINDS.find(([k]) => k === explorerKindOf(meta)) || [null, null])[1];
+      const metaLine = [meta.host, meta.sizeClass, kind].filter(Boolean).join(' · ');
       const pill = el('span', 'grade-pill');
       paintGrade(pill, desc);
       pill.setAttribute('aria-label', `${desc.gradeLabel} at a short query`);
-      head.appendChild(pill);
-      card.appendChild(head);
+
+      // On a phone, one row (grade, name, short-query range) that opens to
+      // the rest; elsewhere, the whole card.
+      let body = card;
+      if (compact) {
+        const moreId = `explorer-more-${meta.id.replace(/[^a-z0-9-]/gi, '-')}`;
+        const open = explorerOpen.has(meta.id);
+        const row = el('button', 'explorer-row');
+        row.type = 'button';
+        row.setAttribute('aria-expanded', String(open));
+        row.setAttribute('aria-controls', moreId);
+        const main = el('span', 'explorer-row-main');
+        main.appendChild(el('span', 'explorer-name', meta.name));
+        if (state.explorerSort !== 'provider') main.appendChild(el('span', 'explorer-provider', meta.provider));
+        row.append(pill, main, el('span', 'explorer-row-range', whOf(short)));
+        const chevron = el('span', 'explorer-row-chevron');
+        chevron.setAttribute('aria-hidden', 'true');
+        row.appendChild(chevron);
+        card.appendChild(row);
+        body = el('div', 'explorer-more');
+        body.id = moreId;
+        body.hidden = !open;
+        body.appendChild(el('p', 'explorer-provider', metaLine));
+        row.addEventListener('click', () => {
+          const next = row.getAttribute('aria-expanded') !== 'true';
+          row.setAttribute('aria-expanded', String(next));
+          body.hidden = !next;
+          if (next) explorerOpen.add(meta.id);
+          else explorerOpen.delete(meta.id);
+        });
+      } else {
+        const head = el('div', 'explorer-head');
+        const names = el('div');
+        names.appendChild(el('div', 'explorer-name', meta.name));
+        names.appendChild(el('div', 'explorer-provider', `${meta.provider} · ${metaLine}`));
+        head.appendChild(names);
+        head.appendChild(pill);
+        card.appendChild(head);
+      }
 
       const stats = el('div', 'explorer-stats');
       const mkStat = (label, value) => {
@@ -2194,32 +2433,21 @@
         s.appendChild(el('span', 'stat-value', value));
         return s;
       };
-      const whOf = (impact) => (impact.energy.range ? describeImpact(impact).rangeText : formatWh(impact.energy.wh));
       stats.appendChild(mkStat('Short query', whOf(short)));
       if (long) stats.appendChild(mkStat('Long query', whOf(long)));
-      card.appendChild(stats);
+      body.appendChild(stats);
 
-      const chips = el('div', 'explorer-chips');
-      if (desc.estimated) {
-        for (const chip of estimateChips(desc)) chips.appendChild(chip);
-      } else {
-        const src = el('span', 'info-chip', meta.dataSource);
-        src.dataset.kind = meta.dataSource;
-        chips.appendChild(src);
-      }
-      if (meta.isReasoning) {
-        const rc = el('span', 'info-chip', 'reasoning');
-        rc.dataset.kind = 'reasoning';
-        chips.appendChild(rc);
-      }
+      // The estimate caveat is said once, in the section note; a card
+      // keeps only what is its own: a figure its provider reported.
       const anchor = providerAnchor(meta.id);
       if (anchor && typeof anchor.energy_wh === 'number') {
+        const chips = el('div', 'explorer-chips');
         const ac = el('span', 'info-chip', `${meta.provider}-reported: ${anchor.energy_wh} Wh`);
         ac.dataset.kind = 'anchor';
         if (anchor.label) ac.title = anchor.label;
         chips.appendChild(ac);
+        body.appendChild(chips);
       }
-      card.appendChild(chips);
 
       const actions = el('div', 'explorer-actions');
       const coachBtn = el('button', 'icon-btn', 'Coach');
@@ -2264,7 +2492,8 @@
       });
 
       actions.append(coachBtn, cmpBtn, badgeBtn);
-      card.appendChild(actions);
+      body.appendChild(actions);
+      if (body !== card) card.appendChild(body);
       grid.appendChild(card);
     }
   }

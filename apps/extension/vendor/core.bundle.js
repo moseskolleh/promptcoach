@@ -3306,13 +3306,8 @@ function createConverters(equivalents) {
     const shown = list.map((impact) => (impact ? shownFigures(impact) : null));
     const singles = list.map((impact) => (impact ? forImpact(impact) : null));
     const out = list.map((impact) => (impact ? {} : null));
-    for (const [key, convert] of [['energy', energy], ['water', water], ['carbon', carbon]]) {
-      const pool = [];
-      for (const s of shown) {
-        if (!s) continue;
-        for (const v of s[key].values) if (v > 0) pool.push(v);
-      }
-      const pick = pool.length ? pickRangeItem(Math.min(...pool), Math.max(...pool), convert.candidates()) : null;
+    for (const [key, convert] of Object.entries(METRICS)) {
+      const pick = sharedPick(shown, key, convert);
       shown.forEach((s, i) => {
         if (!s) return;
         const secondary = singles[i][key].secondary;
@@ -3321,6 +3316,70 @@ function createConverters(equivalents) {
       });
     }
     return out;
+  }
+
+  const METRICS = { energy, water, carbon };
+
+  // The unit forImpacts gives one metric across a set: chosen from every
+  // figure the rows show, as a single range picks its unit. Null when none
+  // counts every figure as at least one of the thing.
+  function sharedPick(shown, key, convert) {
+    const pool = [];
+    for (const s of shown) {
+      if (!s) continue;
+      for (const v of s[key].values) if (v > 0) pool.push(v);
+    }
+    return pool.length ? pickRangeItem(Math.min(...pool), Math.max(...pool), convert.candidates()) : null;
+  }
+
+  // Up to this count a figure in the shared unit still reads at a glance.
+  const SHARED_UNIT_MAX_COUNT = 1000;
+  // From this count a time or distance steps up to its next unit, while
+  // that still counts at least one: "550,800 seconds of an LED bulb" reads
+  // as "6.4 days of an LED bulb", "708 minutes" as "11.8 hours".
+  const STEP_UP_FROM = 100;
+  const LARGER_STEP = { second: [60, 'minute'], minute: [60, 'hour'], hour: [24, 'day'], meter: [1000, 'km'] };
+
+  // A label in the shared unit, stepped up to a larger unit of the same
+  // thing where it has one; null when it still counts 1,000 or more.
+  function steppedLabel(item, n) {
+    const m = n >= STEP_UP_FROM ? /^(.*?)(\d[\d.]*) (second|minute|hour|meter)s?\b(.*)$/.exec(item.label(n)) : null;
+    if (!m) return n < SHARED_UNIT_MAX_COUNT ? item.label(n) : null;
+    let [, before, , unit, after] = m;
+    let value = n;
+    while (LARGER_STEP[unit] && value >= STEP_UP_FROM && value / LARGER_STEP[unit][0] >= 1) {
+      value /= LARGER_STEP[unit][0];
+      unit = LARGER_STEP[unit][1];
+    }
+    if (value >= SHARED_UNIT_MAX_COUNT) return null;
+    const word = unit === 'km' ? 'km' : plural(round(value), unit);
+    return `${before}${round(value)} ${word}${after}`;
+  }
+
+  /**
+   * An amount of one metric ('energy', 'water' or 'carbon') beside a set of
+   * impacts shown with forImpacts, such as Compare's saving per 100 queries,
+   * in the same everyday thing the set's rows use for that metric, so it can
+   * be read against them: "6.4 days of an LED bulb" beside rows in seconds
+   * of an LED bulb. From 100 of a time or distance it steps up (seconds,
+   * minutes, hours, days; meters, km) while the next unit counts at least
+   * one. It must count at least one of the thing and under 1,000; when it
+   * can't, or no unit is shared, the amount reads in its own everyday unit,
+   * as energy/water/carbon pick one. sameUnit says which.
+   * @returns {{primary: string, secondary: string, sameUnit: boolean}}
+   */
+  function inSharedUnit(impacts, metric, amount) {
+    const convert = METRICS[metric];
+    if (!convert) throw new Error(`inSharedUnit: unknown metric ${metric}`);
+    const own = convert(amount);
+    const list = Array.isArray(impacts) ? impacts : [];
+    const pick = sharedPick(list.map((impact) => (impact ? shownFigures(impact) : null)), metric, convert);
+    if (pick && amount > 0) {
+      const n = amount / pick.item.perUnit;
+      const label = n >= Math.max(1, pick.item.min ?? 1) ? steppedLabel(pick.item, n) : null;
+      if (label) return { primary: label, secondary: own.secondary, sameUnit: true };
+    }
+    return { primary: own.primary, secondary: own.secondary, sameUnit: false };
   }
 
   // What forImpact shows for one metric of an impact: the kind of figure
@@ -3386,7 +3445,7 @@ function createConverters(equivalents) {
     };
   }
 
-  return { energy, water, carbon, energyRange, waterRange, carbonRange, forImpact, forImpacts, forTotals, factors: f };
+  return { energy, water, carbon, energyRange, waterRange, carbonRange, forImpact, forImpacts, inSharedUnit, forTotals, factors: f };
 }
 
 const ConversionsModule = { createConverters };
@@ -5006,6 +5065,57 @@ function savingClaim(better, worse) {
   return null;
 }
 
+/**
+ * Each row of a comparison measured against its greenest row, the first in
+ * compareModels order, so a Compare row can lead with one figure.
+ *
+ *   greenest  the first row: "Greenest", or "Likely greenest" when another
+ *             row's range overlaps it
+ *   times     clear of the greenest (savingClaim gives a percentage): the
+ *             ratio of the two likeliest figures (describeImpact likelyWh),
+ *             "≈ 30× Gemini 3.5 Flash-Lite"; two measured figures drop the ≈
+ *   atLeast   a floor clear of the greenest's top, from its least:
+ *             "at least 12× Gemini 3.5 Flash-Lite"
+ *   overlap   the ranges overlap, so no number: "Probably more than … ·
+ *             ranges overlap", or "No clear difference from …"
+ *   same      the same single figure: "Same as …"
+ *
+ * ratio is the number behind times and atLeast, else null. Energy only.
+ * @returns {Array<{kind: string, ratio: number|null, ratioText: string|null, text: string}>}
+ */
+function versusGreenest(results) {
+  const list = Array.isArray(results) ? results.filter(Boolean) : [];
+  if (!list.length) return [];
+  const best = list[0];
+  const b = describeImpact(best);
+  const name = best.model.name;
+  const rows = list.map((r, i) => {
+    if (i === 0) return null;
+    const d = describeImpact(r);
+    const claim = savingClaim(best, r);
+    if (claim && claim.claim === 'percent') {
+      const floor = d.floor;
+      const ratio = floor ? d.lowWh / b.highWh : d.likelyWh / b.likelyWh;
+      const ratioText = formatRatio(floor ? d.lowWh : d.likelyWh, floor ? b.highWh : b.likelyWh);
+      if (ratioText) {
+        const kind = floor ? 'atLeast' : 'times';
+        const lead = floor ? 'at least ' : (b.estimated || d.estimated ? '≈ ' : '');
+        return { kind, ratio, ratioText, text: `${lead}${ratioText} ${name}` };
+      }
+    }
+    if (claim && claim.claim === 'probably') {
+      return { kind: 'overlap', ratio: null, ratioText: null, text: `Probably more than ${name} · ranges overlap` };
+    }
+    if (!b.estimated && !d.estimated && r.energy.wh === best.energy.wh) {
+      return { kind: 'same', ratio: null, ratioText: null, text: `Same as ${name}` };
+    }
+    return { kind: 'overlap', ratio: null, ratioText: null, text: `No clear difference from ${name}` };
+  });
+  const clear = rows.slice(1).every((row) => row.kind === 'times' || row.kind === 'atLeast');
+  rows[0] = { kind: 'greenest', ratio: null, ratioText: null, text: clear ? 'Greenest' : 'Likely greenest' };
+  return rows;
+}
+
 /** A percentage claim's size: "57%", or "at least 54%" from two ranges. */
 function savingPercent(claim) {
   return `${claim.atLeast ? 'at least ' : ''}${claim.percentage}%`;
@@ -6184,6 +6294,7 @@ const PresentModule = {
   recapScopeLine,
   fitLines,
   savingClaim,
+  versusGreenest,
   savingPercent,
   savingPhrase,
   impactOptions,
