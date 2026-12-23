@@ -5,6 +5,11 @@ the ones in [PLAN.md](PLAN.md).
 
 ## Unreleased
 
+### Repository history rewritten (2026-12-23)
+
+- **`Context/` removed from every commit on every branch** with `git filter-repo --invert-paths --path Context/`, then force-pushed. Six commits that touched only `Context/` dropped out; every branch's files are otherwise unchanged, and the test suite passes on the rewritten `main`. A fresh clone fell from 58 MB to 36 MB. **All commit IDs changed:** re-clone, or reset each branch to `origin`; pushing an old branch would bring the files back.
+- **Still to do:** GitHub keeps the 65 merged pull requests' refs to the old commits, so the files stay reachable by commit ID until GitHub Support removes those refs and the cached views (ROADMAP 1.2).
+
 ### OpenAI's December 2026 measurement (carbon, water and energy per query)
 
 - **Measured host factors for OpenAI models.** OpenAI's *Inference Water and Energy Use* (December 9, 2026) measured its July 2026 ChatGPT and Codex fleet. Its Table 1 means give a new `openai_fleet` host in `grids.json`: PUE 1.16, on-site water 0.39 L/kWh, grid water 2.88 L/kWh (the midpoint of OpenAI's two hydropower accountings), and grid carbon 0.517 kg CO₂e/kWh (U.S. sites, location-based, hourly). The current GPT-6 entries move to it from Microsoft's corporate Azure averages, so **carbon per request for OpenAI models rises about 47% and water about 31%**; energy is unchanged. A test pins each factor to the report's figures.
@@ -43,7 +48,7 @@ the ones in [PLAN.md](PLAN.md).
 - **Offline cache:** the PWA's cache name is a hash of `apps/web` (`scripts/sync-sw.js`, part of `npm run sync`), and `npm run check` fails when it is stale. The hand-set name had not changed through three UI releases, so returning visitors kept old files. The worker also leaves `/demo/` to the network.
 - **MCP server:** every `tools/call` is checked against the tool's schema (`additionalProperties: false`, required fields, types, and the catalog's model, effort and region ids), and a bad argument is an error that says what to fix instead of a confident answer for the defaults. A malformed line gets a JSON-RPC parse error instead of stopping the server.
 - **Eco-labels:** a label already published for a model that is later superseded keeps its URL and shows its successor's label, instead of being deleted, so embeds don't break (`scripts/generate-labels.js`). The five superseded in this refresh are the first.
-- **Repository:** `Context/` removed from the working tree. Its files remain in git history.
+- **Repository:** `Context/` removed from the working tree. (On 2026-12-23 it was also removed from history; see the top of this section.)
 - **Docs:** README, ROADMAP and METHODOLOGY brought up to date; ROADMAP's status table was re-verified by running the suites.
 
 ## 2.2.0 (2026-11-30)
