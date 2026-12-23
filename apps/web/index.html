@@ -214,11 +214,11 @@
               <label for="output-slider">Expected answer length
                 <span class="label-hint"><output id="output-slider-value" for="output-slider">300</output> tokens</span>
               </label>
-              <input type="range" id="output-slider" min="0" max="1000" step="1" value="494">
+              <input type="range" id="output-slider" min="0" max="1000" step="1" value="494" aria-describedby="output-ticks">
               <div class="slider-scale" id="output-ticks" role="group" aria-label="Answer length presets">
-                <button type="button" class="slider-tick" data-tokens="80">Short · 80</button>
-                <button type="button" class="slider-tick" data-tokens="300">Medium · 300</button>
-                <button type="button" class="slider-tick" data-tokens="1200">Long · 1,200</button>
+                <button type="button" class="slider-tick" data-tokens="80" aria-pressed="false" aria-label="Short, 80 tokens">Short<span>80</span></button>
+                <button type="button" class="slider-tick" data-tokens="300" aria-pressed="false" aria-label="Medium, 300 tokens">Medium<span>300</span></button>
+                <button type="button" class="slider-tick" data-tokens="1200" aria-pressed="false" aria-label="Long, 1,200 tokens">Long<span>1,200</span></button>
               </div>
             </div>
           </div>
@@ -328,11 +328,13 @@
                   <div class="bar-seg seg-fixed" id="bar-fixed"></div>
                   <div class="bar-seg seg-input" id="bar-input"></div>
                   <div class="bar-seg seg-output" id="bar-output"></div>
+                  <div class="bar-seg seg-thinking" id="bar-thinking"></div>
                 </div>
                 <ul class="breakdown-legend" id="breakdown-legend">
                   <li><span class="dot dot-fixed" aria-hidden="true"></span>Fixed <span id="legend-fixed"></span></li>
                   <li><span class="dot dot-input" aria-hidden="true"></span>Input <span id="legend-input"></span></li>
                   <li><span class="dot dot-output" aria-hidden="true"></span>Output <span id="legend-output"></span></li>
+                  <li class="hidden" id="legend-thinking-item"><span class="dot dot-thinking" aria-hidden="true"></span>Hidden thinking <span id="legend-thinking"></span></li>
                 </ul>
               </div>
 
