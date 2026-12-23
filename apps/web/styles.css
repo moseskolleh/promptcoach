@@ -3105,6 +3105,9 @@ input[type="range"]::-moz-range-thumb {
 .measured-fine a {
   color: var(--primary-green);
   white-space: nowrap;
+  /* A link inside a sentence needs more than colour to stand out (WCAG 1.4.1). */
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .table-note {
