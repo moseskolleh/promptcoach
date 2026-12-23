@@ -982,6 +982,40 @@ function coachTips(analysis, ctx, text) {
 }
 
 /**
+ * coachTips rows as plain data, for JSON (the MCP server, the CLI's
+ * --json): each tip's kind, words, saving on this prompt and priority, and
+ * its action as what it would do: the rewritten prompt for a text action,
+ * the model for a switch, the level for an effort change.
+ *
+ * @param rows  coachTips(analysis, ctx, text)
+ * @param text  the prompt the rows were made for
+ */
+function coachTipsData(rows, text) {
+  return (Array.isArray(rows) ? rows : []).map((row) => {
+    const a = row.action;
+    let action = null;
+    if (a && a.kind === 'text') {
+      action = { kind: 'text', label: a.label, rewrittenPrompt: typeof text === 'string' ? a.apply(text) : null };
+    } else if (a && a.kind === 'model') {
+      action = { kind: 'model', label: a.label, modelId: a.model.id, modelName: a.model.name };
+    } else if (a && a.kind === 'effort') {
+      action = { kind: 'effort', label: a.label, effort: a.targetEffort, effortLabel: a.targetLabel };
+    }
+    return {
+      kind: row.tip.kind,
+      title: row.tip.title,
+      description: row.tip.description,
+      savingPercent: row.savingPercent,
+      computed: row.computed,
+      impact: row.impact,
+      priority: row.priority,
+      minor: row.minor,
+      action
+    };
+  });
+}
+
+/**
  * What a text action did, for its toast: " — 12% less energy (C → B)", or
  * '' when the prompt got no cheaper. Both impacts are the same model's, so
  * the two points compare directly.
@@ -1625,6 +1659,7 @@ const PresentModule = {
   effortOptions,
   effortFor,
   compareOptionsFor,
+  coachTipsData,
   energySplit,
   EFFORT_TIP_MIN_SHARE,
   effortSuggestion,

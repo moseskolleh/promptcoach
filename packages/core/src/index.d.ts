@@ -924,6 +924,23 @@ export interface CoachTipRow {
  * tips from the actual energy split when hidden thinking outweighs the visible answer.
  */
 export function coachTips(analysis: unknown, ctx: Record<string, unknown> & { engine: ImpactEngine; outputPinned?: boolean }, text: string): CoachTipRow[];
+/** A coachTips row as plain data (MCP coach_prompt, the CLI's --json). */
+export interface CoachTipData {
+  kind: string;
+  title: string;
+  description: string;
+  savingPercent: number;
+  computed: boolean;
+  impact: string | null;
+  priority: string;
+  minor: boolean;
+  action:
+    | { kind: 'text'; label: string; rewrittenPrompt: string | null }
+    | { kind: 'model'; label: string; modelId: string; modelName: string }
+    | { kind: 'effort'; label: string; effort: string; effortLabel: string }
+    | null;
+}
+export function coachTipsData(rows: CoachTipRow[], text: string): CoachTipData[];
 /** The prompt needs no model: this device answers it, or a tip points to another app. */
 export function needsNoModel(analysis: unknown): boolean;
 export const TIP_PRIORITY_BANDS: ReadonlyArray<{ priority: 'high' | 'medium' | 'low'; minPercent: number }>;

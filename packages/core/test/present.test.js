@@ -171,6 +171,35 @@ test("one effort rule on every path: picking a model's default level prices like
   assert.ok(checked >= 3, `${checked} optional models with a default`);
 });
 
+test('MCP coach_prompt and the CLI --json give the coach\'s tips, with the savings every surface shows', () => {
+  const cli = require('../bin/ecoprompt.js');
+  const { createMcpHandler } = require('../../mcp/src/server.js');
+  const mcp = createMcpHandler();
+  const prompt = 'Please could you kindly explain what a black hole is? Thank you so much!';
+  const analysis = core.analyzePrompt(prompt);
+  const rows = core.coachTips(analysis, {
+    engine, modelId: 'claude-opus-5-6', inTokens: analysis.tokens, outTokens: analysis.outputEstimate.estimated,
+    taskMultiplier: analysis.energyMultiplier
+  }, prompt);
+  const want = core.coachTipsData(rows, prompt);
+  assert.ok(want.length >= 3);
+  assert.deepStrictEqual(mcp.callTool('coach_prompt', { prompt, modelId: 'claude-opus-5-6' }).tips, want);
+  const json = JSON.parse(cli.runCli([prompt, '--model', 'claude-opus-5-6', '--json']).output);
+  assert.deepStrictEqual(json.tips, want);
+  assert.strictEqual(json.analysis.tips, undefined, "the analyzer's fixed priors are left out");
+  // The text output lists the same tips, in the same order.
+  const text = cli.runCli([prompt, '--model', 'claude-opus-5-6']).output;
+  const listed = [...text.matchAll(/^  • ([^:]+):/gm)].map((m) => m[1]).filter((t) => want.some((w) => w.title === t));
+  assert.deepStrictEqual(listed, want.slice(0, 3).map((w) => w.title));
+  // Each action says what it would do.
+  for (const w of want) {
+    if (!w.action) continue;
+    if (w.action.kind === 'text') assert.ok(w.action.rewrittenPrompt && w.action.rewrittenPrompt !== prompt, w.title);
+    if (w.action.kind === 'model') assert.ok(engine.getModel(w.action.modelId), w.title);
+    if (w.action.kind === 'effort') assert.ok(core.effortLevel(w.action.effort), w.title);
+  }
+});
+
 test('effortFor: a level carries over only where the model offers it, and its default reads as no pick', () => {
   for (const m of engine.listModels({ includeReference: true })) {
     const model = engine.getModel(m.id);

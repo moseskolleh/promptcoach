@@ -99,12 +99,29 @@ function runCli(argv = process.argv.slice(2)) {
       })
     : null;
 
+  // Ranked by the saving each makes on this prompt, as every surface ranks them.
+  const tips = core.coachTips(analysis, {
+    engine,
+    modelId: opts.modelId,
+    inTokens: analysis.tokens,
+    outTokens,
+    taskMultiplier: analysis.energyMultiplier,
+    effort: opts.effort,
+    region: opts.region,
+    outputPinned: Number.isFinite(opts.outTokens) && opts.outTokens > 0
+  }, prompt);
+
   if (opts.json) {
+    // The tips are the coach's (coachTips), with the saving worked out on
+    // this prompt, as the text output lists them; the analyzer's own tips
+    // (fixed priors) are left out of the analysis.
+    const { tips: _priors, ...analysisOut } = analysis;
     return {
       code: 0,
       output: JSON.stringify({
         instant,
-        analysis,
+        analysis: analysisOut,
+        tips: core.coachTipsData(tips, prompt),
         impact,
         description: desc,
         relatable: rel,
@@ -164,17 +181,6 @@ function runCli(argv = process.argv.slice(2)) {
     }
   }
 
-  // Ranked by the saving each makes on this prompt, as every surface ranks them.
-  const tips = core.coachTips(analysis, {
-    engine,
-    modelId: opts.modelId,
-    inTokens: analysis.tokens,
-    outTokens,
-    taskMultiplier: analysis.energyMultiplier,
-    effort: opts.effort,
-    region: opts.region,
-    outputPinned: Number.isFinite(opts.outTokens) && opts.outTokens > 0
-  }, prompt);
   if (tips.length) {
     lines.push('', 'Coaching tips:');
     for (const row of tips.slice(0, 3)) {

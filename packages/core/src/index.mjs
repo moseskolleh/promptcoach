@@ -130,6 +130,7 @@ export const {
   effortOptions,
   effortFor,
   compareOptionsFor,
+  coachTipsData,
   thinkingFor,
   energySplit,
   EFFORT_TIP_MIN_SHARE,

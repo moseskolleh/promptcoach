@@ -219,6 +219,17 @@ function createMcpHandler() {
         region: args.regionKey
       });
       const impact = engine.estimateImpact(req);
+      // The coach's tips (coachTips), as the web, popup, pill and CLI show
+      // them: each with its saving worked out on this prompt.
+      const tips = core.coachTips(analysis, {
+        engine,
+        modelId,
+        inTokens: analysis.tokens,
+        outTokens: analysis.outputEstimate.estimated,
+        taskMultiplier: analysis.energyMultiplier,
+        effort: args.reasoningEffort,
+        region: args.regionKey
+      }, prompt);
       return {
         instantZeroWh: instant,
         tokens: analysis.tokens,
@@ -228,7 +239,7 @@ function createMcpHandler() {
         grade: core.describeImpact(impact),
         relatable: converters.forImpact(impact),
         measured: core.measuredContext(impact),
-        tips: analysis.tips
+        tips: core.coachTipsData(tips, prompt)
       };
     }
 
