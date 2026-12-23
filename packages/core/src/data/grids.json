@@ -101,6 +101,36 @@
       "name": "Z.ai (China)",
       "proxy_of": "deepseek",
       "notes": "PROXY: borrows the DeepSeek China averages until Z.ai publishes figures of its own. Serves GLM through Z.ai's first-party API (PLAN.md Step 4)."
+    },
+    "minimax": {
+      "name": "MiniMax (China)",
+      "proxy_of": "deepseek",
+      "notes": "PROXY: borrows the DeepSeek China averages until MiniMax publishes figures of its own. Serves MiniMax models through its first-party API (added 2026-12-23)."
+    },
+    "tencent": {
+      "name": "Tencent Cloud (China)",
+      "proxy_of": "deepseek",
+      "notes": "PROXY: borrows the DeepSeek China averages until Tencent publishes figures of its own. Serves Hy models through Tencent Cloud (added 2026-12-23)."
+    },
+    "baidu": {
+      "name": "Baidu AI Cloud (China)",
+      "proxy_of": "deepseek",
+      "notes": "PROXY: borrows the DeepSeek China averages until Baidu publishes figures of its own. Serves ERNIE models through Baidu AI Cloud (added 2026-12-23)."
+    },
+    "xiaomi": {
+      "name": "Xiaomi (China)",
+      "proxy_of": "deepseek",
+      "notes": "PROXY: borrows the DeepSeek China averages until Xiaomi publishes figures of its own. Serves MiMo models through Xiaomi's first-party API (added 2026-12-23)."
+    },
+    "meituan": {
+      "name": "Meituan (China)",
+      "proxy_of": "deepseek",
+      "notes": "PROXY: borrows the DeepSeek China averages until Meituan publishes figures of its own. Serves LongCat models through Meituan's first-party API (added 2026-12-23)."
+    },
+    "antgroup": {
+      "name": "Ant Group (China)",
+      "proxy_of": "deepseek",
+      "notes": "PROXY: borrows the DeepSeek China averages until Ant Group publishes figures of its own. Serves Ling models through Ant Group's first-party API (added 2026-12-23)."
     }
   },
   "regions": {

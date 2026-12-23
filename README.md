@@ -126,7 +126,7 @@ What is verified working, by running it rather than by reading it:
 
 | | |
 |---|---|
-| **Engine, CLI, SDK & MCP** | ✅ v2.2.0: 28 current 2026 models (estimated) + 28 reference entries, CJS + ESM exports, `ecoprompt` CLI, `withFootprint` OpenAI/Anthropic SDK wrapper, `@ecoprompt/mcp` stdio server, EWMA output calibration & `ecoprompt-team-v1` rollups |
+| **Engine, CLI, SDK & MCP** | ✅ v2.2.0: 53 current 2026 models (estimated) + 34 reference entries, CJS + ESM exports, `ecoprompt` CLI, `withFootprint` OpenAI/Anthropic SDK wrapper, `@ecoprompt/mcp` stdio server, EWMA output calibration & `ecoprompt-team-v1` rollups |
 | **Static & data gates** | ✅ **~1,600 static checks** across scripts, JSON/webmanifest files, HTML pages & 28 SVG eco-labels (`npm run check`), including a self-renewing PWA cache name and a gate on "telemetry"/"peer-reviewed" wording, plus schema, 90d/365d freshness, single-version & citation gates (`npm run check:catalog`) |
 | **Browser E2E** | ✅ Zero-dependency headless Chrome E2E suite (`npm run test:browser`) verifying Budget Dial, unknown-generation `≥` floors, instant `0 Wh` answers, attachments, multi-turn context, PWA share target, SVG labels & Team Rollup |
 | **CI** | ✅ Node 20 + 22 on `main` pushes and PRs, including bundle sync and browser E2E |
