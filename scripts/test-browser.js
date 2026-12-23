@@ -915,6 +915,27 @@ async function main() {
         if (effortTip.budget) assert.doesNotMatch(effortTip.budget, /dominate/);
         assert.strictEqual(effortTip.checked, 'none');
 
+        // Teams can be tried without anyone's files: six made-up contributors,
+        // labelled as sample data, with providers by their names. Real files
+        // then replace the sample (the 3-file check below sees 3, not 9).
+        const sampleTeam = await page.evalJs(`(() => {
+          document.getElementById('team-sample-btn').click();
+          return {
+            summary: document.getElementById('team-summary-text').textContent,
+            noteShown: !document.getElementById('team-sample-note').classList.contains('hidden'),
+            buttonHidden: document.getElementById('team-sample-btn').classList.contains('hidden'),
+            rows: document.querySelectorAll('#team-contributors-tbody tr').length,
+            families: [...document.querySelectorAll('#team-family-list strong')].map((n) => n.textContent)
+          };
+        })()`);
+        assert.match(sampleTeam.summary, /^Sample data · Team rollup \(6 contributors/);
+        assert.match(sampleTeam.summary, /Your team's \d+ queries used /);
+        assert.strictEqual(sampleTeam.noteShown, true);
+        assert.strictEqual(sampleTeam.buttonHidden, true);
+        assert.strictEqual(sampleTeam.rows, 6);
+        assert.ok(sampleTeam.families.includes('OpenAI'), sampleTeam.families.join(','));
+        assert.ok(sampleTeam.families.every((f) => Object.values(core.FAMILY_NAMES).includes(f)), sampleTeam.families.join(','));
+
         // Step 42: Load 3 team files -> per-member table stays hidden (<5 privacy threshold), then 5 -> visible!
         const rollupCheck = await page.evalJs(`(async () => {
           const mkFile = (idx) => {
@@ -938,7 +959,7 @@ async function main() {
           return { hiddenAt3, summaryAt3, visibleAt5, rowsAt5 };
         })()`);
         assert.strictEqual(rollupCheck.hiddenAt3, true);
-        assert.match(rollupCheck.summaryAt3, /3 contributors/);
+        assert.match(rollupCheck.summaryAt3, /^Team rollup \(3 contributors/);
         assert.match(rollupCheck.summaryAt3, /Avoided/);
         assert.match(rollupCheck.summaryAt3, /Your team's \d+ queries used the energy of /);
         assert.strictEqual(rollupCheck.visibleAt5, true);

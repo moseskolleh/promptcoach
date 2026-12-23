@@ -686,7 +686,7 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
             <span class="section-num">06</span>
             <h2 id="teams-title">Team &amp; Personal <span class="ca-accent">Rollup</span></h2>
           </div>
-          <p class="section-sub">Drop in 1+ <strong>Team file</strong> summaries (or your own extension JSON export) to view totals, trends, a recap PNG, and a sustainability-report CSV — 100% in your browser.</p>
+          <p class="section-sub">A <strong>team file</strong> is a totals-only summary each person exports from the browser extension: queries and footprint per day, with no prompt text and no URLs. Drop in several (or your own history export) for your team’s totals, a recap PNG and a report CSV, all worked out in your browser.</p>
         </header>
 
         <div class="card team-dropzone" id="team-dropzone">
@@ -696,6 +696,7 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
             <button type="button" class="btn btn-primary" id="team-drop-btn">
               <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg> Choose JSON files
             </button>
+            <button type="button" class="btn btn-secondary" id="team-sample-btn">Try with sample team data</button>
             <button type="button" class="btn btn-secondary hidden" id="team-export-csv-btn">
               <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Export report CSV
             </button>
@@ -705,9 +706,11 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
           </div>
         </div>
 
-        <p class="explorer-note" id="team-empty">No files loaded yet. In the browser extension, open the <strong>Impact</strong> tab and click <strong>Team file</strong>.</p>
+        <p class="explorer-note" id="team-empty">No files loaded yet. Each person makes theirs in the browser extension: <strong>Impact</strong> tab, then <strong>Team file</strong> (<a href="#get-it">get the extension</a>). Or try the sample data to see what the dashboard shows.</p>
 
         <div class="team-dashboard hidden" id="team-dashboard">
+          <p class="team-sample-note hidden" id="team-sample-note"><span class="mono-label">Sample data</span>
+            <span>Six made-up contributors, built on this page from the catalog’s estimates. Load your team’s files to replace them.</span></p>
           <p class="card-soft team-summary-banner" id="team-summary-text"></p>
 
           <div class="metric-cards team-stat-cards">

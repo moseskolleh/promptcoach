@@ -1079,6 +1079,10 @@ export interface TeamFile {
   contentHash: string;
   hashValid?: boolean;
 }
+/** Display names for the provider family keys a team file groups by. */
+export const FAMILY_NAMES: Readonly<Record<string, string>>;
+/** A family key as people say it ('openai' -> 'OpenAI'); unknown keys pass through. */
+export function familyName(key: string): string;
 export function sha256Hex(str: string): string;
 export function buildTeamFile(input: unknown, opts?: { fromDate?: string; toDate?: string; exportedDate?: string }): TeamFile;
 export function parseTeamOrHistoryFile(raw: unknown): TeamFile | null;

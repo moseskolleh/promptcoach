@@ -3150,6 +3150,23 @@ input[type="range"]::-moz-range-thumb {
   margin-top: 18px;
 }
 
+/* Shown above the dashboard while it holds the made-up sample team. */
+.team-sample-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  padding: 10px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.team-sample-note .mono-label {
+  color: var(--primary-green);
+}
+
 .team-summary-banner {
   border-left: 3px solid var(--primary-green);
   background: var(--primary-soft);

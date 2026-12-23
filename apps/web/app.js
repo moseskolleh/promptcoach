@@ -2197,6 +2197,9 @@
     const csvBtn = $('team-export-csv-btn');
     const pngBtn = $('team-export-png-btn');
 
+    const sample = teamIsSample();
+    $('team-sample-btn').classList.toggle('hidden', state.teamFiles.length > 0);
+    $('team-sample-note').classList.toggle('hidden', !sample);
     if (!state.teamFiles.length) {
       emptyEl.classList.remove('hidden');
       dashEl.classList.add('hidden');
@@ -2228,7 +2231,7 @@
       ? ` · 🌱 Avoided ${state.conv.energy(merged.savingsWh).primary}`
       : '';
 
-    $('team-summary-text').textContent = `${modeLabel}${hashNote}${savingsNote} — ${narrative.sentence}`;
+    $('team-summary-text').textContent = `${sample ? 'Sample data · ' : ''}${modeLabel}${hashNote}${savingsNote} — ${narrative.sentence}`;
     $('team-stat-queries').textContent = EcoPromptCore.formatCount(merged.totals.queries);
     $('team-stat-queries-sub').textContent = `${merged.activeDays} active ${merged.activeDays === 1 ? 'day' : 'days'}`;
     $('team-stat-energy').textContent = narrative.energy.primary;
@@ -2266,7 +2269,7 @@
       for (const [fam, v] of families) {
         const li = el('li', 'team-family-item');
         li.append(
-          el('strong', null, fam),
+          el('strong', null, EcoPromptCore.familyName ? EcoPromptCore.familyName(fam) : fam),
           el('span', 'team-family-meta',
             `${EcoPromptCore.formatCount(v.queries)} queries · ${formatWh(v.energyWh)} · ${formatMl(v.waterMl)} · ${formatG(v.carbonG)}`)
         );
@@ -2303,6 +2306,89 @@
     }
   }
 
+  function teamIsSample() {
+    return state.teamFiles.length > 0 && state.teamFiles.every((f) => f.sample);
+  }
+
+  /**
+   * Six made-up contributors, so the dashboard can be seen before anyone
+   * has exported a real file. Each is a team file built with core's own
+   * buildTeamFile from this catalog's estimates for the models the
+   * extension assumes on each chat site, over the last three weeks.
+   * Seeded, so it is the same sample every time; marked `sample` and
+   * labelled "Sample data" wherever it shows.
+   */
+  function sampleTeamFiles() {
+    const engine = state.engine;
+    let seed = 20261223;
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const sites = ['chatgpt.com', 'claude.ai', 'gemini.google.com', 'chat.mistral.ai', 'chat.deepseek.com', 'grok.com'];
+    const picks = sites
+      .map((host) => ({ host, modelId: (EcoPromptCore.hostDefault(host) || {}).modelId }))
+      .filter((p) => p.modelId && engine.getModel(p.modelId));
+    if (!picks.length) return [];
+    // Mostly short chat questions, some longer jobs.
+    const sizes = [[60, 200, 0.35], [150, 350, 0.35], [400, 700, 0.2], [1200, 1000, 0.1]];
+    const pickSize = () => {
+      let r = rand();
+      for (const sz of sizes) {
+        if ((r -= sz[2]) <= 0) return sz;
+      }
+      return sizes[0];
+    };
+    const priced = new Map();
+    const figures = (modelId, inTokens, outTokens) => {
+      const key = `${modelId}|${inTokens}|${outTokens}`;
+      if (!priced.has(key)) {
+        const impact = engine.estimateImpact(EcoPromptCore.impactRequest({ modelId, inTokens, outTokens }));
+        const range = impact.energy.range;
+        priced.set(key, {
+          energyWh: impact.energy.wh,
+          waterMl: impact.water.ml,
+          carbonG: impact.carbon.gCO2e,
+          grade: impact.grade.grade,
+          ...(range ? { lowWh: range.lowWh, highWh: range.highWh } : {})
+        });
+      }
+      return priced.get(key);
+    };
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    const DAY = 86400000;
+    const files = [];
+    for (let c = 0; c < 6; c++) {
+      const favourite = picks[c % Math.min(3, picks.length)];
+      const queries = 25 + Math.floor(rand() * 50);
+      const rows = [];
+      for (let q = 0; q < queries; q++) {
+        const site = rand() < 0.7 ? favourite : picks[Math.floor(rand() * picks.length)];
+        const [inTokens, outTokens] = pickSize();
+        rows.push({
+          ts: today.getTime() - (1 + Math.floor(rand() * 21)) * DAY + Math.floor(rand() * 6) * 3600000,
+          host: site.host,
+          modelId: site.modelId,
+          ...figures(site.modelId, inTokens, outTokens)
+        });
+      }
+      const file = EcoPromptCore.parseTeamOrHistoryFile(
+        EcoPromptCore.buildTeamFile(rows, { savingsWh: Math.round(rand() * 40) / 10 })
+      );
+      if (file) files.push({ ...file, sample: true });
+    }
+    return files;
+  }
+
+  function loadSampleTeam() {
+    state.teamFiles = sampleTeamFiles();
+    renderTeamRollup();
+    showToast(state.teamFiles.length
+      ? 'Sample data loaded: six made-up contributors'
+      : 'No sample could be built from this catalog');
+  }
+
   async function loadTeamJsonFiles(fileList) {
     const files = Array.from(fileList || []);
     if (!files.length) return;
@@ -2313,6 +2399,8 @@
         const raw = JSON.parse(text);
         const parsed = EcoPromptCore.parseTeamOrHistoryFile(raw);
         if (parsed) {
+          // Real files replace the sample rather than mixing with it.
+          if (teamIsSample()) state.teamFiles = [];
           state.teamFiles.push(parsed);
           added += 1;
         }
@@ -2335,7 +2423,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ecoprompt-rollup-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `ecoprompt-${teamIsSample() ? 'sample-' : ''}rollup-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -2356,7 +2444,9 @@
     const narrative = teamNarrative(merged);
     const canvas = document.createElement('canvas');
     EcoPromptCore.drawRecapCard(canvas, {
-      title: merged.contributors === 1 ? 'Personal AI Footprint Recap' : `Team AI Footprint (${merged.contributors} members)`,
+      title: merged.contributors === 1
+        ? 'Personal AI Footprint Recap'
+        : `Team AI Footprint (${merged.contributors} members${teamIsSample() ? ', sample data' : ''})`,
       subtitle: narrative.sentence,
       fromDate: merged.fromDate,
       toDate: merged.toDate,
@@ -2375,7 +2465,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `ecoprompt-recap-${new Date().toISOString().slice(0, 10)}.png`;
+      a.download = `ecoprompt-${teamIsSample() ? 'sample-' : ''}recap-${new Date().toISOString().slice(0, 10)}.png`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -2388,6 +2478,7 @@
     const dropzone = $('team-dropzone');
     const input = $('team-files-input');
     $('team-drop-btn').addEventListener('click', () => input.click());
+    $('team-sample-btn').addEventListener('click', loadSampleTeam);
     input.addEventListener('change', (e) => {
       if (e.target.files && e.target.files.length) loadTeamJsonFiles(e.target.files);
       e.target.value = '';
