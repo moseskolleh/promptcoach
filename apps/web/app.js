@@ -1009,27 +1009,6 @@
     }
   }
 
-  /**
-   * The engine's simulated runs for the query an impact prices, asked the
-   * way core's explainImpact asks (the drawer), so both read one cached run.
-   */
-  function coachDistribution(impact) {
-    if (typeof state.engine.estimateDistribution !== 'function' || !impact.tokens) return null;
-    const f = impact.factors;
-    return state.engine.estimateDistribution({
-      modelId: impact.model.id,
-      inputTokens: impact.tokens.input,
-      outputTokens: impact.tokens.output,
-      options: {
-        reasoningEffort: f.reasoningEffort || undefined,
-        thinkingOn: typeof f.thinkingOn === 'boolean' ? f.thinkingOn : undefined,
-        taskMultiplier: f.taskMultiplier,
-        multiAgent: !!(impact.energy.range && impact.energy.range.floor),
-        includeEmbodied: f.embodiedFactor > 1
-      }
-    });
-  }
-
   /** What a query answered on this device costs: 0 Wh, as a grade description. */
   function zeroGrade() {
     const g = state.engine.gradeFor(0).grade;
@@ -1256,9 +1235,11 @@
       $('instant-banner').classList.add('hidden');
     }
 
-    // The likeliest figure is the median of the simulated runs the "Why
-    // this number?" drawer reports, so the two agree.
-    const desc = describeImpact(impact, coachDistribution(impact));
+    // The likeliest figure is the range's geometric centre, as Compare's
+    // multipliers, the model list and the Explorer take it, so one model
+    // has one "most likely" everywhere. The "Why this number?" drawer
+    // reports the simulated runs' spread and median on their own line.
+    const desc = describeImpact(impact);
     const measured = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(impact) : null;
     renderGrade(impact, desc, measured, instant);
     $('grade-summary').textContent =
@@ -1987,18 +1968,24 @@
     const descs = results.map((r) => describeImpact(r));
 
     const banner = $('savings-banner');
-    const claim = cmp.best && cmp.worst && cmp.best !== cmp.worst ? savingClaim(cmp.best, cmp.worst) : null;
+    // From the most energy-hungry row; the coach's own model when it ties
+    // for that place, since that is the switch the user would make.
+    const coachRow = results.find((r) => r.model.id === state.modelId);
+    const from = coachRow && cmp.worst && coachRow !== cmp.best && coachRow.energy.wh >= cmp.worst.energy.wh
+      ? coachRow
+      : cmp.worst;
+    const claim = cmp.best && from && cmp.best !== from ? savingClaim(cmp.best, from) : null;
     if (claim && claim.claim === 'percent') {
       // The saving in the same everyday thing as the Energy column.
       const per100 = state.conv.inSharedUnit(results, 'energy', claim.energyWh * 100);
       const amount = `${claim.atLeast ? 'at least ' : ''}${per100.primary} (${per100.secondary})`;
       $('savings-text').textContent =
-        `Switching from ${cmp.worst.model.name} to ${cmp.best.model.name} saves ` +
+        `Switching from ${from.model.name} to ${cmp.best.model.name} saves ` +
         `${EcoPromptCore.savingPercent(claim)} of the energy: ${amount} per 100 queries.`;
       banner.classList.remove('hidden');
     } else if (claim) {
       $('savings-text').textContent =
-        `${cmp.best.model.name} probably uses less energy than ${cmp.worst.model.name}, ` +
+        `${cmp.best.model.name} probably uses less energy than ${from.model.name}, ` +
         'but their estimated ranges overlap, so no saving is claimed.';
       banner.classList.remove('hidden');
     } else {
@@ -2645,7 +2632,11 @@
     head.appendChild(pill);
     card.appendChild(head);
 
-    card.appendChild(el('p', 'library-item-text', it.text || ''));
+    // The box keeps the padding; the text inside it is clamped to three
+    // lines, so no part of a fourth line shows in the padding.
+    const preview = el('div', 'library-item-text');
+    preview.appendChild(el('p', 'library-item-clamp', it.text || ''));
+    card.appendChild(preview);
 
     const model = state.engine.getModel(it.modelId);
     const meta = el('div', 'library-item-meta');
@@ -3344,16 +3335,20 @@
     // only the figures wait for the engine.
     $('app-loading').classList.remove('hidden');
     $('app-error').classList.add('hidden');
+    document.documentElement.classList.remove('engine-missing');
     $('app-main').classList.remove('hidden');
     $('app-main').setAttribute('aria-busy', 'true');
     try {
       await loadData();
     } catch (err) {
+      // The page's own text (the hero, Get it, Methodology) needs no
+      // engine and stays; only the parts that do are set aside.
       $('app-loading').classList.add('hidden');
-      $('app-main').classList.add('hidden');
+      document.documentElement.classList.add('engine-missing');
+      $('app-main').removeAttribute('aria-busy');
       $('app-error').classList.remove('hidden');
       $('app-error-detail').textContent =
-        `The estimates couldn’t start (${err && err.message ? err.message : 'unknown error'}).`;
+        `What stopped them: ${err && err.message ? err.message : 'an unknown error'}.`;
       return;
     }
     $('app-loading').classList.add('hidden');

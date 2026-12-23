@@ -33,7 +33,7 @@
   <script defer src="app.js"></script>
 </head>
 <body>
-  <a class="skip-link" href="#coach">Skip to Prompt Coach</a>
+  <a class="skip-link" href="#coach" data-needs-engine>Skip to Prompt Coach</a>
 
   <!-- Shared inline vector icons -->
   <svg class="icon-sprite" aria-hidden="true">
@@ -107,12 +107,12 @@
         <span class="brand-name">EcoPrompt <span class="ca-accent">Coach</span></span>
       </a>
       <div class="nav-links" id="nav-links">
-        <a href="#coach" data-nav-section="coach">Coach</a>
-        <a href="#compare" data-nav-section="compare">Compare</a>
+        <a href="#coach" data-nav-section="coach" data-needs-engine>Coach</a>
+        <a href="#compare" data-nav-section="compare" data-needs-engine>Compare</a>
         <a href="#get-it" data-nav-section="get-it">Get it</a>
-        <a href="#library" data-nav-section="library">Library <span class="nav-count hidden" id="nav-library-count">0</span></a>
-        <a href="#models" data-nav-section="models">Models</a>
-        <a href="#teams" data-nav-section="teams">Teams</a>
+        <a href="#library" data-nav-section="library" data-needs-engine>Library <span class="nav-count hidden" id="nav-library-count">0</span></a>
+        <a href="#models" data-nav-section="models" data-needs-engine>Models</a>
+        <a href="#teams" data-nav-section="teams" data-needs-engine>Teams</a>
         <a href="#methodology" data-nav-section="methodology">Methodology</a>
         <a class="nav-external" href="demo/index.html">Playground <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
       </div>
@@ -139,7 +139,8 @@
     <div class="status-card">
       <h2>The estimates couldn’t load</h2>
       <p id="app-error-detail">Part of the page didn’t finish loading.</p>
-      <p class="status-hint">Reload the page. If you host it yourself, check that <code>vendor/core.bundle.js</code> sits next to <code>index.html</code>.</p>
+      <p class="status-hint">The coach, Compare, Library, Models and Teams need them; Get it and Methodology below still work.
+        Reload the page. If you host it yourself, check that <code>vendor/core.bundle.js</code> sits next to <code>index.html</code>.</p>
       <button type="button" class="btn btn-primary" id="retry-load">Try again</button>
     </div>
   </div>
@@ -157,13 +158,13 @@
             a prompt’s footprint in everyday units, like phone charges and drops of water, and helps you cut it before
             you send.</p>
           <div class="hero-ctas">
-            <a class="btn btn-primary btn-lg" href="#coach">Coach a prompt</a>
+            <a class="btn btn-primary btn-lg" href="#coach" data-needs-engine>Coach a prompt</a>
             <a class="btn btn-secondary btn-lg" href="#get-it">Get the extension</a>
             <a class="btn btn-ghost btn-lg" href="https://github.com/moseskolleh/promptcoach" target="_blank" rel="noopener">GitHub <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
           </div>
         </div>
 
-        <div class="demo-strip" id="demo-strip" aria-label="Examples">
+        <div class="demo-strip" id="demo-strip" aria-label="Examples" data-needs-engine>
           <div class="demo-strip-head">
             <span class="mono-label">Examples</span>
             <div class="demo-strip-controls">
@@ -180,7 +181,7 @@
     </section>
 
     <!-- ============================ 2. Coach ============================ -->
-    <section class="section" id="coach" aria-labelledby="coach-title">
+    <section class="section" id="coach" data-needs-engine aria-labelledby="coach-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">
@@ -460,7 +461,7 @@
     </section>
 
     <!-- ============================ 3. Compare ============================ -->
-    <section class="section section-alt" id="compare" aria-labelledby="compare-title">
+    <section class="section section-alt" id="compare" data-needs-engine aria-labelledby="compare-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">
@@ -633,7 +634,7 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
     </section>
 
     <!-- ============================ 5. Library ============================ -->
-    <section class="section section-alt" id="library" aria-labelledby="library-title">
+    <section class="section section-alt" id="library" data-needs-engine aria-labelledby="library-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">
@@ -679,7 +680,7 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
     </section>
 
     <!-- ============================ 6. Model explorer ============================ -->
-    <section class="section" id="models" aria-labelledby="models-title">
+    <section class="section" id="models" data-needs-engine aria-labelledby="models-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">
@@ -702,11 +703,11 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
             <label class="visually-hidden" for="explorer-kind">Filter by how the model thinks</label>
             <select id="explorer-kind"><option value="">Any thinking</option></select>
           </div>
-          <div class="field">
+          <div class="field explorer-wide-field">
             <label class="visually-hidden" for="explorer-source">Filter by how the figures are made</label>
             <select id="explorer-source"><option value="">Any estimate</option></select>
           </div>
-          <div class="field">
+          <div class="field explorer-wide-field">
             <label class="visually-hidden" for="explorer-sort">Sort models</label>
             <select id="explorer-sort">
               <option value="short-asc">Sort: Lowest energy</option>
@@ -734,7 +735,7 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
     </section>
 
     <!-- ============================ 7. Teams & Personal History ============================ -->
-    <section class="section section-alt" id="teams" aria-labelledby="teams-title">
+    <section class="section section-alt" id="teams" data-needs-engine aria-labelledby="teams-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">

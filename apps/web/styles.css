@@ -662,6 +662,15 @@ code {
   padding: 32px 24px;
 }
 
+/* The estimates didn't load: the card sits above the page's own text, and
+   only the parts that need the engine are set aside. */
+#app-error {
+  min-height: 0;
+}
+.engine-missing [data-needs-engine] {
+  display: none !important;
+}
+
 .status-card {
   max-width: 460px;
   width: 100%;
@@ -3010,8 +3019,13 @@ button.info-chip[aria-expanded="true"] {
   border: 1px solid var(--divider);
   border-radius: var(--radius-md);
   padding: 10px 12px;
+}
+
+.library-item-clamp {
+  margin: 0;
   display: -webkit-box;
   -webkit-line-clamp: 3;
+  line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -3539,6 +3553,16 @@ html:has(.modal-dialog[open]) {
   transform: translateY(-2px);
 }
 
+/* While the floating grade shows, the page gets room under it (its height
+   plus its offset), so the last content (Compare's chart labels, the footer)
+   can scroll clear of it and a focused field is kept above it. */
+html.has-sticky-pill {
+  scroll-padding-bottom: 76px;
+}
+html.has-sticky-pill body {
+  padding-bottom: 68px;
+}
+
 .sticky-go {
   display: none;
 }
@@ -3609,6 +3633,17 @@ html:has(.modal-dialog[open]) {
   .explorer-search-field {
     grid-column: 1 / -1;
   }
+}
+
+/* On a phone the longer selects (how figures are made, the sort) take a
+   whole row, so their chosen option reads in full. */
+@media (max-width: 760px) {
+  .explorer-wide-field {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 1024px) {
   .method-grid {
     grid-template-columns: 1fr;
   }
