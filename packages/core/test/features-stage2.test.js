@@ -190,7 +190,8 @@ test('Step 29: explainImpact covers active_params, tier, reference, proxy host, 
 test('the "Why this number?" lines use the provider\'s words, explain the second range, and name each host once', () => {
   const { engine } = core.createDefaultEngine();
   // The effort the coach shows ("Medium" in ChatGPT's words), never the internal key.
-  const sol = engine.estimateImpact({ modelId: 'gpt-6.2-sol', inputTokens: 40, outputTokens: 300 });
+  // Effort picked without the thinking switch: thinking may or may not run.
+  const sol = engine.estimateImpact({ modelId: 'gpt-6.2-sol', inputTokens: 40, outputTokens: 300, options: { reasoningEffort: 'standard' } });
   const why = core.explainImpact(sol, engine);
   assert.match(why.thinkingLine, /^Reasoning effort Medium: adds 0–[\d,]+ hidden thinking tokens, priced like output tokens \(thinking may be off, so the low end is 0\)\.$/);
   assert.doesNotMatch(why.thinkingLine, /standard|chain-of-thought|decode/);
@@ -248,7 +249,7 @@ test('Step 35: ESM wrapper exports match CJS entry and CLI runCli covers text + 
 
   // The CLI's tips are the coach's (coachTips): ranked by saving, with the
   // effort tip where hidden thinking is most of the estimate.
-  const tipsRes = runCli(['Can you help me plan a 5 day trip to Lisbon?', '--model', 'gpt-6.2-sol']);
+  const tipsRes = runCli(['Can you help me plan a 5 day trip to Lisbon?', '--model', 'gpt-6.2-sol', '--effort', 'high']);
   assert.match(tipsRes.output, /Coaching tips:\n  • Answer without hidden thinking: .*Instant \(no thinking\) caps this at/);
   assert.doesNotMatch(tipsRes.output, /Output tokens dominate/);
 });

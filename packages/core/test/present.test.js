@@ -69,14 +69,14 @@ test('an estimate has one chip text: its method and the note', () => {
 });
 
 test('the likeliest figure and the grades a range covers', () => {
-  const sol = engine.estimateImpact({ modelId: 'gpt-6.2-sol', inputTokens: 100, outputTokens: 300 });
+  const sol = engine.estimateImpact({ modelId: 'gpt-6.2-sol', inputTokens: 100, outputTokens: 300, options: { reasoningEffort: 'standard' } });
   const d = core.describeImpact(sol);
   // A range that thinks leads with its geometric centre…
   assert.ok(d.rangeOnly);
   assert.ok(Math.abs(d.likelyWh - Math.sqrt(d.lowWh * d.highWh)) < 1e-12);
   assert.strictEqual(d.likelyText, `most likely about ${core.formatWh(d.likelyWh)}`);
   // …or with the median of the engine's simulated runs, when it has them.
-  const dist = engine.estimateDistribution({ modelId: 'gpt-6.2-sol', inputTokens: 100, outputTokens: 300 });
+  const dist = engine.estimateDistribution({ modelId: 'gpt-6.2-sol', inputTokens: 100, outputTokens: 300, options: { reasoningEffort: 'standard' } });
   const withDist = core.describeImpact(sol, dist);
   assert.strictEqual(withDist.likelyWh, dist.energy.p50Wh);
   assert.strictEqual(withDist.likelyText, `most likely about ${core.formatWh(dist.energy.p50Wh)}`);
@@ -291,7 +291,8 @@ test('the effort rule both ways: offered exactly when thinking is >= 30% or the 
 });
 
 test('the output-budget tip says where the energy goes when thinking outweighs the answer; minor rows are marked', () => {
-  const { ctx, rows } = tipsFor(LISBON, 'gpt-6.2-sol');
+  // An explicit effort, so a catalog default can't move the split.
+  const { ctx, rows } = tipsFor(LISBON, 'gpt-6.2-sol', { effort: 'standard' });
   const before = engine.estimateImpact(core.impactRequest(ctx));
   const split = core.energySplit(before);
   assert.ok(split.thinkingWh > split.outputWh);
