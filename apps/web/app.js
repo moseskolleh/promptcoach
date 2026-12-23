@@ -154,6 +154,9 @@
     impact: null,
 
     compareIds: [],
+    // True once the user picks Compare's models (chips, a preset, the
+    // explorer); until then Compare follows the coach's model.
+    compareEdited: false,
     compareTouched: false,
     compareInput: 100,
     compareOutput: 300,
@@ -240,7 +243,42 @@
     return models.find((m) => m.thinking === 'always') || models.find((m) => m.isReasoning) || null;
   }
 
+  /**
+   * Compare's own set while it follows the coach: the coach's model; the
+   * greener model the coach's tip would offer for this prompt (core
+   * greenerModel), or else the lowest-energy model likely below it; and one
+   * frontier peer, the large model from another provider whose short-query
+   * estimate sits closest to the coach model's.
+   */
   function defaultCompareIds() {
+    const coachId = state.modelId;
+    const coach = state.engine.getModel(coachId);
+    if (!coach) return balancedTrioIds();
+    const q = EcoPromptCore.QUICK_QUERY;
+    const inputs = state.analysis
+      ? coachInputs(state.analysis)
+      : { modelId: coachId, inTokens: q.inTokens, outTokens: q.outTokens, ...effortInputs(), region: state.regionKey };
+    const likely = (id) => describeImpact(shortQueryImpact(id)).likelyWh || shortQueryImpact(id).energy.wh;
+    const coachWh = likely(coachId);
+    // No clearly greener model (the ranges overlap): the lowest-energy one
+    // that is likely greener, so the set still shows the low end.
+    const greener = EcoPromptCore.greenerModel(state.engine, inputs);
+    const alt = greener
+      ? greener.model
+      : modelsByShortQuery((m) => m.sizeClass !== 'Nano' && m.id !== coachId).find((m) => likely(m.id) < coachWh);
+    const peer = state.engine.listModels()
+      .filter((m) => m.sizeClass === 'Large' && m.id !== coachId && m.provider !== coach.provider && (!alt || m.id !== alt.id))
+      .map((m) => ({ m, gap: Math.abs(Math.log(likely(m.id) / coachWh)) }))
+      .sort((a, b) => a.gap - b.gap || (alt && a.m.provider === alt.provider) - (alt && b.m.provider === alt.provider))[0];
+    const ids = [...new Set([coachId, alt && alt.id, peer && peer.m.id].filter(Boolean))];
+    for (const id of balancedTrioIds()) {
+      if (ids.length >= 3) break;
+      if (!ids.includes(id)) ids.push(id);
+    }
+    return ids;
+  }
+
+  function balancedTrioIds() {
     const models = state.engine.listModels();
     const small = modelsByShortQuery((m) => m.sizeClass === 'Small')[0];
     const large = models.find((m) => m.sizeClass === 'Large' && m.thinking !== 'always');
@@ -481,6 +519,7 @@
   function compareWithSuccessor() {
     const successorId = $('successor-compare-btn').dataset.successorId;
     if (!successorId) return;
+    state.compareEdited = true;
     state.compareIds = [state.modelId, successorId];
     renderCompareChips();
     renderCompare();
@@ -1199,7 +1238,49 @@
     $('compare-output-value').textContent = String(state.compareOutput);
   }
 
+  // While the user hasn't picked models in Compare, it follows the coach:
+  // its model, a greener one and a frontier peer (defaultCompareIds), kept
+  // in step whenever the coach's model, prompt, effort or grid changes.
+  let compareSeedKey = null;
+
+  function followCoach() {
+    if (state.compareEdited || !state.engine) return;
+    const a = state.analysis;
+    const key = JSON.stringify([
+      state.modelId, a ? a.tokens : null, a ? state.outputTokens : null, a ? a.energyMultiplier : null,
+      state.reasoningEffort, state.regionKey
+    ]);
+    if (key === compareSeedKey) return;
+    compareSeedKey = key;
+    const ids = defaultCompareIds();
+    if (JSON.stringify(ids) === JSON.stringify(state.compareIds)) return;
+    state.compareIds = ids;
+    $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    renderCompareChips();
+    renderCompare();
+  }
+
+  /**
+   * Point Compare back at the coach: the coach prompt's token lengths, and
+   * the coach's model with a greener model and a frontier peer, in place of
+   * any models or lengths the user picked. For a "Compare this prompt"
+   * action in the coach.
+   */
+  function syncCompareToCoach() {
+    state.compareEdited = false;
+    state.compareTouched = false;
+    compareSeedKey = null;
+    if (state.analysis) {
+      state.compareInput = state.analysis.tokens;
+      state.compareOutput = state.outputTokens;
+      syncCompareSliders();
+    }
+    syncCompareContextBar();
+    renderCompare();
+  }
+
   function syncCompareContextBar() {
+    followCoach();
     const syncStatus = $('compare-sync-status');
     const envEl = $('compare-context-env');
     const resetBtn = $('compare-sync-reset');
@@ -1215,21 +1296,22 @@
       : `${regionName} · each model at its default effort`;
 
     if (state.compareTouched) {
-      syncStatus.textContent = 'Custom token lengths';
-      resetBtn.classList.toggle('hidden', !state.analysis);
+      syncStatus.textContent = state.compareEdited ? 'Your models · custom token lengths' : 'Custom token lengths';
+    } else if (state.analysis) {
+      syncStatus.textContent = state.compareEdited ? 'Your models · Coach prompt lengths' : 'Synced with Coach prompt';
     } else {
-      syncStatus.textContent = state.analysis
-        ? 'Synced with Coach prompt'
-        : 'Standard reference query (100 in / 300 out)';
-      resetBtn.classList.add('hidden');
+      syncStatus.textContent = state.compareEdited
+        ? 'Your models · standard query (100 in / 300 out)'
+        : 'Coach model · standard query (100 in / 300 out)';
     }
+    resetBtn.classList.toggle('hidden', !(state.compareEdited || (state.compareTouched && state.analysis)));
   }
 
   function applyComparePreset(preset) {
     const models = state.engine.listModels();
     let ids = [];
     if (preset === 'default') {
-      ids = defaultCompareIds();
+      ids = balancedTrioIds();
     } else if (preset === 'small-vs-large') {
       const smalls = modelsByShortQuery((m) => m.sizeClass === 'Small' || m.sizeClass === 'Nano').slice(0, 2);
       const larges = modelsByShortQuery((m) => m.sizeClass === 'Large').slice(-2);
@@ -1244,14 +1326,16 @@
       ids = modelsByShortQuery((m) => open.has(m.id)).slice(0, 4).map((m) => m.id);
     }
     if (ids.length < 2) {
-      ids = defaultCompareIds();
+      ids = balancedTrioIds();
       preset = 'default';
       showToast('Not enough models for that preset — showing the balanced trio');
     }
     $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.comparePreset === preset));
     });
+    state.compareEdited = true;
     state.compareIds = ids;
+    syncCompareContextBar();
     renderCompareChips();
     syncCompareChipStates();
     renderCompare();
@@ -1272,6 +1356,8 @@
       }
       state.compareIds.push(modelId);
     }
+    state.compareEdited = true;
+    syncCompareContextBar();
     // A hand-picked set is no longer the preset.
     $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
     syncCompareChipStates();
@@ -1330,6 +1416,26 @@
       wrap.appendChild(row);
     }
     syncCompareChipStates();
+    filterCompareChips();
+  }
+
+  // The picker's search: chips whose model or provider matches, and the
+  // provider rows that still have one.
+  function filterCompareChips() {
+    const q = $('compare-search').value.trim().toLowerCase();
+    let shown = 0;
+    $('compare-chips').querySelectorAll('.compare-provider-row').forEach((row) => {
+      const provider = row.querySelector('.compare-provider-label').textContent.toLowerCase();
+      let any = false;
+      row.querySelectorAll('.chip').forEach((chip) => {
+        const hit = !q || provider.includes(q) || chip.textContent.toLowerCase().includes(q);
+        chip.classList.toggle('hidden', !hit);
+        if (hit) any = true;
+      });
+      row.classList.toggle('hidden', !any);
+      if (any) shown++;
+    });
+    $('compare-no-match').classList.toggle('hidden', shown > 0);
   }
 
   function compareMetricRow(label, primary, tech) {
@@ -1632,7 +1738,10 @@
   }
 
   function initCompare() {
-    $('compare-picker').open = !(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+    // Folded at every width once two models are chosen: the presets and the
+    // summary of names are enough to change them, and the results stay in view.
+    $('compare-picker').open = state.compareIds.length < 2;
+    $('compare-search').addEventListener('input', debounce(filterCompareChips, 100));
     renderCompareChips();
     syncCompareSliders();
     syncCompareContextBar();
@@ -1649,16 +1758,7 @@
       applyComparePreset(btn.dataset.comparePreset);
     });
 
-    $('compare-sync-reset').addEventListener('click', () => {
-      state.compareTouched = false;
-      if (state.analysis) {
-        state.compareInput = state.analysis.tokens;
-        state.compareOutput = state.outputTokens;
-        syncCompareSliders();
-      }
-      syncCompareContextBar();
-      renderCompare();
-    });
+    $('compare-sync-reset').addEventListener('click', syncCompareToCoach);
 
     const inSlider = $('compare-input-slider');
     const outSlider = $('compare-output-slider');

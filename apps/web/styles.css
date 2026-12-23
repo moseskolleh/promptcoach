@@ -1858,11 +1858,14 @@ input[type="range"]::-moz-range-thumb {
   content: " ▾";
 }
 
-/* Wide screens show the full picker; its one-line summary is redundant there. */
-@media (min-width: 761px) {
-  .compare-picker[open] > summary {
-    display: none;
-  }
+.compare-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.compare-search-field input {
+  width: 100%;
 }
 
 .compare-provider-row {
