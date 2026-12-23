@@ -976,6 +976,33 @@ async function main() {
         assert.strictEqual(roundTrip.libraryGrade, roundTrip.coachGrade,
           `library card grade ${roundTrip.libraryGrade} matches the coach's ${roundTrip.coachGrade}`);
 
+        // The save toast's View goes to the library; the coach's "Compare
+        // this prompt" puts Compare back on the coach's prompt and goes there.
+        const routes = await page.evalJs(`(() => {
+          const toast = document.getElementById('toast');
+          const view = toast.querySelector('.toast-action');
+          const out = { toast: toast.firstChild.textContent, view: view ? view.textContent : null };
+          if (view) view.click();
+          out.afterView = location.hash;
+          const slider = document.getElementById('compare-output-slider');
+          slider.value = String(Number(slider.value) + 100);
+          slider.dispatchEvent(new Event('input', { bubbles: true }));
+          out.touched = document.getElementById('compare-sync-status').textContent;
+          const action = document.getElementById('compare-prompt-btn');
+          out.actionHref = action.getAttribute('href');
+          action.click();
+          out.afterCompare = location.hash;
+          out.synced = document.getElementById('compare-sync-status').textContent;
+          return out;
+        })()`);
+        assert.strictEqual(routes.toast, 'Saved to your library');
+        assert.strictEqual(routes.view, 'View');
+        assert.strictEqual(routes.afterView, '#library');
+        assert.strictEqual(routes.touched, 'Custom token lengths');
+        assert.strictEqual(routes.actionHref, '#compare');
+        assert.strictEqual(routes.afterCompare, '#compare');
+        assert.strictEqual(routes.synced, 'Synced with Coach prompt');
+
         // Hidden thinking is most of this estimate: the effort tip offers
         // Instant, worded on the top of the range; the right-size banner
         // doesn't repeat it; one click sets the effort everywhere, and the

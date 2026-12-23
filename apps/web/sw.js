@@ -12,7 +12,7 @@
  */
 'use strict';
 
-const CACHE_NAME = 'ecoprompt-pwa-a69f2153fc83';
+const CACHE_NAME = 'ecoprompt-pwa-44a39ca1c525';
 const PRECACHE_URLS = [
   './',
   './index.html',

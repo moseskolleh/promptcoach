@@ -58,6 +58,19 @@
     savingPhrase
   } = window.EcoPromptCore;
 
+  /**
+   * Go to a section the way a link to it goes: the page's CSS smooth scroll,
+   * which reduced motion turns off, and the focus start point moves there.
+   */
+  function followFragment(id) {
+    const link = el('a');
+    link.href = `#${id}`;
+    link.hidden = true;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
   function clamp(v, min, max) {
     return Math.min(max, Math.max(min, v));
   }
@@ -1555,6 +1568,12 @@
     initExampleChips();
     initStickyPill();
 
+    // Compare opens on this prompt: the same sync as Compare's own
+    // "Sync to Coach" button, then the link moves the page there.
+    $('compare-prompt-btn').addEventListener('click', () => {
+      $('compare-sync-reset').click();
+    });
+
     $('save-library-btn').addEventListener('click', () => {
       if (!state.analysis || !state.impact) {
         showToast('Type a prompt first, then save it');
@@ -2307,7 +2326,7 @@
     });
     writeLibrary(items);
     renderLibrary();
-    showToast('Saved to your library');
+    showToast('Saved to your library', { label: 'View', onClick: () => followFragment('library') });
   }
 
   const libraryCards = new Map();
