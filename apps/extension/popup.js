@@ -197,7 +197,9 @@
         const desc = state.modelDescs[m.id];
         const opt = document.createElement('option');
         opt.value = m.id;
-        opt.textContent = `${m.name} · ${desc ? desc.gradeText : '?'}${desc && desc.estimated ? ' · est.' : ''}`;
+        // Name and grades only: every current model is estimated, so
+        // "· est." said nothing and pushed the grade out of view.
+        opt.textContent = `${m.name} · ${desc ? desc.gradeText : '?'}`;
         opt.dataset.grade = desc ? desc.gradeLow : '?';
         group.appendChild(opt);
       }

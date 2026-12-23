@@ -916,10 +916,26 @@ async function main() {
           pick(window.EcoPromptCore.DEFAULT_MODEL_ID);
           return out;
         })()`);
-        // The model list leads with the grade a short query most likely gets.
+        // The model list: name and the grades a short query spans, short
+        // enough to show in the closed select; under it, the selected
+        // model's likeliest grade and the other end of its range.
         const optionText = await page.evalJs(`[...document.querySelectorAll('#model-select option')].map((o) => o.textContent)`);
-        assert.ok(optionText.every((t) => / — Grade [^ ]+( · (up to|from) [A-E])?$/.test(t)), optionText.join(' | '));
-        assert.ok(optionText.some((t) => / · up to [A-E]$/.test(t)));
+        assert.ok(optionText.every((t) => / · [A-E](–[A-E])?$/.test(t)), optionText.join(' | '));
+        const gradeNote = await page.evalJs(`(() => {
+          const s = document.getElementById('model-select');
+          const cs = getComputedStyle(s);
+          const c = document.createElement('canvas').getContext('2d');
+          c.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+          const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 22;
+          return {
+            note: document.getElementById('model-grade-note').textContent.trim(),
+            hidden: document.getElementById('model-grade-note').classList.contains('hidden'),
+            clipped: [...s.options].map((o) => o.textContent).filter((t) => c.measureText(t).width > room)
+          };
+        })()`);
+        assert.strictEqual(gradeNote.hidden, false);
+        assert.match(gradeNote.note, /^[A-E](–[A-E])? (At a short query|Most likely [A-E] at a short query, (up to|from) [A-E])$/);
+        assert.deepStrictEqual(gradeNote.clipped, [], 'every option fits the closed select');
         assert.match(effortDefault.label, / · default/);
         assert.strictEqual(effortDefault.defaultChecked, true);
         assert.strictEqual(effortDefault.after, effortDefault.before, 'tapping the default effort leaves the grade and range as they were');

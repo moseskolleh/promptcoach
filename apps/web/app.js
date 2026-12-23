@@ -534,6 +534,31 @@
 
   /* ============================ 5. Coach ============================ */
 
+  /**
+   * Under the model select, the selected model's grade at a short query:
+   * the grade it most likely gets and the other end of its range ("Most
+   * likely E at a short query, from D"), so a range never reads as one grade.
+   */
+  function syncModelGradeNote() {
+    const impact = shortQueryImpact(state.modelId);
+    const note = $('model-grade-note');
+    if (!impact) {
+      note.classList.add('hidden');
+      return;
+    }
+    const desc = describeImpact(impact);
+    paintGrade($('model-grade-pill'), desc);
+    let text = 'at a short query';
+    if (desc.gradeSpan.length >= 2 && desc.likelyWh !== null) {
+      const likely = state.engine.gradeFor(desc.likelyWh).grade;
+      text = likely === desc.gradeHigh
+        ? `most likely ${likely} at a short query, from ${desc.gradeLow}`
+        : `most likely ${likely} at a short query, up to ${desc.gradeHigh}`;
+    }
+    $('model-grade-text').textContent = capitalize(text);
+    note.classList.remove('hidden');
+  }
+
   function populateModelSelect() {
     const select = $('model-select');
     clearChildren(select);
@@ -544,24 +569,16 @@
       if (!groups.has(m.provider)) groups.set(m.provider, []);
       groups.get(m.provider).push(m);
     }
-    // The grade a short query most likely gets, and the other end of its
-    // range: "Grade D · up to E" says more than "Grade B–E", and fits the
-    // select. Likeliest at the top end, the low end is said instead
-    // ("Grade E · from D"), so a range never reads as one grade.
-    const gradeText = (desc) => {
-      if (!desc) return 'Grade ?';
-      if (desc.gradeSpan.length < 2 || desc.likelyWh === null) return `Grade ${desc.gradeText}`;
-      const likely = state.engine.gradeFor(desc.likelyWh).grade;
-      return likely === desc.gradeHigh ? `Grade ${likely} · from ${desc.gradeLow}` : `Grade ${likely} · up to ${desc.gradeHigh}`;
-    };
+    // Name and the grades a short query spans, "Claude Opus 5.6 · D–E":
+    // short enough that the closed select shows the grade at every width.
+    // The selected model's likeliest grade is said under the select
+    // (syncModelGradeNote).
     const option = (m) => {
       const impact = shortQueryImpact(m.id);
       const desc = impact ? describeImpact(impact) : null;
       const opt = document.createElement('option');
       opt.value = m.id;
-      // Name and grade only: every current model reasons and is estimated,
-      // so those words carried nothing and pushed the grade out of view.
-      opt.textContent = `${m.name} — ${gradeText(desc)}`;
+      opt.textContent = `${m.name} · ${desc ? desc.gradeText : '?'}`;
       return opt;
     };
     for (const [provider, list] of groups) {
@@ -582,7 +599,10 @@
     syncSuccessorBanner();
   }
 
+  // Everything under the model select that follows the model: its grade
+  // note, and the banner for an older model.
   function syncSuccessorBanner() {
+    syncModelGradeNote();
     const banner = $('successor-banner');
     const model = state.engine.getModel(state.modelId);
     if (!model || model.status === 'current') {

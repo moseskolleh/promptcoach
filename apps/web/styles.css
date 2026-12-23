@@ -997,6 +997,25 @@ code {
   gap: 14px;
 }
 
+/* The model select takes the whole row, so a model's name and grades fit
+   in the closed select; the grid select sits under it. */
+.field-row-stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The selected model's grade at a short query, under the model select. */
+.model-grade-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.model-grade-note .grade-pill {
+  font-size: 0.72rem;
+}
+
 textarea,
 select,
 input[type="text"],

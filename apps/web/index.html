@@ -207,10 +207,11 @@
               <div class="example-chips" id="example-chips" role="group" aria-label="Example prompts to try"></div>
             </div>
 
-            <div class="field-row">
+            <div class="field-row field-row-stack">
               <div class="field">
                 <label for="model-select">Model</label>
-                <select id="model-select"><option value="">Loading models…</option></select>
+                <select id="model-select" aria-describedby="model-grade-note"><option value="">Loading models…</option></select>
+                <p class="model-grade-note hidden" id="model-grade-note"><span class="grade-pill" id="model-grade-pill"></span> <span id="model-grade-text"></span></p>
               </div>
               <div class="field">
                 <label for="region-select">Electricity grid <span class="label-hint">(carbon)</span></label>
