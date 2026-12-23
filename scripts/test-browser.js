@@ -1338,6 +1338,9 @@ async function main() {
         assert.strictEqual(bar.width, bar.vw);
         assert.strictEqual(Math.round(bar.bottom), bar.vh);
         assert.ok(bar.pad >= 56, `the page has room under the bar (padding-bottom ${bar.pad}px)`);
+        // The bar says the energy in the energy card's own words.
+        const said = await page.evalJs(`[document.getElementById('sticky-text').textContent, document.getElementById('energy-primary').textContent, document.getElementById('results-body').classList.contains('is-instant')]`);
+        if (!said[2]) assert.strictEqual(said[0], said[1]);
         await page.evalJs('document.getElementById("compare-output-slider").focus()');
         await page.waitFor('document.getElementById("sticky-pill").classList.contains("hidden")');
         await page.evalJs('document.activeElement.blur()');

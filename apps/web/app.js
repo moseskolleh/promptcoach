@@ -169,6 +169,8 @@
     outputTouched: false,
     analysis: null,
     impact: null,
+    // The coach's everyday figures for state.impact (coachRelatable).
+    coachRel: null,
 
     compareIds: [],
     // True once the user picks Compare's models (chips, a preset, the
@@ -1223,6 +1225,7 @@
 
     if (!analysis) {
       state.impact = null;
+      state.coachRel = null;
       state.instant = null;
       state.outputTouched = false;
       emptyEl.classList.remove('hidden');
@@ -1286,6 +1289,8 @@
     renderEstimateChips(impact, instant ? { estimated: false } : desc);
 
     const rel = coachRelatable(impact, text);
+    // The floating grade bar says the energy as this card does.
+    state.coachRel = rel;
     $('energy-primary').textContent = rel.energy.primary;
     $('energy-secondary').textContent = rel.energy.secondary;
     $('energy-range').textContent = desc.estimated
@@ -1401,10 +1406,14 @@
       $('sticky-text').textContent = '0 Wh · answered on this device';
     } else {
       paintGrade($('sticky-grade'), describeImpact(state.impact));
+      // The energy card's own words, so the bar and the card name the
+      // same everyday thing for the same estimate.
       const range = state.impact.energy.range;
-      $('sticky-text').textContent = range
-        ? state.conv.energyRange(range.lowWh, range.highWh).primary
-        : state.conv.energy(state.impact.energy.wh).primary;
+      $('sticky-text').textContent = state.coachRel
+        ? state.coachRel.energy.primary
+        : range
+          ? state.conv.energyRange(range.lowWh, range.highWh).primary
+          : state.conv.energy(state.impact.energy.wh).primary;
     }
     showStickyPill(!state.coachInView && !editingField);
   }

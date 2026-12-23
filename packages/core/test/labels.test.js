@@ -118,21 +118,31 @@ test('a floor reads "at least", with no high end', () => {
   }
 });
 
-test('ranges read in one everyday unit when one fits, and never in fractions of a thing', () => {
+test('ranges read in one everyday unit when one fits, never in a sliver of a thing nor in thousands of it', () => {
   assert.strictEqual(conv.energyRange(8.93, 16.7).primary, '6.9–12.8 minutes of video streaming');
   assert.strictEqual(conv.energyRange(0.05, 0.2).primary, '18–72 seconds of an LED bulb');
-  // Too wide for one unit's comfortable span: still one unit, the largest
-  // whose low end counts at least one, so the two ends can be compared.
-  assert.strictEqual(conv.energyRange(2, 2000).primary, '1.5–1,538 minutes of video streaming');
+  // Too wide for one unit's comfortable span: still one unit, so the two
+  // ends can be compared, taken up a thing's ladder until neither end
+  // counts 1,000 or more (as a Compare column is): "0.2–200 hours of an
+  // LED bulb", not "1.5–1,538 minutes of video streaming".
+  assert.strictEqual(conv.energyRange(2, 2000).primary, '0.2–200 hours of an LED bulb');
+  // "34.2–1,049 seconds of an LED bulb" reads in minutes.
+  assert.strictEqual(conv.energyRange(0.095, 2.91).primary, '0.57–17.5 minutes of an LED bulb');
+  // Where no larger unit holds both ends, the one unit stays.
+  assert.match(conv.waterRange(0.2, 98.8).primary, /^4–1,976 drops of water$/);
   // Ends that read the same are one figure.
   assert.strictEqual(conv.waterRange(7, 7.01).primary, conv.water(7).primary);
-  const awkward = /^0(?:\.\d+)?\s|\b0\.\d+[ –]/;
+  // No zero, and no low end under 0.1 of a thing ("0.05 minutes"); a
+  // fraction of one only on a larger step of a ladder.
+  const awkward = /^0(?:\.\d+)?\s(?!(minute|hour|day|teaspoon|glass|km)s?\b)|(^|\s)0(\.0\d*)?[ –]|\b0\.\d+[ –](?!.*(minutes|hours|days|teaspoons|glasses|km)\b)/;
+  const counts = (text) => (text.match(/\d[\d.,]*/g) || []).map((x) => Number(x.replace(/,/g, '')));
   for (const id of ESTIMATED) {
     for (const [tIn, tOut] of SHAPES) {
       for (const options of [{}, { multiAgent: true }, { reasoningEffort: 'max' }]) {
         const rel = conv.forImpact(at(id, tIn, tOut, options));
         for (const dim of ['energy', 'water', 'carbon']) {
           assert.ok(!awkward.test(rel[dim].primary), `${id} ${tIn}/${tOut} ${dim}: ${rel[dim].primary}`);
+          assert.ok(counts(rel[dim].primary).every((n) => n < 1000), `${id} ${tIn}/${tOut} ${dim}: ${rel[dim].primary}`);
           assert.ok(!/^between /.test(rel[dim].primary), `two units: ${id} ${tIn}/${tOut} ${dim}: ${rel[dim].primary}`);
           assert.ok(!/about (under|less than)/.test(rel[dim].primary), rel[dim].primary);
         }

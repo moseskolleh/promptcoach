@@ -209,8 +209,24 @@ function createConverters(equivalents) {
     const hi = convert(high);
     const secondary = joinRange(lo.secondary, hi.secondary);
     if (lo.primary === hi.primary) return { primary: lo.primary, secondary };
-    const oneUnit = pickRangeLabel(low, high, convert.candidates());
+    const oneUnit = singleRangeLabel(low, high, convert.candidates());
     return { primary: oneUnit || `between ${lo.primary} and ${hi.primary}`, secondary };
+  }
+
+  // A range in one everyday unit (pickRangeLabel). One that would count
+  // 1,000 or more of it takes a larger step of a thing's ladder instead, as
+  // a Compare column does ("34.4–15,403 seconds of an LED bulb" reads
+  // "0.57–257 minutes of an LED bulb"); when no step holds both ends, the
+  // one unit stays.
+  function singleRangeLabel(low, high, items) {
+    const pick = pickRangeItem(low, high, items);
+    if (pick && high / pick.item.perUnit < SHARED_UNIT_MAX_COUNT) return pick.label;
+    for (const item of pick ? [pick.item, ...items] : items) {
+      const step = columnStep(item, low, high);
+      const label = step ? rangeLabel(step.item, low / step.item.perUnit, high / step.item.perUnit) : null;
+      if (label) return label;
+    }
+    return pick ? pick.label : null;
   }
 
   energy.candidates = energyCandidates;
