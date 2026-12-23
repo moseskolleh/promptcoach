@@ -521,15 +521,44 @@
     return effortFlags(state.reasoningEffort);
   }
 
-  /** The level the coach's model is priced at: the user's pick or its default. */
+  // The segment for "no effort picked" on a model whose default state is
+  // neither thinking nor not thinking (see effortChoices).
+  const AUTO_EFFORT = 'auto';
+
+  /**
+   * The effort segments for a model: its provider's choices (core
+   * effortOptions), cheapest first, the default marked. A segment always
+   * prices what it says, so tapping the default changes nothing. One case
+   * needs its own segment: a model that can switch thinking off but whose
+   * catalog names no default is priced, until a level is picked, as "may or
+   * may not think, up to its standard level" — not the same as picking that
+   * level, which switches thinking on. That state is Auto.
+   */
+  function effortChoices(model) {
+    const options = EcoPromptCore.effortOptions(model);
+    if (options.length < 2 || model.thinking !== 'optional' || model.defaultEffort) return options;
+    const upTo = options.find((o) => o.isDefault);
+    return [
+      { level: AUTO_EFFORT, label: 'Auto', isDefault: true, upTo: upTo ? upTo.label : null },
+      ...options.map((o) => ({ ...o, isDefault: false }))
+    ];
+  }
+
+  /** The segment the coach's model is priced at: the user's pick, else its default state. */
   function activeEffortLevel() {
-    const model = state.engine.getModel(state.modelId);
-    return state.reasoningEffort || (model && model.defaultEffort) || 'standard';
+    if (state.reasoningEffort) return state.reasoningEffort;
+    const def = effortChoices(state.engine.getModel(state.modelId)).find((o) => o.isDefault);
+    return def ? def.level : 'standard';
+  }
+
+  /** A segment's level as the state stores it: Auto is "none picked". */
+  function effortFromSegment(level) {
+    return level === AUTO_EFFORT ? null : level;
   }
 
   function syncReasoningControl() {
     const model = state.engine.getModel(state.modelId);
-    const options = EcoPromptCore.effortOptions(model);
+    const options = effortChoices(model);
     const field = $('reasoning-field');
     field.classList.toggle('hidden', options.length < 2);
     const control = $('reasoning-control');
@@ -540,14 +569,26 @@
       btn.type = 'button';
       btn.setAttribute('role', 'radio');
       btn.dataset.effort = o.level;
-      if (o.isDefault) btn.title = `${o.label} is ${model.name}'s default`;
+      if (o.isDefault) {
+        // "Instant · default": the default is said on the segment itself.
+        const mark = el('span', 'seg-default', ' · default');
+        mark.setAttribute('aria-hidden', 'true');
+        btn.appendChild(mark);
+        btn.appendChild(el('span', 'visually-hidden', ', default'));
+        btn.dataset.default = 'true';
+        btn.title = o.level === AUTO_EFFORT
+          ? `${model.name} decides whether to think${o.upTo ? `, up to ${o.upTo}` : ''}`
+          : `${o.label} is ${model.name}'s default`;
+      }
       const checked = o.level === active;
       btn.setAttribute('aria-checked', String(checked));
       btn.tabIndex = checked ? 0 : -1;
       control.appendChild(btn);
     }
-    const def = options.find((o) => o.isDefault);
-    $('reasoning-default-note').textContent = def ? `default: ${def.label}` : '';
+    const auto = options.find((o) => o.level === AUTO_EFFORT);
+    $('reasoning-default-note').textContent = auto
+      ? `Auto: ${model.name} decides whether to think${auto.upTo ? ` (up to ${auto.upTo})` : ''}, so the range starts at no thinking. Pick a level to price only that level.`
+      : '';
   }
 
   function setSegmentWidths(impact) {
@@ -1087,7 +1128,7 @@
     $('reasoning-control').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-effort]');
       if (!btn) return;
-      state.reasoningEffort = btn.dataset.effort;
+      state.reasoningEffort = effortFromSegment(btn.dataset.effort);
       syncReasoningControl();
       updateCoach();
       syncCompareContextBar();
@@ -1102,7 +1143,7 @@
       if (idx < 0 || !btns.length) return;
       const step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
       const next = btns[(idx + step + btns.length) % btns.length];
-      state.reasoningEffort = next.dataset.effort;
+      state.reasoningEffort = effortFromSegment(next.dataset.effort);
       syncReasoningControl();
       const focusBtn = $('reasoning-control').querySelector(`button[data-effort="${next.dataset.effort}"]`);
       if (focusBtn) focusBtn.focus();

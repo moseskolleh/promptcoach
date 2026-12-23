@@ -899,6 +899,16 @@ code {
   color: var(--text-secondary);
 }
 
+.field-help {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.field-help:empty {
+  display: none;
+}
+
 .field-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1017,27 +1027,39 @@ input[type="range"]::-moz-range-thumb {
   font-weight: 600;
 }
 
-/* Segmented Control (IBM Plex Mono, matching moseskolleh.github.io .anatomy-scale) */
+/* Segmented Control (IBM Plex Mono, matching moseskolleh.github.io .anatomy-scale).
+   It wraps: a provider can offer six efforts, wider than a phone. */
 .segmented {
   display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
   align-self: flex-start;
+  max-width: 100%;
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  overflow: hidden;
+  border-radius: var(--radius-md);
   background: var(--darker-bg);
 }
 
 .segmented button {
+  flex: 1 1 auto;
   background: transparent;
   border: none;
+  border-radius: var(--radius-pill);
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: 0.76rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  padding: 7px 16px;
+  padding: 6px 13px;
   cursor: pointer;
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* "Instant · default": the level the model starts at, said on the segment. */
+.segmented .seg-default {
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 .segmented button:hover {

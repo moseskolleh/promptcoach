@@ -786,6 +786,47 @@ async function main() {
         const taskLabel = await page.evalJs('document.getElementById("prompt-task-type").textContent');
         assert.match(taskLabel, /Image generation/);
 
+        // One effort rule, shown: before any pick the segment marked default
+        // is the checked one, and tapping it changes neither the grade nor
+        // the range. A model that can switch thinking off but has no
+        // catalog default starts at Auto; a level then prices that level.
+        const effortDefault = await page.evalJs(`(() => {
+          const sel = document.getElementById('model-select');
+          const pick = (id) => { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+          const read = () => document.getElementById('grade-letter').textContent + ' | ' + document.getElementById('grade-detail').textContent;
+          const checked = () => document.querySelector('#reasoning-control [aria-checked="true"]');
+          pick(window.EcoPromptCore.DEFAULT_MODEL_ID);
+          const def = document.querySelector('#reasoning-control button[data-default="true"]');
+          const out = { label: def.textContent, defaultChecked: checked() === def, before: read() };
+          def.click();
+          out.after = read();
+          out.stillChecked = checked().dataset.effort === def.dataset.effort;
+          const auto = [...sel.options].map((o) => o.value).find((id) => {
+            pick(id);
+            return !!document.querySelector('#reasoning-control button[data-effort="auto"]');
+          });
+          if (auto) {
+            out.autoChecked = checked().dataset.effort;
+            out.autoBefore = read();
+            const level = [...document.querySelectorAll('#reasoning-control button[data-effort]')].find((b) => b.dataset.effort !== 'auto' && b.dataset.effort !== 'none');
+            level.click();
+            out.levelPriced = read();
+            document.querySelector('#reasoning-control button[data-effort="auto"]').click();
+            out.autoAgain = read();
+          }
+          pick(window.EcoPromptCore.DEFAULT_MODEL_ID);
+          return out;
+        })()`);
+        assert.match(effortDefault.label, / · default/);
+        assert.strictEqual(effortDefault.defaultChecked, true);
+        assert.strictEqual(effortDefault.after, effortDefault.before, 'tapping the default effort leaves the grade and range as they were');
+        assert.strictEqual(effortDefault.stillChecked, true);
+        if (effortDefault.autoBefore) {
+          assert.strictEqual(effortDefault.autoChecked, 'auto');
+          assert.notStrictEqual(effortDefault.levelPriced, effortDefault.autoBefore);
+          assert.strictEqual(effortDefault.autoAgain, effortDefault.autoBefore);
+        }
+
         // What the provider measured: shown beside an OpenAI estimate (the
         // default model), with both ticks and the estimate's band placed on
         // the scale; gone for a model no provider measurement covers.
