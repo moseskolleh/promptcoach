@@ -24,7 +24,7 @@ Verified by execution on 2026-12-08, not by reading the code.
 | GitHub Pages deploy | ✅ web app, demo playground and `/privacy.html` live. The offline cache now renews itself on every deploy (`scripts/sync-sw.js`) |
 | Chrome/Firefox extension | ⛔ store-ready on paper (`PRIVACY.md`, MV3 `2.2.0`, store manifest without `localhost`), but **all 10 live-site adapters still have `lastVerified: null`**: none has been seen working on the real site |
 | Mobile app | ✅ parked deliberately and archived to `docs/legacy/mobile`; the installable PWA with a Web Share Target replaced it (`PLAN.md` Step 38) |
-| Repo weight | ⚠️ `Context/` removed from the working tree (24 MB). `.git` is still **58 MB**, because history keeps every file; see 1.1 |
+| Repo weight | ⚠️ `Context/` removed from **all of history** on 2026-12-23 (`git filter-repo`, every branch force-pushed). A fresh clone is **36 MB**, almost all of it the unused brand PNGs; see 1.1. GitHub still serves the old files through the merged PRs' refs until GitHub Support purges them; see 1.2 |
 | Governance files | ⚠️ `CHANGELOG.md`, `PRIVACY.md`, `.github/dependabot.yml` shipped; `CONTRIBUTING.md`, `SECURITY.md`, `CITATION.cff` still open |
 | Grades for thinking models | ⚠️ any always-thinking model is graded C–E for a 7-token unit conversion, the default (GPT-6.2 Sol, thinking optional) is A–E, and grades for always-thinking models don't respond to the prompt. **Next measurement:** `docs/REASONING-TOKEN-STUDY.md` (4.5) |
 
@@ -57,9 +57,12 @@ outright: *"The defensible asset is the methodology + trust."*
 
 ### 1.1 ⚠️ ~58 MB of binaries that nothing references
 
-**Status 2026-12-08:** `Context/` is removed from the working tree. The brand
-PNGs are still in `docs/brand-assets/`, and history still holds both, so a
-clone is still 58 MB until the history is rewritten (below).
+**Status 2026-12-23:** `Context/` is gone from every commit on every branch
+(history rewritten with `git filter-repo --invert-paths --path Context/`; six
+commits that touched only `Context/` dropped out, and every branch's files are
+otherwise unchanged). A fresh clone fell from 58 MB to 36 MB. The brand PNGs
+(34 MB) are still in `docs/brand-assets/` and in history: moving them out is
+the next step, and shrinking `.git` for them would take a second rewrite.
 
 `.git` is **58 MB** for a project whose entire source is under 6,000 lines.
 
@@ -89,11 +92,21 @@ it is a deliberate call to make with anyone who has a fork.
 
 ### 1.2 ⚠️ Check what is in `Context/` before it stays public
 
-**Status 2026-12-08:** removed from HEAD. On inspection, the partner-feedback
-report attributes opinions to named individuals (by first name), which makes
-the history question below more pressing, not less: `git rm` hides it from
-the current tree only. Whether to rewrite history (`git filter-repo`, then a
-force-push that every clone and open PR must follow) is the maintainer's call.
+**Status 2026-12-23:** removed from history on every branch, at the
+maintainer's request; the partner-feedback report attributes opinions to named
+individuals (by first name). What remains:
+
+- **GitHub still serves the old commits by ID.** The 65 merged pull requests
+  keep read-only refs (`refs/pull/N/head`) to their original commits, and every
+  one of them contains `Context/`. Only GitHub Support can remove those refs
+  and the cached views ("Removing sensitive data from a repository" in GitHub's
+  docs). Until then, a link to an old commit still opens the files.
+- **Every existing clone holds the old history.** Re-clone, or fetch and
+  `git reset --hard origin/main` on each branch; pushing an old branch would
+  bring the files back.
+- **Copies made while the repo was public** (clones, caches, archives) are
+  outside anyone's reach. If the partners did not agree to publication, tell
+  them.
 
 Two of those files deserve a look before anything else happens to them, because
 this is a **public repository**:
