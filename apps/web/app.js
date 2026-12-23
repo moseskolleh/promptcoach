@@ -2548,7 +2548,7 @@
       navItems.set(a.dataset.navSection, a);
     });
     const visible = new Set();
-    const sectionIds = ['coach', 'compare', 'models', 'library', 'teams', 'methodology'];
+    const sectionIds = ['coach', 'compare', 'library', 'models', 'teams', 'methodology'];
 
     const spy = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -2566,6 +2566,19 @@
       const sec = document.getElementById(id);
       if (sec) spy.observe(sec);
     }
+  }
+
+  /**
+   * Methodology cards are <details>, open in the HTML. On a phone they
+   * start folded to their headings: the section was 3,500px tall there.
+   * #methodology still lands on the section, and the browser opens a
+   * folded card itself when a link or find-in-page points inside it.
+   */
+  function initMethodology() {
+    if (!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches)) return;
+    document.querySelectorAll('#methodology details.method-fold').forEach((card) => {
+      card.open = false;
+    });
   }
 
   async function boot() {
@@ -2611,6 +2624,7 @@
 
   function init() {
     initNav();
+    initMethodology();
     initToastHold();
     initModal();
     registerServiceWorker();

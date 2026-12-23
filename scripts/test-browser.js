@@ -791,6 +791,15 @@ async function main() {
         assert.strictEqual(heroFacts.h1, 'See the energy, water and carbon behind every AI prompt.');
         assert.ok(heroFacts.title.endsWith(heroFacts.h1.replace(/\.$/, '')), heroFacts.title);
 
+        // Library (personal, actionable) comes before the long Models list,
+        // in the page, the nav and the scroll-spy alike.
+        const order = await page.evalJs(`(() => ({
+          sections: [...document.querySelectorAll('main > section')].map((s) => s.id),
+          nav: [...document.querySelectorAll('#nav-links a[data-nav-section]')].map((a) => a.dataset.navSection)
+        }))()`);
+        assert.deepStrictEqual(order.nav, order.sections.filter((id) => id !== 'hero'));
+        assert.ok(order.sections.indexOf('library') < order.sections.indexOf('models'), order.sections.join(','));
+
         assert.strictEqual(a11yAndPng.skipHref, '#coach');
         assert.notStrictEqual(a11yAndPng.beforePaused, a11yAndPng.afterPaused);
         // ArrowRight moves to the next effort after the default, in the provider's order.
