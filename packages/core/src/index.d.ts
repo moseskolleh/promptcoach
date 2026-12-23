@@ -641,6 +641,12 @@ export interface Converters {
    * every row. A null impact gives null.
    */
   forImpacts(impacts: Array<Impact | null>): Array<{ energy: Relatable; water: Relatable; carbon: Relatable } | null>;
+  /**
+   * An amount of one metric beside a forImpacts set (Compare's saving per 100
+   * queries): in the set's unit for that metric when it counts 1 to 999 of the
+   * thing, else in its own everyday unit; sameUnit says which.
+   */
+  inSharedUnit(impacts: Array<Impact | null>, metric: 'energy' | 'water' | 'carbon', amount: number): Relatable & { sameUnit: boolean };
   /** "Your 142 queries this week used …"; with { team: true }, "Your team's 480 queries used …". */
   forTotals(totals: Totals, periodLabel?: string | null, opts?: { team?: boolean }): { energy: Relatable; water: Relatable; carbon: Relatable; sentence: string };
   factors: Record<string, number>;
@@ -751,6 +757,18 @@ export function describeReceipt(input: {
   thinkSeconds?: number | null;
 }): ReceiptDescription;
 export function savingClaim(better: Impact, worse: Impact): SavingClaim | null;
+/** How one row of a comparison stands against its greenest (first) row. */
+export interface VersusGreenest {
+  kind: 'greenest' | 'times' | 'atLeast' | 'overlap' | 'same';
+  /** The ratio behind 'times' and 'atLeast'; null otherwise. */
+  ratio: number | null;
+  /** "30×"; null without a ratio. */
+  ratioText: string | null;
+  /** "Likely greenest", "≈ 30× Gemini 3.5 Flash-Lite", "Probably more than … · ranges overlap". */
+  text: string;
+}
+/** Each row of compareModels' results against the first: a multiplier only where the ranges don't overlap. */
+export function versusGreenest(results: Impact[]): VersusGreenest[];
 /** "57%" or "at least 54%". */
 export function savingPercent(claim: SavingClaim): string;
 /** "57% less energy" or "at least 54% less energy". */

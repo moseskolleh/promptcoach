@@ -267,13 +267,8 @@ function createConverters(equivalents) {
     const shown = list.map((impact) => (impact ? shownFigures(impact) : null));
     const singles = list.map((impact) => (impact ? forImpact(impact) : null));
     const out = list.map((impact) => (impact ? {} : null));
-    for (const [key, convert] of [['energy', energy], ['water', water], ['carbon', carbon]]) {
-      const pool = [];
-      for (const s of shown) {
-        if (!s) continue;
-        for (const v of s[key].values) if (v > 0) pool.push(v);
-      }
-      const pick = pool.length ? pickRangeItem(Math.min(...pool), Math.max(...pool), convert.candidates()) : null;
+    for (const [key, convert] of Object.entries(METRICS)) {
+      const pick = sharedPick(shown, key, convert);
       shown.forEach((s, i) => {
         if (!s) return;
         const secondary = singles[i][key].secondary;
@@ -282,6 +277,69 @@ function createConverters(equivalents) {
       });
     }
     return out;
+  }
+
+  const METRICS = { energy, water, carbon };
+
+  // The unit forImpacts gives one metric across a set: chosen from every
+  // figure the rows show, as a single range picks its unit. Null when none
+  // counts every figure as at least one of the thing.
+  function sharedPick(shown, key, convert) {
+    const pool = [];
+    for (const s of shown) {
+      if (!s) continue;
+      for (const v of s[key].values) if (v > 0) pool.push(v);
+    }
+    return pool.length ? pickRangeItem(Math.min(...pool), Math.max(...pool), convert.candidates()) : null;
+  }
+
+  // Up to this count a figure in the shared unit still reads at a glance.
+  const SHARED_UNIT_MAX_COUNT = 1000;
+  // A larger step of the same thing, for an amount past that count:
+  // "550,800 seconds of an LED bulb" reads as "153 hours of an LED bulb".
+  const LARGER_STEP = { second: [60, 'minute'], minute: [60, 'hour'], hour: [24, 'day'], meter: [1000, 'km'] };
+
+  // A label in the shared unit, stepped up while its count is too large to
+  // read; null when the thing has no larger step.
+  function steppedLabel(item, n) {
+    if (n < SHARED_UNIT_MAX_COUNT) return item.label(n);
+    const m = /^(.*?)(\d[\d.]*) (second|minute|hour|meter)s?\b(.*)$/.exec(item.label(n));
+    if (!m) return null;
+    let [, before, , unit, after] = m;
+    let value = n;
+    while (value >= SHARED_UNIT_MAX_COUNT && LARGER_STEP[unit]) {
+      value /= LARGER_STEP[unit][0];
+      unit = LARGER_STEP[unit][1];
+    }
+    if (value >= SHARED_UNIT_MAX_COUNT) return null;
+    const word = unit === 'km' ? 'km' : plural(round(value), unit);
+    return `${before}${round(value)} ${word}${after}`;
+  }
+
+  /**
+   * An amount of one metric ('energy', 'water' or 'carbon') beside a set of
+   * impacts shown with forImpacts, such as Compare's saving per 100 queries,
+   * in the same everyday thing the set's rows use for that metric, so it can
+   * be read against them: "153 hours of an LED bulb" beside rows in seconds
+   * of an LED bulb. It counts at least one of the thing and under 1,000 of
+   * it, a time or distance stepping up (seconds, minutes, hours, days;
+   * meters, km) to get there. When it can't, or no unit is shared, the
+   * amount reads in its own everyday unit, as energy/water/carbon pick one.
+   * sameUnit says which.
+   * @returns {{primary: string, secondary: string, sameUnit: boolean}}
+   */
+  function inSharedUnit(impacts, metric, amount) {
+    const convert = METRICS[metric];
+    if (!convert) throw new Error(`inSharedUnit: unknown metric ${metric}`);
+    const own = convert(amount);
+    const list = Array.isArray(impacts) ? impacts : [];
+    const pick = sharedPick(list.map((impact) => (impact ? shownFigures(impact) : null)), metric, convert);
+    if (pick && amount > 0) {
+      const n = amount / pick.item.perUnit;
+      const label = n >= Math.max(1, pick.item.min ?? 1) ? steppedLabel(pick.item, n) : null;
+      if (label) return { primary: label, secondary: own.secondary, sameUnit: true };
+    }
+    return { primary: own.primary, secondary: own.secondary, sameUnit: false };
   }
 
   // What forImpact shows for one metric of an impact: the kind of figure
@@ -347,7 +405,7 @@ function createConverters(equivalents) {
     };
   }
 
-  return { energy, water, carbon, energyRange, waterRange, carbonRange, forImpact, forImpacts, forTotals, factors: f };
+  return { energy, water, carbon, energyRange, waterRange, carbonRange, forImpact, forImpacts, inSharedUnit, forTotals, factors: f };
 }
 
 const ConversionsModule = { createConverters };

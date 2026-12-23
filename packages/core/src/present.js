@@ -293,6 +293,57 @@ function savingClaim(better, worse) {
   return null;
 }
 
+/**
+ * Each row of a comparison measured against its greenest row, the first in
+ * compareModels order, so a Compare row can lead with one figure.
+ *
+ *   greenest  the first row: "Greenest", or "Likely greenest" when another
+ *             row's range overlaps it
+ *   times     clear of the greenest (savingClaim gives a percentage): the
+ *             ratio of the two likeliest figures (describeImpact likelyWh),
+ *             "≈ 30× Gemini 3.5 Flash-Lite"; two measured figures drop the ≈
+ *   atLeast   a floor clear of the greenest's top, from its least:
+ *             "at least 12× Gemini 3.5 Flash-Lite"
+ *   overlap   the ranges overlap, so no number: "Probably more than … ·
+ *             ranges overlap", or "No clear difference from …"
+ *   same      the same single figure: "Same as …"
+ *
+ * ratio is the number behind times and atLeast, else null. Energy only.
+ * @returns {Array<{kind: string, ratio: number|null, ratioText: string|null, text: string}>}
+ */
+function versusGreenest(results) {
+  const list = Array.isArray(results) ? results.filter(Boolean) : [];
+  if (!list.length) return [];
+  const best = list[0];
+  const b = describeImpact(best);
+  const name = best.model.name;
+  const rows = list.map((r, i) => {
+    if (i === 0) return null;
+    const d = describeImpact(r);
+    const claim = savingClaim(best, r);
+    if (claim && claim.claim === 'percent') {
+      const floor = d.floor;
+      const ratio = floor ? d.lowWh / b.highWh : d.likelyWh / b.likelyWh;
+      const ratioText = formatRatio(floor ? d.lowWh : d.likelyWh, floor ? b.highWh : b.likelyWh);
+      if (ratioText) {
+        const kind = floor ? 'atLeast' : 'times';
+        const lead = floor ? 'at least ' : (b.estimated || d.estimated ? '≈ ' : '');
+        return { kind, ratio, ratioText, text: `${lead}${ratioText} ${name}` };
+      }
+    }
+    if (claim && claim.claim === 'probably') {
+      return { kind: 'overlap', ratio: null, ratioText: null, text: `Probably more than ${name} · ranges overlap` };
+    }
+    if (!b.estimated && !d.estimated && r.energy.wh === best.energy.wh) {
+      return { kind: 'same', ratio: null, ratioText: null, text: `Same as ${name}` };
+    }
+    return { kind: 'overlap', ratio: null, ratioText: null, text: `No clear difference from ${name}` };
+  });
+  const clear = rows.slice(1).every((row) => row.kind === 'times' || row.kind === 'atLeast');
+  rows[0] = { kind: 'greenest', ratio: null, ratioText: null, text: clear ? 'Greenest' : 'Likely greenest' };
+  return rows;
+}
+
 /** A percentage claim's size: "57%", or "at least 54%" from two ranges. */
 function savingPercent(claim) {
   return `${claim.atLeast ? 'at least ' : ''}${claim.percentage}%`;
@@ -1471,6 +1522,7 @@ const PresentModule = {
   recapScopeLine,
   fitLines,
   savingClaim,
+  versusGreenest,
   savingPercent,
   savingPhrase,
   impactOptions,

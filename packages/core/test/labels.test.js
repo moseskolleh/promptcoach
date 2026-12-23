@@ -6,7 +6,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 
 const {
-  ImpactEngine, createConverters, describeImpact, savingClaim, formatWh, formatWhRange, METHOD_CHIPS, aggregateImpacts
+  ImpactEngine, createConverters, describeImpact, savingClaim, versusGreenest, formatWh, formatWhRange, METHOD_CHIPS, aggregateImpacts
 } = require('../src/index');
 const modelsData = require('../src/data/models.json');
 const grids = require('../src/data/grids.json');
@@ -294,4 +294,72 @@ test('a set of impacts reads in one everyday unit per metric, so the rows compar
   // Empty and missing entries.
   assert.deepStrictEqual(conv.forImpacts([]), []);
   assert.deepStrictEqual(conv.forImpacts([null, at('gpt-4o')])[0], null);
+});
+
+test('an amount beside a set reads in the same everyday thing as its rows', () => {
+  const set = engine.compareModels({ modelIds: ['small', 'always'], inputTokens: 100, outputTokens: 300 }).results;
+  const rows = conv.forImpacts(set);
+  // The thing the rows count, without the numbers: "seconds of an LED bulb" -> "an LED bulb".
+  const thingOf = (text) => text.replace(/^(about|at least) /, '').replace(/^.*?\d[\d.,–]* (seconds?|minutes?|hours?|days?) of /, '');
+  const thing = thingOf(rows[0].energy.primary);
+  const small = describeImpact(set[0]).lowWh;
+  // An amount a row could show reads exactly as the rows would.
+  const same = conv.inSharedUnit(set, 'energy', small);
+  assert.strictEqual(same.sameUnit, true);
+  assert.strictEqual(same.secondary, formatWh(small));
+  assert.strictEqual(thingOf(same.primary), thing);
+  // A hundred times the largest figure steps up to a larger unit of the same
+  // thing rather than a count no one can read.
+  const big = describeImpact(set[1]).highWh * 100;
+  const stepped = conv.inSharedUnit(set, 'energy', big);
+  assert.strictEqual(stepped.sameUnit, true, stepped.primary);
+  assert.strictEqual(thingOf(stepped.primary), thing, stepped.primary);
+  assert.ok(Number(/([\d.]+) /.exec(stepped.primary)[1]) < 1000, stepped.primary);
+  assert.strictEqual(stepped.secondary, formatWh(big));
+  // No shared unit, or an amount below one of the thing: its own unit.
+  const alone = conv.inSharedUnit([], 'energy', 42);
+  assert.deepStrictEqual(alone, { ...conv.energy(42), sameUnit: false });
+  const tiny = conv.inSharedUnit(set, 'energy', 1e-6);
+  assert.strictEqual(tiny.sameUnit, false);
+  assert.throws(() => conv.inSharedUnit(set, 'noise', 1), /unknown metric/);
+});
+
+test('each Compare row against the greenest: a multiplier only where the ranges part', () => {
+  const name = (id) => engine.getModel(id).name;
+  // Two measured figures: an exact ratio, no "≈".
+  const measured = engine.compareModels({ modelIds: ['gpt-4o', 'gpt-4o-mini'], inputTokens: 150, outputTokens: 400 }).results;
+  const m = versusGreenest(measured);
+  assert.strictEqual(m[0].kind, 'greenest');
+  assert.strictEqual(m[0].text, 'Greenest');
+  assert.strictEqual(m[1].kind, 'times');
+  assert.ok(Math.abs(m[1].ratio - measured[1].energy.wh / measured[0].energy.wh) < 1e-9);
+  assert.strictEqual(m[1].text, `${m[1].ratioText} ${name('gpt-4o-mini')}`);
+  // Estimates whose ranges part: the likeliest figures' ratio, with "≈".
+  const parted = engine.compareModels({ modelIds: ['small', 'open-thinks'], inputTokens: 100, outputTokens: 300 }).results;
+  assert.strictEqual(savingClaim(parted[0], parted[1]).claim, 'percent');
+  const p = versusGreenest(parted);
+  assert.strictEqual(p[0].text, 'Greenest');
+  assert.strictEqual(p[1].kind, 'times');
+  const d0 = describeImpact(parted[0]);
+  const d1 = describeImpact(parted[1]);
+  assert.ok(Math.abs(p[1].ratio - d1.likelyWh / d0.likelyWh) < 1e-9);
+  assert.match(p[1].text, new RegExp(`^≈ \\d[\\d.]*× ${parted[0].model.name}$`));
+  // Overlapping ranges: no number, and the greenest is only likely.
+  const overlapping = engine.compareModels({ modelIds: ['adaptive', 'plain'], inputTokens: 100, outputTokens: 300 }).results;
+  assert.strictEqual(overlapping[0].model.id, 'plain');
+  assert.strictEqual(savingClaim(overlapping[0], overlapping[1]).claim, 'probably');
+  const o = versusGreenest(overlapping);
+  assert.strictEqual(o[0].text, 'Likely greenest');
+  assert.strictEqual(o[1].kind, 'overlap');
+  assert.strictEqual(o[1].ratio, null);
+  assert.doesNotMatch(o[1].text, /\d×/);
+  // A floor clear of the greenest's top: "at least", from its least.
+  const floors = [at('small', 150, 400), at('always', 150, 400, { multiAgent: true })];
+  assert.strictEqual(describeImpact(floors[1]).floor, true);
+  assert.strictEqual(savingClaim(floors[0], floors[1]).claim, 'percent');
+  const f = versusGreenest(floors);
+  assert.strictEqual(f[1].kind, 'atLeast');
+  assert.ok(Math.abs(f[1].ratio - describeImpact(floors[1]).lowWh / describeImpact(floors[0]).highWh) < 1e-9);
+  assert.match(f[1].text, /^at least \d[\d.]*× small$/);
+  assert.deepStrictEqual(versusGreenest([]), []);
 });
