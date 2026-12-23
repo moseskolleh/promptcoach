@@ -889,6 +889,8 @@ export interface CoachTipRow {
  * tips from the actual energy split when hidden thinking outweighs the visible answer.
  */
 export function coachTips(analysis: unknown, ctx: Record<string, unknown> & { engine: ImpactEngine; outputPinned?: boolean }, text: string): CoachTipRow[];
+/** The prompt needs no model: this device answers it, or a tip points to another app. */
+export function needsNoModel(analysis: unknown): boolean;
 export const TIP_PRIORITY_BANDS: ReadonlyArray<{ priority: 'high' | 'medium' | 'low'; minPercent: number }>;
 
 /** Where an impact's central figure goes, as the coach's energy bar draws it; the shares add up to 1. */
@@ -1044,7 +1046,7 @@ export type RightSizeSuggestion =
   | { kind: 'effort'; targetEffort: string; targetLabel: string; actionLabel: string; claim: SavingClaim | null; topCutPercent: number; headline: string }
   | { kind: 'model'; model: ModelSummary; claim: SavingClaim; headline: string };
 export function rightSizeSuggestion(
-  ctx: QueryInputs & { engine: ImpactEngine; modelId: string; inTokens: number; outTokens: number; taskTypeRaw?: TaskTypeKey }
+  ctx: QueryInputs & { engine: ImpactEngine; modelId: string; inTokens: number; outTokens: number; taskTypeRaw?: TaskTypeKey; /** The prompt needs no model (needsNoModel): no suggestion. */ noModel?: boolean }
 ): RightSizeSuggestion | null;
 
 // ------------------------------------------------------------- calibration.js

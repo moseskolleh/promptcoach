@@ -328,7 +328,10 @@
           outTokens: analysis.outputEstimate.estimated,
           taskTypeRaw: analysis.taskTypeRaw,
           taskMultiplier: analysis.energyMultiplier
-        })
+        }),
+        // Answered on this device, or a job for another app: no advice on
+        // which model to ask or how hard it should think.
+        noModel: Core.needsNoModel(analysis)
       })
       : null;
     const rsEl = $('coach-rightsize');
@@ -452,8 +455,9 @@
     topList.classList.toggle('hidden', rows.length === 0);
     $('tips-title').classList.toggle('hidden', rows.length < 2);
     list.classList.toggle('hidden', rows.length < 2);
-    // An effort tip on top says what the right-size banner would: keep one.
-    if (rows.length && rows[0].tip.kind === 'effort' && state.rightSizeKind === 'effort') {
+    // A tip of the banner's kind says what the banner would, wherever it
+    // ranks: keep one (the web coach's rule).
+    if (state.rightSizeKind && rows.some((r) => r.tip.kind === state.rightSizeKind)) {
       $('coach-rightsize').classList.add('hidden');
     }
   }

@@ -902,11 +902,25 @@
       multiAgent: detectedMultiAgent,
       floorOnly: detectedFloorOnly,
       region: settings.regionKey,
-      embodied: settings.includeEmbodied !== false
+      embodied: settings.includeEmbodied !== false,
+      // Answered on this device, or a job for another app: no advice on
+      // which model to ask or how hard it should think.
+      noModel: Core.needsNoModel(lastAnalysis)
     };
 
+    // The three largest savings, then any other one-click rewrite in a
+    // compact row: the pill's job is fixes you can apply here, and a small
+    // one (trimming courtesy phrases) shouldn't vanish behind advice like
+    // lowering the effort, which only the site's own picker can change.
+    const rows = Core.coachTips(lastAnalysis, tipCtx, getDraftText(inputEl));
+    const top = rows.slice(0, 3);
+    const extraFixes = rows.slice(3).filter((r) => r.action && r.action.kind === 'text');
+    const shownRows = [...top, ...extraFixes];
+
+    // The right-size banner only when no tip shown says the same thing (the
+    // web coach's rule): an effort tip ends with the banner's own sentence.
     const rightSize = Core.rightSizeSuggestion ? Core.rightSizeSuggestion(tipCtx) : null;
-    if (rightSize) {
+    if (rightSize && !shownRows.some((r) => r.tip.kind === rightSize.kind)) {
       const rs = document.createElement('p');
       rs.className = 'epc-rightsize';
       rs.textContent = `⚖️ ${rightSize.headline}`;
@@ -924,15 +938,8 @@
     }
 
     // The three largest savings on this prompt (core coachTips), as the
-    // popup and the web coach rank them.
-    // The three largest savings, then any other one-click rewrite in a
-    // compact row: the pill's job is fixes you can apply here, and a small
-    // one (trimming courtesy phrases) shouldn't vanish behind advice like
-    // lowering the effort, which only the site's own picker can change.
-    const rows = Core.coachTips(lastAnalysis, tipCtx, getDraftText(inputEl));
-    const top = rows.slice(0, 3);
-    const extraFixes = rows.slice(3).filter((r) => r.action && r.action.kind === 'text');
-    for (const row of [...top, ...extraFixes]) {
+    // popup and the web coach rank them, then the extra one-click fixes.
+    for (const row of shownRows) {
       const tip = row.tip;
       const compact = !top.includes(row);
       const tipEl = document.createElement('div');

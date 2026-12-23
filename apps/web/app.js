@@ -976,12 +976,13 @@
 
   function renderRightSize(analysis, rows, answeredHere) {
     const rsEl = $('web-rightsize');
-    const noModel = answeredHere || rows.some((r) => r.tip.kind === 'special_query');
-    const rs = !noModel && EcoPromptCore.rightSizeSuggestion
+    const noModel = answeredHere || EcoPromptCore.needsNoModel(analysis);
+    const rs = EcoPromptCore.rightSizeSuggestion
       ? EcoPromptCore.rightSizeSuggestion({
           engine: state.engine,
           ...coachInputs(analysis),
-          taskTypeRaw: analysis.taskTypeRaw
+          taskTypeRaw: analysis.taskTypeRaw,
+          noModel
         })
       : null;
     const shown = rs && (rs.kind === 'effort' || rs.kind === 'model') && !rows.some((r) => r.tip.kind === rs.kind);

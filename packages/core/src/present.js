@@ -826,6 +826,19 @@ function priorityFor(percent) {
 }
 
 /**
+ * Whether a prompt needs no model at all: the offline solver answers it on
+ * this device (analyzePrompt's outputEstimate.instant), or a tip points to
+ * a calculator, a maps or weather app, or the clock (special_query). Every
+ * surface then leaves out advice on which model to ask and how hard it
+ * should think (coachTips, rightSizeSuggestion's noModel).
+ */
+function needsNoModel(analysis) {
+  if (!analysis) return false;
+  if (analysis.outputEstimate && analysis.outputEstimate.instant) return true;
+  return Array.isArray(analysis.tips) && analysis.tips.some((t) => t.kind === 'special_query');
+}
+
+/**
  * The coach's tips as every surface shows them: each with its one-click
  * action (tipAction), the energy it would save on this prompt where that can
  * be worked out, an impact line from that saving, and a priority that
@@ -839,7 +852,10 @@ function priorityFor(percent) {
  *   advice only    the analyzer's own estimate, kept as it was
  *
  * A model tip with no clearly greener model is dropped: "right-size the
- * model" with nothing to switch to is noise. When hidden thinking outweighs
+ * model" with nothing to switch to is noise. So is a rewrite that would make
+ * this prompt cost more (adding "≤100 words" to "12% of 250" stops this
+ * device answering it). A prompt that needs no model (needsNoModel) gets no
+ * model or effort advice. When hidden thinking outweighs
  * the visible answer, the output-budget tips say so from the actual split
  * instead of "output tokens dominate". A row that saves under 1% carries
  * minor: true, for a surface to fold away.
@@ -856,7 +872,9 @@ function coachTips(analysis, ctx, text) {
   const before = engine ? engine.estimateImpact(impactRequest(ctx)) : null;
   const split = before ? energySplit(before) : null;
   const rows = [];
+  const noModel = needsNoModel(analysis);
   analysis.tips.forEach((tip, order) => {
+    if (noModel && tip.kind === 'model') return;
     const action = tipAction(tip, ctx);
     let savingPercent = Number.isFinite(tip.savingsPercent) ? tip.savingsPercent : 0;
     let computed = false;
@@ -875,6 +893,8 @@ function coachTips(analysis, ctx, text) {
           outTokens: ctx.outputPinned ? ctx.outTokens : rewritten.outputEstimate.estimated,
           taskMultiplier: rewritten.energyMultiplier
         }));
+        // A rewrite that prices higher is no tip, whatever it tidies.
+        if (after && after.energy.wh > before.energy.wh * (1 + 1e-9)) return;
         if (after && before.energy.wh > 0) {
           savingPercent = Math.max(0, Math.round((1 - after.energy.wh / before.energy.wh) * 100));
           computed = true;
@@ -890,8 +910,7 @@ function coachTips(analysis, ctx, text) {
   });
   // A query that shouldn't go to a model at all gets no advice on how hard
   // the model should think.
-  const special = analysis.tips.some((t) => t.kind === 'special_query');
-  const effort = before && !special ? effortSuggestion(engine, ctx, before) : null;
+  const effort = before && !noModel ? effortSuggestion(engine, ctx, before) : null;
   if (effort) rows.push(effortTipRow(effort, analysis.tips.length));
   // Largest saving first; the analyzer's order breaks ties.
   rows.sort((a, b) => (b.savingPercent - a.savingPercent) || (a.order - b.order));
@@ -1216,7 +1235,8 @@ const SMALL_MODEL_TASKS = new Set([
 
 /**
  * Send-time right-size advice (PLAN.md Step 27):
- * - Silent for code, debugging, image, and agentic workflows.
+ * - Silent for code, debugging, image, and agentic workflows, and when
+ *   ctx.noModel is true: the prompt needs no model (needsNoModel).
  * - Suggests a lower effort by the coach's effort-tip rule (effortSuggestion).
  * - Suggests a smaller model on summarization / translation / Q&A (or short
  *   general prompts) using range-honest `savingClaim` (never claiming a
@@ -1224,6 +1244,8 @@ const SMALL_MODEL_TASKS = new Set([
  */
 function rightSizeSuggestion(ctx) {
   if (!ctx || !ctx.engine || !ctx.modelId) return null;
+  // Answered on this device, or not a job for a model (needsNoModel).
+  if (ctx.noModel === true) return null;
   const task = ctx.taskTypeRaw || 'GENERAL';
   if (RIGHT_SIZE_SKIP_TASKS.has(task)) return null;
 
@@ -1517,6 +1539,7 @@ const PresentModule = {
   BUDGET_DIAL_MODES,
   applyBudgetDial,
   rightSizeSuggestion,
+  needsNoModel,
   drawRecapCard,
   formatDateSpan,
   recapScopeLine,

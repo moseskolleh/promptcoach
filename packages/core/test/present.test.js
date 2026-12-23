@@ -317,6 +317,43 @@ test('the output-budget tip says where the energy goes when thinking outweighs t
   assert.ok(rows.some((r) => r.minor), 'the courtesy trim saves under 1% here');
 });
 
+test('no tip makes a prompt cost more; a prompt this device answers gets no model, effort or length advice', () => {
+  const answered = ['12% of 250', 'Convert 100 F to C', '3 feet in cm'];
+  for (const text of answered) {
+    const analysis = core.analyzePrompt(text);
+    assert.strictEqual(analysis.outputEstimate.instant, true, text);
+    assert.strictEqual(core.needsNoModel(analysis), true, text);
+    // "Answer in ≤100 words" would stop the solver answering it.
+    assert.ok(!analysis.tips.some((t) => /^output_budget|^model$/.test(t.kind)), `${text}: ${analysis.tips.map((t) => t.kind)}`);
+  }
+  assert.strictEqual(core.needsNoModel(core.analyzePrompt('How many km is 26.2 miles?')), true, 'special query');
+  assert.strictEqual(core.needsNoModel(core.analyzePrompt(LISBON)), false);
+  assert.strictEqual(core.needsNoModel(null), false);
+
+  for (const modelId of ['claude-sonnet-5-6', 'gpt-6.2-sol', 'gemini-3.5-flash-lite', 'deepseek-v4.1-flash', 'claude-fable-5-2']) {
+    for (const effort of [undefined, 'high']) {
+      for (const text of [...answered, 'Please convert 100 F to C, thanks!', LISBON, PROMPT]) {
+        const extra = effort ? { effort } : {};
+        const { ctx, rows } = tipsFor(text, modelId, extra);
+        const label = `${modelId} ${effort} ${text}`;
+        const before = engine.estimateImpact(core.impactRequest(ctx));
+        for (const row of rows) {
+          if (!row.action || row.action.kind !== 'text') continue;
+          const rewritten = core.analyzePrompt(row.action.apply(text));
+          const after = engine.estimateImpact(core.impactRequest({
+            ...ctx, inTokens: rewritten.tokens, outTokens: rewritten.outputEstimate.estimated, taskMultiplier: rewritten.energyMultiplier
+          }));
+          assert.ok(after.energy.wh <= before.energy.wh * (1 + 1e-9), `${label}: ${row.tip.kind} raises the estimate`);
+        }
+        if (answered.includes(text)) {
+          assert.ok(!rows.some((r) => r.tip.kind === 'model' || r.tip.kind === 'effort'), label);
+          assert.strictEqual(core.rightSizeSuggestion({ ...ctx, noModel: true }), null, label);
+        }
+      }
+    }
+  }
+});
+
 test('saving phrases and the change note', () => {
   assert.strictEqual(core.savingPercent({ percentage: 57, atLeast: false }), '57%');
   assert.strictEqual(core.savingPhrase({ percentage: 54, atLeast: true }), 'at least 54% less energy');

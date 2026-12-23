@@ -132,6 +132,7 @@ export const {
   EFFORT_TIP_MIN_SHARE,
   effortSuggestion,
   coachTips,
+  needsNoModel,
   TIP_PRIORITY_BANDS,
   PROVIDER_MEASUREMENTS,
   providerMeasurementFor,
