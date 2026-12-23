@@ -968,14 +968,21 @@ input[type="range"]::-moz-range-thumb {
   cursor: pointer;
 }
 
+/* Presets sit at their own place on the log-scale track (placeOutputTicks). */
 .slider-scale {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
+  position: relative;
+  height: 2.4rem;
   margin-top: 2px;
 }
 
 .slider-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.25;
   background: none;
   border: none;
   padding: 2px 6px;
@@ -990,6 +997,16 @@ input[type="range"]::-moz-range-thumb {
 .slider-tick:hover {
   color: var(--primary-green);
   background: var(--primary-soft);
+}
+
+.slider-tick span {
+  font-size: 0.66rem;
+  opacity: 0.85;
+}
+
+.slider-tick[aria-pressed="true"] {
+  color: var(--primary-green);
+  font-weight: 600;
 }
 
 /* Segmented Control (IBM Plex Mono, matching moseskolleh.github.io .anatomy-scale) */
@@ -1571,6 +1588,12 @@ input[type="range"]::-moz-range-thumb {
 .seg-fixed { background: var(--text-dim); }
 .seg-input { background: var(--primary-mid); }
 .seg-output { background: var(--primary-green); }
+/* Hidden thinking: hatched, because it is the least certain part. */
+.seg-thinking,
+.dot-thinking {
+  background: repeating-linear-gradient(135deg, var(--primary-green) 0 3px, transparent 3px 6px);
+  box-shadow: inset 0 0 0 1px var(--primary-green);
+}
 
 .breakdown-legend {
   list-style: none;

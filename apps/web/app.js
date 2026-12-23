@@ -71,7 +71,9 @@
   }
 
   const TOKEN_SCALES = {
-    'output-slider': [5, 20000],
+    // 10–10,000 spreads the presets (80, 300, 1,200) to 30%, 49% and 69% of
+    // the track and still reaches a 5,000-word essay.
+    'output-slider': [10, 10000],
     'compare-input-slider': [10, 100000],
     'compare-output-slider': [5, 20000]
   };
@@ -81,6 +83,23 @@
     const tokens = Math.round(lo * Math.pow(hi / lo, Number(position) / 1000));
     $(id).setAttribute('aria-valuetext', `${tokens} tokens`);
     return tokens;
+  }
+
+  /** The answer-length readout and the preset that matches it, if any. */
+  function showOutputTokens(tokens) {
+    $('output-slider-value').textContent = EcoPromptCore.formatCount(tokens);
+    $('output-ticks').querySelectorAll('button[data-tokens]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.tokens) === tokens));
+    });
+  }
+
+  /** Each preset sits where its value is on the slider's log scale. */
+  function placeOutputTicks() {
+    const [lo, hi] = TOKEN_SCALES['output-slider'];
+    $('output-ticks').querySelectorAll('button[data-tokens]').forEach((b) => {
+      const pct = (100 * Math.log(Number(b.dataset.tokens) / lo)) / Math.log(hi / lo);
+      b.style.left = `${pct}%`;
+    });
   }
 
   function setTokenSlider(id, tokens) {
@@ -524,7 +543,13 @@
 
   function setSegmentWidths(impact) {
     const { fixedWh, inputWh, outputWh } = impact.energy.breakdown;
-    const total = Math.max(1e-9, fixedWh + inputWh + outputWh);
+    const visible = fixedWh + inputWh + outputWh;
+    // Hidden thinking: what the engine's central figure adds beyond the
+    // visible answer. For a thinking model it is usually most of the energy,
+    // and the least certain part of the estimate.
+    const thinking = impact.estimate && impact.estimate.rangeOnly ? impact.estimate.thinkingTokens : null;
+    const thinkingWh = thinking ? Math.max(0, impact.energy.wh - visible) : 0;
+    const total = Math.max(1e-9, visible + thinkingWh);
     const pct = (x) => `${Math.max(0, (x / total) * 100)}%`;
     const label = impact.estimate
       ? (x) => `${Math.round(Math.max(0, (x / total) * 100))}%`
@@ -532,17 +557,25 @@
     $('bar-fixed').style.width = pct(fixedWh);
     $('bar-input').style.width = pct(inputWh);
     $('bar-output').style.width = pct(outputWh);
+    $('bar-thinking').style.width = pct(thinkingWh);
     $('legend-fixed').textContent = label(fixedWh);
     $('legend-input').textContent = label(inputWh);
     $('legend-output').textContent = label(outputWh);
-    const thinking = impact.estimate && impact.estimate.rangeOnly ? impact.estimate.thinkingTokens : null;
+    $('legend-thinking').textContent = thinkingWh > 0 ? `${label(thinkingWh)} (estimated)` : '';
+    $('legend-thinking-item').classList.toggle('hidden', !(thinkingWh > 0));
     const n = EcoPromptCore.formatCount;
-    $('breakdown-note').textContent = thinking
-      ? `visible answer only · thinking adds ${thinking.lowTokens > 0 ? `${n(thinking.lowTokens)}–` : 'up to '}${n(thinking.highTokens)} hidden tokens`
-      : 'output tokens dominate';
+    const hidden = thinking
+      ? `${thinking.lowTokens > 0 ? `${n(thinking.lowTokens)}–` : 'up to '}${n(thinking.highTokens)} hidden tokens`
+      : '';
+    $('breakdown-note').textContent = !thinking
+      ? 'output tokens dominate'
+      : thinkingWh > visible
+        ? `hidden thinking dominates · ${hidden}`
+        : `thinking adds ${hidden}`;
     $('energy-breakdown-bar').setAttribute(
       'aria-label',
-      `Energy breakdown${thinking ? ' of the visible answer' : ''}: fixed ${label(fixedWh)}, input ${label(inputWh)}, output ${label(outputWh)}`
+      `Energy breakdown: fixed ${label(fixedWh)}, input ${label(inputWh)}, output ${label(outputWh)}` +
+      (thinkingWh > 0 ? `, hidden thinking ${label(thinkingWh)} (estimated)` : '')
     );
   }
 
@@ -675,7 +708,7 @@
     if (!state.outputTouched) {
       state.outputTokens = Math.max(1, Math.round(analysis.outputEstimate.estimated));
       setTokenSlider('output-slider', state.outputTokens);
-      $('output-slider-value').textContent = String(state.outputTokens);
+      showOutputTokens(state.outputTokens);
     }
 
     const impact = coachImpact(analysis, {
@@ -929,7 +962,7 @@
     if (state.outputTouched) {
       state.outputTokens = clean.outTokens;
       setTokenSlider('output-slider', clean.outTokens);
-      $('output-slider-value').textContent = String(clean.outTokens);
+      showOutputTokens(clean.outTokens);
     }
     syncReasoningControl();
     updateCoach();
@@ -1040,10 +1073,11 @@
     });
 
     const slider = $('output-slider');
+    placeOutputTicks();
     slider.addEventListener('input', () => {
       state.outputTouched = true;
       state.outputTokens = sliderToTokens('output-slider', slider.value);
-      $('output-slider-value').textContent = String(state.outputTokens);
+      showOutputTokens(state.outputTokens);
       paintSlider(slider);
       updateCoachDebounced();
     });
@@ -1054,7 +1088,7 @@
       state.outputTouched = true;
       state.outputTokens = Number(tick.dataset.tokens);
       setTokenSlider('output-slider', state.outputTokens);
-      $('output-slider-value').textContent = String(state.outputTokens);
+      showOutputTokens(state.outputTokens);
       updateCoach();
     });
 
