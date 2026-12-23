@@ -115,7 +115,9 @@
   }
 
   function popupInputs(extra = {}) {
-    const effort = $('effort-select').value || state.settings.reasoningEffort || undefined;
+    // The select starts from the saved setting (init), so its value is the
+    // choice: '' is "Model's default effort", not a gap to fill.
+    const effort = $('effort-select').value || undefined;
     return {
       effort,
       // A thinking level chosen for a model with a thinking switch means the
@@ -1018,8 +1020,10 @@
     state.conv = bundled.converters;
     state.models = state.engine.listModels();
 
-    $('effort-select').value = session.effort || settings.reasoningEffort;
-    if (!$('effort-select').value) $('effort-select').value = 'standard';
+    // A choice made in this browser session wins, '' (the model's default)
+    // included; otherwise the saved setting. A value the select doesn't offer
+    // reads as '', the model's default.
+    $('effort-select').value = typeof session.effort === 'string' ? session.effort : (settings.reasoningEffort || '');
     refreshQuickGrades();
 
     populateModelSelect();
