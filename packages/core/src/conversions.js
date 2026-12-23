@@ -53,18 +53,28 @@ function pickEquivalent(value, items) {
  * "43–1080 seconds"; of the units that fit, the centre nearest ~3 wins.
  */
 function pickRangeLabel(low, high, items) {
-  let best = null;
-  for (const item of items) {
-    const nLow = low / item.perUnit;
-    const nHigh = high / item.perUnit;
-    if (nLow < Math.max(1, item.min ?? 1)) continue;
-    if (item.max !== undefined && nHigh > item.max) continue;
-    const label = rangeLabel(item, nLow, nHigh);
-    if (!label) continue;
-    const distance = Math.abs(Math.log10(Math.sqrt(nLow * nHigh)) - Math.log10(3));
-    if (!best || distance < best.distance) best = { label, distance };
+  // First, a unit that suits both ends. A range too wide for any unit's
+  // comfortable span still reads in one unit, the largest whose low end
+  // counts at least one: "12–6,014 seconds of an LED bulb" can be compared
+  // end to end, "between 12 seconds of an LED bulb and 2 minutes of laptop
+  // use" can't.
+  for (const withinMax of [true, false]) {
+    let best = null;
+    for (const item of items) {
+      const nLow = low / item.perUnit;
+      const nHigh = high / item.perUnit;
+      if (nLow < Math.max(1, item.min ?? 1)) continue;
+      if (withinMax && item.max !== undefined && nHigh > item.max) continue;
+      const label = rangeLabel(item, nLow, nHigh);
+      if (!label) continue;
+      const distance = withinMax
+        ? Math.abs(Math.log10(Math.sqrt(nLow * nHigh)) - Math.log10(3))
+        : Math.log10(nHigh);
+      if (!best || distance < best.distance) best = { label, distance };
+    }
+    if (best) return best.label;
   }
-  return best ? best.label : null;
+  return null;
 }
 
 /**
@@ -81,7 +91,9 @@ function rangeLabel(item, nLow, nHigh) {
     if (!at) continue;
     if (lo === hi) return text;
     const start = at.index + at[1].length;
-    return `${text.slice(0, start)}${lo}–${hi}${text.slice(start + hi.length)}`;
+    // Thousands separators past 999 ("6,014"), as every other count reads.
+    const sep = (x) => (Number(x) >= 1000 ? presentation().formatCount(Number(x)) : x);
+    return `${text.slice(0, start)}${sep(lo)}–${sep(hi)}${text.slice(start + hi.length)}`;
   }
   return null;
 }

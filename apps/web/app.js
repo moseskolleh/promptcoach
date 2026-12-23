@@ -113,6 +113,7 @@
   function paintGrade(node, desc, textNode = node) {
     textNode.textContent = desc.gradeText;
     node.dataset.grade = desc.gradeLow;
+    node.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow;
     node.classList.toggle('is-span', desc.gradeText.length > 1);
     if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) {
       node.dataset.span = 'true';

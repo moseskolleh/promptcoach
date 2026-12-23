@@ -811,6 +811,7 @@
     grade.className = 'epc-card-grade';
     grade.textContent = desc.gradeText;
     grade.dataset.grade = desc.gradeLow || '';
+    grade.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow || '';
     if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) grade.dataset.span = 'true';
     grade.title = desc.gradeLabel;
     const title = document.createElement('span');
@@ -1018,10 +1019,12 @@
     el.style.background = '';
     if (!desc) {
       delete el.dataset.grade;
+      delete el.dataset.gradeHigh;
       delete el.dataset.span;
       return;
     }
     el.dataset.grade = desc.gradeLow || '';
+    el.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow || '';
     if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) el.dataset.span = 'true';
     else delete el.dataset.span;
   }
