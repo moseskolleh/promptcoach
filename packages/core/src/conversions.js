@@ -325,9 +325,10 @@ function createConverters(equivalents) {
 
   /**
    * Narrative summary for aggregated totals (dashboard / weekly recap), e.g.
-   * "Your 142 queries this week used the energy of boiling 3.1 kettles…"
+   * "Your 142 queries this week used the energy of boiling 3.1 kettles…".
+   * With { team: true }, a team's: "Your team's 480 queries used…".
    */
-  function forTotals(totals, periodLabel) {
+  function forTotals(totals, periodLabel, opts = {}) {
     // With an estimate among them, the totals are a range too.
     const r = totals.range;
     const e = r ? energyRange(r.lowWh, r.highWh) : energy(totals.energyWh);
@@ -338,7 +339,7 @@ function createConverters(equivalents) {
       water: w,
       carbon: c,
       sentence:
-        `Your ${totals.queries} ${plural(totals.queries, 'query', 'queries')}` +
+        `${opts && opts.team ? 'Your team\'s' : 'Your'} ${presentation().formatCount(totals.queries)} ${plural(totals.queries, 'query', 'queries')}` +
         (periodLabel ? ` ${periodLabel}` : '') +
         ` used the energy of ${e.primary} (${e.secondary}), ` +
         `the water of ${w.primary} (${w.secondary}), ` +

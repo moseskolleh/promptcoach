@@ -884,6 +884,7 @@ async function main() {
         assert.strictEqual(rollupCheck.hiddenAt3, true);
         assert.match(rollupCheck.summaryAt3, /3 contributors/);
         assert.match(rollupCheck.summaryAt3, /Avoided/);
+        assert.match(rollupCheck.summaryAt3, /Your team's \d+ queries used the energy of /);
         assert.strictEqual(rollupCheck.visibleAt5, true);
         assert.strictEqual(rollupCheck.rowsAt5, 5);
       } finally {

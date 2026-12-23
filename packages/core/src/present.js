@@ -1216,9 +1216,127 @@ function rightSizeSuggestion(ctx) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// The recap share card (PLAN.md Step 46)
+// ---------------------------------------------------------------------------
+
+const RECAP_FONT = 'system-ui, -apple-system, Segoe UI, sans-serif';
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A date as UTC calendar parts, from "2026-11-20", a Date or a timestamp; null otherwise. */
+function calendarDay(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const d = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T00:00:00Z`)
+    : new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return { day: d.getUTCDate(), month: d.getUTCMonth(), year: d.getUTCFullYear() };
+}
+
+/**
+ * A period as people write it: "20 Nov 2026", "1–20 Nov 2026",
+ * "28 Oct – 3 Nov 2026", "28 Dec 2026 – 3 Jan 2027". Either end alone is
+ * that day; neither is ''.
+ */
+function formatDateSpan(from, to) {
+  const a = calendarDay(from);
+  const b = calendarDay(to);
+  const day = (x) => `${x.day} ${MONTHS[x.month]} ${x.year}`;
+  if (!a || !b) return a ? day(a) : b ? day(b) : '';
+  if (a.year === b.year && a.month === b.month) {
+    return a.day === b.day ? day(a) : `${a.day}–${b.day} ${MONTHS[a.month]} ${a.year}`;
+  }
+  if (a.year === b.year) return `${a.day} ${MONTHS[a.month]} – ${day(b)}`;
+  return `${day(a)} – ${day(b)}`;
+}
+
+/**
+ * The recap's period-and-scope line, "1–20 Nov 2026 · 6 contributors ·
+ * estimates", or '' when the data has neither a date range nor more than
+ * one contributor.
+ */
+function recapScopeLine({ fromDate = null, toDate = null, contributors = null } = {}) {
+  const parts = [];
+  const period = formatDateSpan(fromDate, toDate);
+  if (period) parts.push(period);
+  if (Number.isFinite(contributors) && contributors > 1) parts.push(`${formatCount(contributors)} contributors`);
+  if (!parts.length) return '';
+  parts.push('estimates');
+  return parts.join(' · ');
+}
+
+/** Text width in the canvas's current font; an estimate from the font size where measureText is missing. */
+function textWidth(ctx, text) {
+  if (typeof ctx.measureText === 'function') {
+    const m = ctx.measureText(text);
+    if (m && Number.isFinite(m.width)) return m.width;
+  }
+  const px = Number((/(\d+(?:\.\d+)?)px/.exec(String(ctx.font)) || [])[1]) || 16;
+  return String(text).length * px * 0.56;
+}
+
+/** A line cut to fit with "…": after the last whole word that fits, or mid-word for one word too long. */
+function withEllipsis(ctx, line, maxWidth) {
+  const words = line.split(' ');
+  while (words.length > 1 && textWidth(ctx, `${words.join(' ')}…`) > maxWidth) words.pop();
+  let out = words.join(' ');
+  while (out.length > 1 && textWidth(ctx, `${out}…`) > maxWidth) out = out.slice(0, -1);
+  // No dangling "(", "·", comma or full stop before the ellipsis.
+  return `${out.replace(/[\s,;:.·–—(]+$/, '')}…`;
+}
+
+/**
+ * Text broken at word boundaries into at most maxLines lines no wider than
+ * maxWidth; what doesn't fit ends the last line with "…" at a word boundary.
+ */
+function fitLines(ctx, text, maxWidth, maxLines = 1) {
+  const raw = String(text === null || text === undefined ? '' : text).trim().split(/\s+/).filter(Boolean);
+  // A figure keeps its short unit on the same line: "5.4 km", "(2.52 kWh),".
+  const words = [];
+  for (const w of raw) {
+    if (words.length && /\d$/.test(words[words.length - 1]) && /^[A-Za-z%°₂]{1,4}[),.;:]*$/.test(w)) words[words.length - 1] += ` ${w}`;
+    else words.push(w);
+  }
+  const lines = [];
+  let line = '';
+  let i = 0;
+  while (i < words.length && lines.length < maxLines) {
+    const next = line ? `${line} ${words[i]}` : words[i];
+    if (textWidth(ctx, next) <= maxWidth) {
+      line = next;
+      i += 1;
+      continue;
+    }
+    if (!line) {
+      // One word wider than a whole line.
+      line = words[i];
+      i += 1;
+    }
+    lines.push(textWidth(ctx, line) > maxWidth ? withEllipsis(ctx, line, maxWidth) : line);
+    line = '';
+  }
+  if (line && lines.length < maxLines) lines.push(line);
+  if (i < words.length && lines.length) {
+    const last = lines.length - 1;
+    if (!lines[last].endsWith('…')) lines[last] = withEllipsis(ctx, `${lines[last]} ${words[i]}`, maxWidth);
+  }
+  return lines;
+}
+
+/** Draw fitLines' lines from baseline y, one line-height apart; returns how many were drawn. */
+function drawLines(ctx, text, x, y, maxWidth, maxLines, lineHeight) {
+  const lines = fitLines(ctx, text, maxWidth, maxLines);
+  lines.forEach((l, k) => ctx.fillText(l, x, y + k * lineHeight));
+  return lines.length;
+}
+
 /**
  * Render a 1200x630 recap share card onto a 2D `<canvas>` and return its PNG
  * data URL (PLAN.md Step 46). Zero network requests, zero external fonts.
+ * Text is measured and wrapped (at most two lines where there is room) and
+ * cut at a word boundary with "…", never mid-word. With fromDate / toDate
+ * (mergeTeamFiles' range) or more than one contributor, a period-and-scope
+ * line ("1–20 Nov 2026 · 6 contributors · estimates") says what it covers.
  */
 function drawRecapCard(canvas, {
   title = 'Weekly AI Footprint Recap',
@@ -1230,13 +1348,17 @@ function drawRecapCard(canvas, {
   waterSecondary = '',
   carbonPrimary = '',
   carbonSecondary = '',
-  savingsLine = ''
+  savingsLine = '',
+  fromDate = null,
+  toDate = null,
+  contributors = null
 } = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') return null;
   canvas.width = 1200;
   canvas.height = 630;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
+  const font = (weight, px) => `${weight} ${px}px ${RECAP_FONT}`;
 
   ctx.fillStyle = '#0B1120';
   ctx.fillRect(0, 0, 1200, 630);
@@ -1247,17 +1369,30 @@ function drawRecapCard(canvas, {
 
   ctx.fillStyle = '#10B981';
   ctx.fillRect(56, 56, 14, 14);
-  ctx.font = '700 20px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.fillText('ECOPROMPT COACH · LOCAL IMPACT RECAP', 82, 70);
+  ctx.font = font(700, 20);
+  const brand = 'ECOPROMPT COACH · LOCAL IMPACT RECAP';
+  ctx.fillText(brand, 82, 70);
+  const brandEnd = 82 + textWidth(ctx, brand);
+
+  // What the recap covers, right-aligned on the brand row.
+  const scope = recapScopeLine({ fromDate, toDate, contributors });
+  if (scope) {
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = font(500, 18);
+    const [line] = fitLines(ctx, scope, Math.max(200, 1144 - brandEnd - 32), 1);
+    ctx.textAlign = 'right';
+    ctx.fillText(line, 1144, 70);
+    ctx.textAlign = 'left';
+  }
 
   ctx.fillStyle = '#F8FAFC';
-  ctx.font = '800 40px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.fillText(String(title).slice(0, 52), 56, 132);
+  ctx.font = font(800, 40);
+  drawLines(ctx, title, 56, 128, 1088, 1, 44);
 
   if (subtitle) {
     ctx.fillStyle = '#94A3B8';
-    ctx.font = '500 22px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(String(subtitle).slice(0, 88), 56, 172);
+    ctx.font = font(500, 22);
+    drawLines(ctx, subtitle, 56, 166, 1088, 2, 28);
   }
 
   const cards = [
@@ -1267,35 +1402,41 @@ function drawRecapCard(canvas, {
     { label: 'CARBON', p: carbonPrimary || '0 g CO₂e', s: carbonSecondary || '', accent: '#A78BFA' }
   ];
 
+  // The everyday figure takes up to three lines; the technical figures sit
+  // on one baseline under the tallest, two lines where the tiles have room.
+  ctx.font = font(800, 24);
+  const tallest = Math.max(1, ...cards.map((c) => fitLines(ctx, c.p, 218, 3).length));
   cards.forEach((c, idx) => {
     const x = 56 + idx * 276;
-    const y = 216;
+    const y = 222;
     const w = 258;
-    const h = 230;
+    const h = 226;
+    const inner = w - 40;
     ctx.fillStyle = '#111C33';
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = c.accent;
     ctx.fillRect(x, y, w, 6);
-    ctx.font = '700 16px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(c.label, x + 20, y + 40);
+    ctx.font = font(700, 16);
+    ctx.fillText(c.label, x + 20, y + 38);
     ctx.fillStyle = '#F8FAFC';
-    ctx.font = '800 24px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(String(c.p).slice(0, 22), x + 20, y + 104);
+    ctx.font = font(800, 24);
+    drawLines(ctx, c.p, x + 20, y + 82, inner, 3, 30);
+    const sy = y + 82 + tallest * 30 + 16;
     ctx.fillStyle = '#94A3B8';
-    ctx.font = '500 18px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(String(c.s).slice(0, 26), x + 20, y + 148);
+    ctx.font = font(500, 18);
+    drawLines(ctx, c.s, x + 20, sy, inner, sy + 24 <= y + h - 12 ? 2 : 1, 24);
   });
 
   if (savingsLine) {
     ctx.fillStyle = '#064E3B';
     ctx.fillRect(56, 474, 1088, 54);
     ctx.fillStyle = '#A7F3D0';
-    ctx.font = '700 21px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(`🌱 ${String(savingsLine).slice(0, 86)}`, 76, 509);
+    ctx.font = font(700, 21);
+    drawLines(ctx, `🌱 ${savingsLine}`, 76, 509, 1048, 1, 26);
   }
 
   ctx.fillStyle = '#64748B';
-  ctx.font = '500 17px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.font = font(500, 17);
   ctx.fillText('100% client-side · zero prompt text stored · moseskolleh.github.io/promptcoach', 56, 574);
 
   return typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/png') : null;
@@ -1326,6 +1467,9 @@ const PresentModule = {
   applyBudgetDial,
   rightSizeSuggestion,
   drawRecapCard,
+  formatDateSpan,
+  recapScopeLine,
+  fitLines,
   savingClaim,
   savingPercent,
   savingPhrase,

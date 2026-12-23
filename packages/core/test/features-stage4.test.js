@@ -209,3 +209,80 @@ test('Steps 44 & 46: grade badges meet WCAG AA >= 4.5:1 with #0B1120 ink, GRADE_
   assert.ok(texts.some((t) => t.includes('Weekly AI Footprint Recap')));
   assert.ok(texts.some((t) => t.includes("You've avoided 1.5 phone charges")));
 });
+
+test('Step 46: the recap card wraps by measured width, ends at a word with "…", and says what it covers', () => {
+  // A canvas whose text is 0.5em per character, with every draw recorded.
+  function measuringCanvas() {
+    const draws = [];
+    const ctx = {
+      fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: 'left',
+      fillRect: () => {}, strokeRect: () => {},
+      measureText(t) { return { width: String(t).length * Number(/(\d+)px/.exec(this.font)[1]) * 0.5 }; },
+      fillText(t, x, y) { draws.push({ text: String(t), x, y, font: this.font, align: this.textAlign, width: this.measureText(t).width }); }
+    };
+    return { canvas: { width: 0, height: 0, getContext: () => ctx, toDataURL: () => 'data:image/png;base64,X' }, draws };
+  }
+  const subtitle = "Your team's 480 queries used the energy of boiling 22.9 kettles of water (2.52 kWh), the water of 1.5 toilet flushes (9.00 L), and emitted as much CO₂ as driving a car 5.3 km (900 g CO₂e).";
+  const { canvas, draws } = measuringCanvas();
+  core.drawRecapCard(canvas, {
+    title: 'Team AI Footprint (6 members)',
+    subtitle,
+    queries: 480,
+    energyPrimary: 'boiling 22.9 kettles of water',
+    energySecondary: '2.52 kWh',
+    waterPrimary: '1.5 toilet flushes',
+    waterSecondary: '9.00 L',
+    carbonPrimary: 'driving a car 5.3 km',
+    carbonSecondary: '900 g CO₂e',
+    savingsLine: 'Avoided 2 kettle boils (220 Wh)',
+    fromDate: '2026-11-01',
+    toDate: '2026-11-20',
+    contributors: 6
+  });
+  // The whole sentence fits on two measured lines, where slicing cut it at
+  // "(2.52 kW".
+  const sub = draws.filter((d) => d.font.includes('22px'));
+  assert.strictEqual(sub.length, 2);
+  assert.strictEqual(`${sub[0].text} ${sub[1].text}`, subtitle);
+  // Longer than two lines: the second ends at a word boundary with "…".
+  const longer = `${subtitle} That is about the same as last week, and a little under the month before.`;
+  const more = measuringCanvas();
+  core.drawRecapCard(more.canvas, { title: 'Team', subtitle: longer, queries: 1 });
+  const cut = more.draws.filter((d) => d.font.includes('22px'));
+  assert.strictEqual(cut.length, 2);
+  assert.ok(cut[1].text.endsWith('…'), cut[1].text);
+  const shown = `${cut[0].text} ${cut[1].text.slice(0, -1)}`;
+  assert.ok(longer.startsWith(shown), shown);
+  assert.match(longer.charAt(shown.length), /[\s(,]/, 'cut at a word boundary');
+  // Card figures wrap instead of losing letters: "boiling 22.9 kettles o" is gone.
+  const big = draws.filter((d) => d.font.includes('800 24px')).map((d) => d.text);
+  assert.ok(!big.some((t) => /kettles o$/.test(t)));
+  assert.strictEqual(big.filter((t) => /boiling|kettles/.test(t)).join(' '), 'boiling 22.9 kettles of water');
+  // Every line fits where it is drawn: 1088px across the card, 218px in a tile.
+  for (const d of draws) {
+    if (d.font.includes('800 24px') || (d.font.includes('500 18px') && d.align === 'left')) assert.ok(d.width <= 218, d.text);
+    else assert.ok(d.width <= 1088, d.text);
+  }
+  // The period and scope, right-aligned on the brand row.
+  const scope = draws.find((d) => d.align === 'right');
+  assert.strictEqual(scope.text, '1–20 Nov 2026 · 6 contributors · estimates');
+  assert.strictEqual(scope.x, 1144);
+  // Without a range or a team there is no scope line.
+  const solo = measuringCanvas();
+  core.drawRecapCard(solo.canvas, { title: 'My AI Footprint (this week)', subtitle: 'Your 14 queries this week used …', queries: 14 });
+  assert.ok(!solo.draws.some((d) => d.align === 'right'));
+  assert.strictEqual(core.recapScopeLine({ contributors: 1 }), '');
+  assert.strictEqual(core.formatDateSpan('2026-10-28', '2026-11-03'), '28 Oct – 3 Nov 2026');
+  assert.strictEqual(core.formatDateSpan('2026-12-28', '2027-01-03'), '28 Dec 2026 – 3 Jan 2027');
+  assert.strictEqual(core.formatDateSpan('2026-11-20', '2026-11-20'), '20 Nov 2026');
+  // fitLines on its own: one word too wide for a line is cut with "…".
+  const { canvas: c2 } = measuringCanvas();
+  const ctx2 = c2.getContext();
+  ctx2.font = '500 10px x';
+  assert.deepStrictEqual(core.fitLines(ctx2, 'aaaa bbbb cccc', 45, 2), ['aaaa bbbb', 'cccc']);
+  assert.deepStrictEqual(core.fitLines(ctx2, 'aaaa bbbb cccc dddd', 45, 1), ['aaaa…']);
+  assert.deepStrictEqual(core.fitLines(ctx2, 'supercalifragilistic', 45, 1), ['supercal…']);
+  // A team's sentence reads as the team's.
+  const { converters } = core.createDefaultEngine();
+  assert.match(converters.forTotals({ queries: 480, energyWh: 2520, waterMl: 9000, carbonG: 900 }, null, { team: true }).sentence, /^Your team's 480 queries used the energy of /);
+});

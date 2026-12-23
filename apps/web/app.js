@@ -2164,7 +2164,7 @@
     const hashNote = invalidHashes
       ? ` · ⚠️ ${invalidHashes} file(s) had a modified content hash`
       : ' · ✓ SHA-256 content hashes verified';
-    const narrative = state.conv.forTotals(merged.totals, merged.contributors === 1 ? 'across your history' : 'for your team');
+    const narrative = teamNarrative(merged);
     const savingsNote = merged.savingsWh > 0
       ? ` · 🌱 Avoided ${state.conv.energy(merged.savingsWh).primary}`
       : '';
@@ -2284,14 +2284,24 @@
     showToast('Rollup CSV exported');
   }
 
+  /** "Your team's 480 queries used …", or "Your 120 queries across your history used …" for one file. */
+  function teamNarrative(merged) {
+    return merged.contributors === 1
+      ? state.conv.forTotals(merged.totals, 'across your history')
+      : state.conv.forTotals(merged.totals, null, { team: true });
+  }
+
   function exportTeamPng() {
     if (!state.teamFiles.length || !EcoPromptCore.drawRecapCard) return;
     const merged = EcoPromptCore.mergeTeamFiles(state.teamFiles);
-    const narrative = state.conv.forTotals(merged.totals, merged.contributors === 1 ? 'across your history' : 'for your team');
+    const narrative = teamNarrative(merged);
     const canvas = document.createElement('canvas');
     EcoPromptCore.drawRecapCard(canvas, {
       title: merged.contributors === 1 ? 'Personal AI Footprint Recap' : `Team AI Footprint (${merged.contributors} members)`,
       subtitle: narrative.sentence,
+      fromDate: merged.fromDate,
+      toDate: merged.toDate,
+      contributors: merged.contributors,
       queries: merged.totals.queries,
       energyPrimary: narrative.energy.primary,
       energySecondary: narrative.energy.secondary,

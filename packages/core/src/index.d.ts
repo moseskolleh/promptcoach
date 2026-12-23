@@ -641,7 +641,8 @@ export interface Converters {
    * every row. A null impact gives null.
    */
   forImpacts(impacts: Array<Impact | null>): Array<{ energy: Relatable; water: Relatable; carbon: Relatable } | null>;
-  forTotals(totals: Totals, periodLabel?: string): { energy: Relatable; water: Relatable; carbon: Relatable; sentence: string };
+  /** "Your 142 queries this week used …"; with { team: true }, "Your team's 480 queries used …". */
+  forTotals(totals: Totals, periodLabel?: string | null, opts?: { team?: boolean }): { energy: Relatable; water: Relatable; carbon: Relatable; sentence: string };
   factors: Record<string, number>;
 }
 
@@ -1153,7 +1154,29 @@ export function evaluateWeeklyGoal(
   weekEnergyWh: number,
   goalKey?: string
 ): { active: boolean; goalKey: string; label: string; limitWh: number | null; usedWh: number; pct: number; withinGoal: boolean; headline: string | null };
-export function drawRecapCard(canvas: unknown, opts?: Record<string, unknown>): string | null;
+export function drawRecapCard(canvas: unknown, opts?: {
+  title?: string;
+  subtitle?: string;
+  queries?: number;
+  energyPrimary?: string;
+  energySecondary?: string;
+  waterPrimary?: string;
+  waterSecondary?: string;
+  carbonPrimary?: string;
+  carbonSecondary?: string;
+  savingsLine?: string;
+  /** The period covered (mergeTeamFiles' fromDate / toDate): "2026-11-01", a Date or a timestamp. */
+  fromDate?: string | number | Date | null;
+  toDate?: string | number | Date | null;
+  /** More than one adds "6 contributors" to the scope line. */
+  contributors?: number | null;
+}): string | null;
+/** "20 Nov 2026", "1–20 Nov 2026", "28 Oct – 3 Nov 2026", "28 Dec 2026 – 3 Jan 2027"; '' with neither end. */
+export function formatDateSpan(from?: string | number | Date | null, to?: string | number | Date | null): string;
+/** The recap's period-and-scope line: "1–20 Nov 2026 · 6 contributors · estimates", or ''. */
+export function recapScopeLine(scope?: { fromDate?: string | number | Date | null; toDate?: string | number | Date | null; contributors?: number | null }): string;
+/** Text broken at word boundaries into at most maxLines lines no wider than maxWidth (ctx.measureText); the rest ends in "…". */
+export function fitLines(ctx: { font: string; measureText?(text: string): { width: number } }, text: string, maxWidth: number, maxLines?: number): string[];
 
 // --------------------------------------------------------------------- entry
 
