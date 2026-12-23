@@ -715,8 +715,8 @@
   function switchModelAction(model, toast) {
     const prev = { modelId: state.modelId, effort: state.reasoningEffort };
     const prevName = state.engine.getModel(prev.modelId).name;
-    // A model's own default effort, as when it is picked from the list.
-    selectModel(model.id, null);
+    // The effort stays as it was: the tip's saving was worked out at it.
+    selectModel(model.id, prev.effort);
     showToast(toast, {
       label: 'Undo',
       onClick: () => {
@@ -924,11 +924,6 @@
     });
   }
 
-  /**
-   * The grade row: the badge, the A–E strip under it (the grades the
-   * estimate spans filled, the provider's measured median marked), the
-   * likeliest figure as the headline and the full range under it.
-   */
   /** What a query answered on this device costs: 0 Wh, as a grade description. */
   function zeroGrade() {
     const g = state.engine.gradeFor(0).grade;
@@ -942,6 +937,12 @@
     return `${desc.likelyText} (${desc.rangeText})`;
   }
 
+  /**
+   * The grade row: the badge, the A–E strip under it (the grades the
+   * estimate spans filled, the provider's measured median marked), the
+   * likeliest figure as the headline and the full range under it. An
+   * answer from the offline solver (instant) shows its 0 Wh instead.
+   */
   function renderGrade(impact, desc, measured, instant = null) {
     const shown = instant ? zeroGrade() : desc;
     paintGrade($('grade-badge'), shown, $('grade-letter'));
@@ -1251,7 +1252,13 @@
   const EDITING_FIELDS = 'select, input[type="range"], textarea';
   let editingField = false;
 
+  // Which way the result is, for the bar's arrow on a phone.
+  function pointStickyArrow() {
+    $('sticky-pill').classList.toggle('result-below', $('coach-results').getBoundingClientRect().top > 0);
+  }
+
   function showStickyPill(show) {
+    if (show) pointStickyArrow();
     $('sticky-pill').classList.toggle('hidden', !show);
     document.documentElement.classList.toggle('has-sticky-pill', show);
   }
@@ -1276,25 +1283,18 @@
   }
 
   function initStickyPill() {
-    document.addEventListener('focusin', (e) => {
-      const editing = !!(e.target.matches && e.target.matches(EDITING_FIELDS));
+    const syncEditing = () => {
+      const active = document.activeElement;
+      const editing = !!(active && active.matches && active.matches(EDITING_FIELDS));
       if (editing !== editingField) {
         editingField = editing;
         updateStickyPill();
       }
-    });
-    document.addEventListener('focusout', () => {
-      // Focus moving to another field arrives as focusin; leaving the page's
-      // fields altogether doesn't, so look once focus has settled.
-      setTimeout(() => {
-        const active = document.activeElement;
-        const editing = !!(active && active.matches && active.matches(EDITING_FIELDS));
-        if (editing !== editingField) {
-          editingField = editing;
-          updateStickyPill();
-        }
-      }, 0);
-    });
+    };
+    document.addEventListener('focusin', syncEditing);
+    // Leaving the page's fields altogether fires no focusin: look again
+    // once focus has settled.
+    document.addEventListener('focusout', () => setTimeout(syncEditing, 0));
     // The hero's "Coach a prompt" lands on the prompt, ready to type, once
     // the page has scrolled there.
     document.querySelectorAll('.hero-ctas a[href="#coach"]').forEach((a) => {
@@ -1306,19 +1306,18 @@
     if (!('IntersectionObserver' in window)) return;
     // The pill appears whenever the footprint itself is off screen, except
     // while a field is being edited (EDITING_FIELDS).
-    // Which way the result is, for the bar's arrow on a phone: kept on
-    // scroll, since a jump can pass the result without crossing it.
+    // The bar's arrow is kept on scroll: a jump can pass the result
+    // without the observer below seeing it cross.
     let arrowFrame = 0;
-    const pointArrow = () => {
-      arrowFrame = 0;
-      $('sticky-pill').classList.toggle('result-below', $('coach-results').getBoundingClientRect().top > 0);
-    };
     window.addEventListener('scroll', () => {
-      if (!arrowFrame && !$('sticky-pill').classList.contains('hidden')) arrowFrame = requestAnimationFrame(pointArrow);
+      if (arrowFrame || $('sticky-pill').classList.contains('hidden')) return;
+      arrowFrame = requestAnimationFrame(() => {
+        arrowFrame = 0;
+        pointStickyArrow();
+      });
     }, { passive: true });
     const observer = new IntersectionObserver((entries) => {
       state.coachInView = entries[entries.length - 1].isIntersecting;
-      pointArrow();
       updateStickyPill();
     }, { rootMargin: '-64px 0px 0px 0px' });
     observer.observe($('coach-results'));
