@@ -3762,6 +3762,7 @@ html:has(.modal-dialog[open]) {
   .slider-tick,
   .toast-action,
   .segmented button,
+  button.info-chip,
   select,
   details > summary,
   .method-summary,
@@ -3776,7 +3777,8 @@ html:has(.modal-dialog[open]) {
   .example-chip,
   .preset-pill,
   .prompt-clear-btn,
-  .toast-action {
+  .toast-action,
+  button.info-chip {
     display: inline-flex;
     align-items: center;
     justify-content: center;
