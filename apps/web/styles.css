@@ -670,6 +670,10 @@ code {
 .engine-missing [data-needs-engine] {
   display: none !important;
 }
+/* Without the examples card, the hero's copy takes the whole width. */
+.engine-missing .hero-inner {
+  grid-template-columns: minmax(0, 1fr);
+}
 
 .status-card {
   max-width: 460px;

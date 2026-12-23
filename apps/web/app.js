@@ -60,7 +60,9 @@
     };
   }
 
-  const {
+  // Core's figure helpers. Bound again once the bundle has run (loadData),
+  // so "Try again" after a failed load brings them in too.
+  let {
     formatWh,
     formatMl,
     formatG,
@@ -226,6 +228,7 @@
 
   async function loadData() {
     if (!window.EcoPromptCore || !EcoPromptCore.createBundledEngine) throw new Error('vendor/core.bundle.js did not load');
+    ({ formatWh, formatMl, formatG, describeImpact, savingClaim, savingPhrase } = EcoPromptCore);
     const { engine, converters } = EcoPromptCore.createBundledEngine();
     state.modelsRaw = EcoPromptCore.data.models;
     referenceImpactCache.clear();
@@ -3507,6 +3510,26 @@
     });
   }
 
+  // "Try again" after the core bundle failed to load: a page never asks
+  // for a failed script again by itself, so this does, with a fresh
+  // address past any cached failure, and starts once it has run (or
+  // failed again, which shows the card again).
+  let bundleRetries = 0;
+  function retryLoad() {
+    if (window.EcoPromptCore && EcoPromptCore.createBundledEngine) {
+      boot();
+      return;
+    }
+    $('app-error').classList.add('hidden');
+    $('app-loading').classList.remove('hidden');
+    const script = document.createElement('script');
+    bundleRetries += 1;
+    script.src = `vendor/core.bundle.js?retry=${bundleRetries}`;
+    script.addEventListener('load', boot, { once: true });
+    script.addEventListener('error', boot, { once: true });
+    document.head.appendChild(script);
+  }
+
   async function boot() {
     // The page's own text is already on screen (the scripts are deferred);
     // only the figures wait for the engine.
@@ -3575,7 +3598,7 @@
     initToastHold();
     initModal();
     registerServiceWorker();
-    $('retry-load').addEventListener('click', boot);
+    $('retry-load').addEventListener('click', retryLoad);
     window.addEventListener('hashchange', () => {
       if (state.engine) applySharedLink();
     });

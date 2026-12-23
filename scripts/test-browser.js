@@ -146,6 +146,8 @@ function connectWs(wsUrl) {
 // While true, the server drops every /demo/ request, as if the network
 // were gone, so the PWA's offline playground page can be tested.
 let demoOffline = false;
+// The core bundle answers 404 while this is set (the page's error state).
+let bundleMissing = false;
 
 function startStaticServer() {
   return new Promise((resolve) => {
@@ -155,6 +157,11 @@ function startStaticServer() {
       let base = path.join(root, 'apps', 'web');
       if (demoOffline && (rel === '/demo' || rel.startsWith('/demo/'))) {
         req.socket.destroy();
+        return;
+      }
+      if (bundleMissing && rel === '/vendor/core.bundle.js') {
+        res.writeHead(404);
+        res.end('Not found');
         return;
       }
       if (rel === '/demo' || rel.startsWith('/demo/')) {
@@ -754,6 +761,30 @@ async function main() {
     });
 
     await run('Web app: Coach + PWA Share Target + A11y + Simulated-run spread + PNG Recap + SVG Eco-Labels + Team Rollup', async () => {
+      // The estimates didn't load: the error card, the page's own text in
+      // one column, and "Try again" fetching the bundle afresh once it's back.
+      bundleMissing = true;
+      try {
+        const broken = await browser.newPage(`http://127.0.0.1:${port}/index.html#get-it`);
+        try {
+          await broken.viewport(1280, 900);
+          await broken.waitFor('!document.getElementById("app-error").classList.contains("hidden")');
+          const down = await broken.evalJs(`(() => ({
+            missing: document.documentElement.classList.contains('engine-missing'),
+            heroColumns: getComputedStyle(document.querySelector('.hero-inner')).gridTemplateColumns.split(' ').length
+          }))()`);
+          assert.deepStrictEqual(down, { missing: true, heroColumns: 1 });
+          bundleMissing = false;
+          await broken.evalJs('document.getElementById("retry-load").click()');
+          await broken.waitFor('document.getElementById("model-select").options.length > 10 && !document.documentElement.classList.contains("engine-missing")');
+          assert.strictEqual(await broken.evalJs('document.getElementById("app-error").classList.contains("hidden")'), true);
+        } finally {
+          await broken.close();
+        }
+      } finally {
+        bundleMissing = false;
+      }
+
       // Step 38: PWA Share Target GET query params pre-fill Coach!
       const page = await browser.newPage(`http://127.0.0.1:${port}/index.html?text=How+many+km+is+26.2+miles%3F`);
       try {
