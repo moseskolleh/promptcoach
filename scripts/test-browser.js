@@ -853,6 +853,32 @@ async function main() {
         assert.strictEqual(headline.median, 'A', "OpenAI's measured median (0.33 Wh) is marked at grade A");
         assert.ok(headline.opened && headline.closed, 'the badge opens and closes the grade bands');
 
+        // The estimate chips are toggletips a keyboard or a tap can open:
+        // each shows why, with a link to the methodology; Escape closes it.
+        const chipTip = await page.evalJs(`(() => {
+          const chips = [...document.querySelectorAll('#grade-chips button.info-chip')];
+          const note = chips.find((c) => c.dataset.kind === 'likely-high');
+          const tip = document.getElementById('estimate-tip');
+          note.focus();
+          note.click();
+          const open = { expanded: note.getAttribute('aria-expanded'), text: document.getElementById('estimate-tip-text').textContent, shown: !tip.classList.contains('hidden') };
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          return {
+            count: chips.length, labels: chips.map((c) => c.textContent), open,
+            link: document.getElementById('estimate-tip-link').getAttribute('href'),
+            closed: tip.classList.contains('hidden') && note.getAttribute('aria-expanded') === 'false',
+            focusBack: document.activeElement === note
+          };
+        })()`);
+        assert.strictEqual(chipTip.count, 2);
+        assert.deepStrictEqual(chipTip.labels, ['Estimate · from similar models', 'Probably an overestimate']);
+        assert.strictEqual(chipTip.open.expanded, 'true');
+        assert.strictEqual(chipTip.open.shown, true);
+        assert.match(chipTip.open.text, /2025 hardware; newer hardware likely costs less/);
+        assert.strictEqual(chipTip.link, '#methodology');
+        assert.strictEqual(chipTip.closed, true);
+        assert.strictEqual(chipTip.focusBack, true);
+
         // What the provider measured: shown beside an OpenAI estimate (the
         // default model), with both ticks and the estimate's band placed on
         // the scale; gone for a model no provider measurement covers.

@@ -840,6 +840,76 @@
       : `${span}.`;
   }
 
+  // The coach's two estimate chips as toggletips: buttons that open a short
+  // note on why, with a link to the methodology. A hover title reached
+  // neither touch nor keyboard users. Made once, so an open note and a
+  // focused chip survive a re-render.
+  const coachChips = { method: null, note: null, open: null };
+
+  /** Why a model is estimated, and from what, in plain words. */
+  function estimateMethodNote(impact) {
+    const est = impact.estimate;
+    if (!est) return '';
+    const inp = est.inputs || {};
+    const lead = 'No lab publishes this model\'s own energy per query, so it is priced';
+    if (est.method === 'active-params') {
+      return `${lead} from its size${inp.activeB ? ` (${inp.activeB} billion parameters at work per token)` : ''}, scaled from open models that published research measured.`;
+    }
+    const n = Array.isArray(inp.members) ? inp.members.length : 0;
+    return `${lead} from published measurements of ${n ? `${n} ` : ''}similar ${inp.tier === 'small' ? 'small' : 'frontier'} models: their middle figure and their spread.`;
+  }
+
+  function estimateChip(kind) {
+    const btn = el('button', 'info-chip');
+    btn.type = 'button';
+    btn.dataset.kind = kind;
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-controls', 'estimate-tip');
+    btn.addEventListener('click', () => toggleEstimateTip(btn));
+    return btn;
+  }
+
+  function toggleEstimateTip(chip) {
+    const opening = coachChips.open !== chip;
+    for (const c of [coachChips.method, coachChips.note]) c.setAttribute('aria-expanded', String(opening && c === chip));
+    coachChips.open = opening ? chip : null;
+    $('estimate-tip-text').textContent = opening ? chip.dataset.tip : '';
+    $('estimate-tip').classList.toggle('hidden', !opening);
+  }
+
+  function closeEstimateTip({ focusChip = false } = {}) {
+    const chip = coachChips.open;
+    if (!chip) return;
+    toggleEstimateTip(chip);
+    if (focusChip) chip.focus();
+  }
+
+  function renderEstimateChips(impact, desc) {
+    const row = $('grade-chips');
+    if (!coachChips.method) {
+      coachChips.method = estimateChip('estimated');
+      coachChips.note = estimateChip('likely-high');
+      row.append(coachChips.method, coachChips.note);
+      // Escape or a tap elsewhere closes the note.
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && coachChips.open) closeEstimateTip({ focusChip: true });
+      });
+      document.addEventListener('click', (e) => {
+        if (coachChips.open && !row.contains(e.target) && !$('estimate-tip').contains(e.target)) closeEstimateTip();
+      });
+    }
+    row.classList.toggle('hidden', !desc.estimated);
+    if (!desc.estimated) {
+      closeEstimateTip();
+      return;
+    }
+    setText(coachChips.method, desc.methodChip);
+    coachChips.method.dataset.tip = estimateMethodNote(impact);
+    setText(coachChips.note, desc.note);
+    coachChips.note.dataset.tip = desc.noteReason || '';
+    if (coachChips.open) setText($('estimate-tip-text'), coachChips.open.dataset.tip);
+  }
+
   function toggleGradeExplain() {
     const badge = $('grade-badge');
     const open = badge.getAttribute('aria-expanded') !== 'true';
@@ -912,10 +982,7 @@
     renderGrade(impact, desc, measured);
     $('grade-summary').textContent =
       `${impact.model.name} · ${analysis.taskType} · ${impact.category} query`;
-    const chipRow = $('grade-chips');
-    clearChildren(chipRow);
-    for (const chip of estimateChips(desc)) chipRow.appendChild(chip);
-    chipRow.classList.toggle('hidden', !desc.estimated);
+    renderEstimateChips(impact, desc);
 
     const rel = state.conv.forImpact(impact);
     $('energy-primary').textContent = rel.energy.primary;

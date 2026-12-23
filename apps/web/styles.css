@@ -1642,6 +1642,37 @@ button.grade-badge {
   cursor: help;
 }
 
+/* The coach's chips are toggletips: each opens a short note on why. */
+button.info-chip {
+  cursor: pointer;
+  line-height: inherit;
+  text-align: left;
+}
+
+button.info-chip[aria-expanded="true"] {
+  border-color: var(--primary-green);
+  color: var(--text-primary);
+}
+
+.estimate-tip {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card-bg-2);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.estimate-tip a {
+  justify-self: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* 3 Recessed Telemetry Readout Wells */
 .metric-cards {
   display: grid;
