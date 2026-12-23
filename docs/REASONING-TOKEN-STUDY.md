@@ -41,6 +41,12 @@ What that does to the product, measured on the engine after the
 None of this is wrong by the methodology's own rules: when unsure, round up
 and show the range. The fix is evidence, and the evidence is cheap.
 
+OpenAI's December 2026 measurement makes the case sharper (METHODOLOGY
+§1.1): 9 in 10 of its July 2026 ChatGPT and Codex queries used under
+2.7 Wh, Codex agent runs included, yet the engine puts any always-thinking
+frontier model at 6.9 Wh or more for a 100-in / 300-out question. The fleet
+figure can't say which models or tokens were behind it; this study can.
+
 ## Questions
 
 1. **Floor.** At their default effort, how many hidden tokens do
@@ -142,7 +148,12 @@ reviewed change:
 3. **Consider grading what the user controls.** Show the grade for the
    visible answer, with the model's thinking overhead as a separate,
    labelled line, so the coaching levers visibly move the grade.
-4. **Record the data.** Commit the JSONL (counts only) under `docs/data/`,
+4. **Set answer-length priors from evidence.** The run also records each
+   answer's visible tokens by stratum. Today the analyzer expects about 200
+   tokens for "What is the capital of Australia?" and 300 for "How many km
+   is 26.2 miles?"; the observed medians per stratum should replace those
+   priors where they disagree.
+5. **Record the data.** Commit the JSONL (counts only) under `docs/data/`,
    cite it in METHODOLOGY §2.5.3 with its date, model ids and effort, and
    re-run it at each catalog refresh that adds a thinking model.
 

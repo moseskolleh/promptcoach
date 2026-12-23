@@ -5,6 +5,13 @@ the ones in [PLAN.md](PLAN.md).
 
 ## Unreleased
 
+### OpenAI's December 2026 measurement (carbon, water and energy per query)
+
+- **Measured host factors for OpenAI models.** OpenAI's *Inference Water and Energy Use* (December 9, 2026) measured its July 2026 ChatGPT and Codex fleet. Its Table 1 means give a new `openai_fleet` host in `grids.json`: PUE 1.16, on-site water 0.39 L/kWh, grid water 2.88 L/kWh (the midpoint of OpenAI's two hydropower accountings), and grid carbon 0.517 kg CO₂e/kWh (U.S. sites, location-based, hourly). The current GPT-6 entries move to it from Microsoft's corporate Azure averages, so **carbon per request for OpenAI models rises about 47% and water about 31%**; energy is unchanged. A test pins each factor to the report's figures.
+- **What the provider measured, beside every estimate** (`measured.js`). The web coach shows a new card with OpenAI's median (0.33 Wh) and 90th percentile (2.7 Wh) on a log scale next to the estimate's range, and says where the estimate sits: in the measured range, below the median, or a worst case far above what real queries used. Google's 2025 Gemini median covers Gemini models. The same line appears in every "Why this number?" drawer (web, popup, in-page pill), the CLI's `--explain`, and the MCP server's `estimate_footprint`, `coach_prompt` and `explain_number`.
+- **The hidden-reasoning ranges run high, and now say so.** An always-thinking frontier model answering a 100-in/300-out question is estimated at 6.9 Wh or more, above the 2.7 Wh that 9 in 10 of OpenAI's measured queries stayed under. The engine's energy is not refitted to the fleet figure, which has no token counts and mixes every model; the estimate is labelled a worst case instead, and the reasoning-token study is the fix.
+- **Site copy:** the hero leads with OpenAI's measured median and mean; the Methodology section gains a table of what the providers measured (OpenAI 2026, Google 2025, Microsoft's modelled Joule 2026 figures), and corrects the Microsoft median to the published version's 0.31 Wh.
+
 ### Catalog refresh 2026-12 — the first full run of the refresh runbook
 
 - **New models:** Claude Fable 5.2, GPT-6.2 Sol, Gemini 4 Carbon, Gemini 4 Neon, Gemini 4 Hydrogen, Mistral Large 4, DeepSeek V4.1 Flash, DeepSeek V4 Pro, Kimi K3.1 Pro and Qwen4-35B-A3B, each from fetched primary pages. 28 current models, 28 reference entries.

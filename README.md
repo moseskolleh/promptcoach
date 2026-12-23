@@ -23,18 +23,21 @@ mock ChatGPT/Claude/Gemini/Grok/Meta AI chats for testing the extension
 
 ## Why now (the 2025/2026 science)
 
-Per-query footprints finally have credible numbers. Four independent 2025
-sources converge on **0.2–0.4 Wh for a typical short prompt** on an efficient
-stack (Google: 0.24 Wh median Gemini prompt; OpenAI: 0.34 Wh; Epoch AI:
-~0.3 Wh; Microsoft/*Joule*: 0.34 Wh production median) — while **reasoning
-modes and long contexts run 10–100× higher** (Jegham et al. v6: >33 Wh;
-GPT-5 thinking estimates up to ~40 Wh). The spread between the most and
-least efficient model on the same task exceeds **65×**, and response length —
-not prompt length — is the dominant driver (r ≈ 0.9).
+Providers have started measuring their own fleets. In December 2026 OpenAI
+published the first measurement of a 2026 fleet: in July 2026 the **median
+ChatGPT or Codex query used 0.33 Wh** and produced 0.15 g CO₂e at U.S. sites,
+but the **mean was 2.9 Wh** — long, reasoning-heavy jobs use many times more
+than a typical question. Google (0.24 Wh median Gemini prompt, 2025) and
+Microsoft (0.31 Wh modelled median; 3.91 Wh for an extremely long reasoning
+query) agree on the typical case. The spread between the most and least
+efficient model on the same task exceeds **65×**, and response length — not
+prompt length — is the dominant driver (r ≈ 0.9).
 
-That two-orders-of-magnitude gap is a *behavioural* lever. Nobody else puts
-it in front of the person typing the prompt, in language they feel — and then
-measures what the streamed answer *actually* cost once it arrives.
+That gap is a *behavioural* lever. Nobody else puts it in front of the person
+typing the prompt, in language they feel — and then measures what the
+streamed answer *actually* cost once it arrives. Beside every OpenAI or
+Gemini estimate, the coach now shows what the provider measured, so you can
+see where an estimate sits against real queries.
 Full math + citations: **[docs/METHODOLOGY.md](docs/METHODOLOGY.md)**.
 
 ## What's in this monorepo
