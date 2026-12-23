@@ -328,6 +328,8 @@
       $('why-clamp').classList.toggle('hidden', !why.clampLine);
       $('why-distribution').textContent = why.distributionLine || '';
       $('why-distribution').classList.toggle('hidden', !why.distributionLine);
+      $('why-measured').textContent = why.measuredLine || '';
+      $('why-measured').classList.toggle('hidden', !why.measuredLine);
       const srcList = $('why-sources');
       srcList.textContent = '';
       for (const s of why.sources || []) {

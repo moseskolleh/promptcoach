@@ -1,8 +1,9 @@
 {
   "_metadata": {
     "version": "2.2.0",
-    "last_updated": "2026-06-10",
+    "last_updated": "2026-12-23",
     "sources": [
+      "OpenAI (Dec 9, 2026), Inference Water and Energy Use, Table 1 and sections 3-4 (https://cdn.openai.com/pdf/inference-energy-and-water-use.pdf, fetched 2026-12-23) — measured July 2026 ChatGPT and Codex inference: the openai_fleet host factors",
       "Jegham et al. (2025), arXiv:2505.09598 (v6, Nov 2025) — provider PUE/WUE/CIF methodology",
       "Microsoft Environmental Sustainability Report FY2024 (Azure PUE 1.12, fleet WUE 0.30 L/kWh)",
       "AWS Sustainability Report 2024 (PUE 1.15, global WUE 0.15 L/kWh)",
@@ -24,8 +25,17 @@
       "wue_onsite_l_per_kwh": 0.3,
       "wue_offsite_l_per_kwh": 2.18,
       "cif_kgco2e_per_kwh": 0.3528,
-      "notes": "Hosts OpenAI models",
+      "notes": "Hosts the 2025 GPT reference entries. Current OpenAI models use openai_fleet, OpenAI's own measured factors.",
       "source": "Microsoft FY2024 Sustainability Report; Mytton 2021 (off-site)"
+    },
+    "openai_fleet": {
+      "name": "OpenAI inference fleet",
+      "pue": 1.16,
+      "wue_onsite_l_per_kwh": 0.39,
+      "wue_offsite_l_per_kwh": 2.88,
+      "cif_kgco2e_per_kwh": 0.517,
+      "notes": "Measured by OpenAI for its July 2026 ChatGPT and Codex inference at Google Cloud, Azure and CoreWeave sites covering 27% of capacity. Each factor is a ratio of the report's Table 1 means, so it is energy-weighted: PUE = 2.9 Wh total / 2.5 Wh IT; on-site WUE = 0.97 mL / 2.5 Wh IT; CIF = 1.5 g / 2.9 Wh (U.S. sites only, location-based, hourly Electricity Maps factors, no clean-energy purchases; OpenAI finds market-based 89% lower at its Google sites). Off-site water: the report gives 11 mL per mean query counting hydropower reservoir evaporation and 5.7 mL counting none, and says the true value lies between; 2.88 L/kWh is the midpoint of 3.79 and 1.97 L/kWh. Medians give 1.32 PUE and 0.455 kg/kWh. The means are published to two figures, so each ratio carries a few percent of rounding, and the U.S.-only emissions are divided by global energy.",
+      "source": "OpenAI (Dec 9, 2026), Inference Water and Energy Use, Table 1"
     },
     "aws": {
       "name": "Amazon Web Services",

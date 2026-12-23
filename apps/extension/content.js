@@ -680,7 +680,7 @@
     const summary = document.createElement('summary');
     summary.textContent = 'Why this number?';
     details.appendChild(summary);
-    for (const line of [why.modelLine, why.methodLine, why.thinkingLine, why.infraLine, why.clampLine, why.distributionLine]) {
+    for (const line of [why.modelLine, why.methodLine, why.thinkingLine, why.infraLine, why.clampLine, why.distributionLine, why.measuredLine]) {
       if (!line) continue;
       const p = document.createElement('p');
       p.className = 'epc-why-line';

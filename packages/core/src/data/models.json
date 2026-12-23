@@ -2,9 +2,10 @@
   "_metadata": {
     "version": "2.2.0",
     "schema_version": 3,
-    "last_updated": "2026-12-08",
+    "last_updated": "2026-12-23",
     "primary_source": "Jegham et al. (2025), How Hungry is AI? Benchmarking Energy, Water, and Carbon Footprint of LLM Inference, arXiv:2505.09598 (v6, Nov 2025 — 30 models, DEA eco-efficiency ranking)",
     "anchor_sources": [
+      "OpenAI (Dec 9, 2026), Inference Water and Energy Use (https://cdn.openai.com/pdf/inference-energy-and-water-use.pdf) — MEASURED July 2026 ChatGPT and Codex queries, all models and plans: energy median 0.33 Wh (0.25 Wh IT), P90 2.7 Wh, mean 2.9 Wh; on-site water median 0.002 mL, mean 0.97 mL; grid water (U.S.) median 0.91 mL, mean 11 mL; emissions (U.S., location-based) median 0.15 g, mean 1.5 g CO2e. Excludes training, API traffic, construction, hardware. A fleet distribution, not a per-model figure: it gives the openai_fleet host factors in grids.json and the measured context in measured.js, never a model's coefficients",
       "Google (Aug 2025), Measuring the environmental impact of delivering AI at Google, arXiv:2508.15734 — median Gemini Apps text prompt: 0.24 Wh, 0.26 mL water, 0.03 gCO2e (market-based, incl. embodied)",
       "OpenAI / Altman (Jun 2025), The Gentle Singularity — average ChatGPT query: ~0.34 Wh, ~0.32 mL water",
       "Mistral AI (Jul 2025), lifecycle analysis of Mistral Large 2 (ISO 14040/44, peer-reviewed) — 1.14 gCO2e and 45 mL water per 400-output-token response (full lifecycle)",
@@ -24,6 +25,7 @@
       "benchmark_configurations": "short = 100 in / 300 out, medium = 1000 in / 1000 out, long = 10000 in / 1500 out tokens",
       "reasoning_models": "Benchmark energy for reasoning models includes hidden chain-of-thought tokens at a typical thinking budget; the engine scales the fixed and decode terms (everything except prefill) for low/standard/high effort.",
       "provider_reported_anchor": "A provider's own published per-prompt figure, kept for reference. Each anchor states its boundary; anchors with a wider boundary than the engine (full lifecycle incl. training, or a median prompt of unknown length) are not expected to be reproduced by the engine and are labelled as such.",
+      "evidence_2026_12_23": "OpenAI's December 2026 report is the first provider measurement of a 2026 fleet. It is used two ways: its Table 1 means give the openai_fleet host factors (PUE, on-site and grid water, grid carbon) that price water and carbon for current OpenAI models, and its median/P90/mean appear beside estimates as measured context (measured.js). It is not used to set energy coefficients: it reports no token counts, and a fleet mix of models, plans and query sizes cannot price one prompt to one model. It does show the hidden-reasoning ranges running high: for a 100-in/300-out query the engine puts an always-thinking frontier model at 6.9 Wh or more, above the 2.7 Wh that 9 in 10 of OpenAI's July 2026 queries, Codex included, stayed under. The report also quotes the published Joule version of Oviedo et al. (2026): 0.31 Wh for a median query and 3.91 Wh for an extremely long reasoning query (modelled, H100).",
       "evidence_gaps_2026_09_24": [
         "No lab has published a per-query energy figure for ANY 2026-generation model. Every 2026 entry is necessarily extrapolated, with no provider anchor.",
         "Jegham et al. (arXiv:2505.09598) is unrevised at v6 (24 Nov 2025) - there is no v7.",
@@ -35,7 +37,7 @@
       "roster_2026_10_20": "The 2026 roster (PLAN.md Step 5). Every key fact was opened on the vendor's own pages: Anthropic's docs, and the labs' own GitHub repositories (SDKs, model catalogs, cookbooks, model cards), since the other vendor sites were unreachable from the build environment. Waiting until a primary source can be read: DeepSeek V4 (only secondary sources), Qwen3.8-2.4T-A95B (no published precision, and at 2.4T it is past the 200B the estimator was fitted on, so 16 bits cannot be assumed), Gemini 3.1 Pro (still a preview id), Gemma 4 E4B (total parameters unpublished), Mistral Large 4 (open weights not released). Until DeepSeek V4 enters, deepseek-v3 and deepseek-r1 point nowhere (superseded_by null)."
     },
     "data_source_field": "measured = an independent third-party hardware measurement (open-weight models only); benchmarked = estimated by the Jegham et al. infrastructure-aware framework, not instrumented - no third party can meter a closed hosted model; extrapolated = estimated from size class, hardware and measured siblings; anchored = calibrated against a provider-reported per-prompt figure; estimated = no benchmark points at all: the engine derives the figures from the reference entries through the entry's estimate block (METHODOLOGY §2.5), and the apps show them as a range with the method named",
-    "last_checked": "2026-12-08"
+    "last_checked": "2026-12-23"
   },
   "models": [
     {
@@ -597,8 +599,8 @@
       "status": "current",
       "name": "GPT-6 Astra",
       "provider": "OpenAI",
-      "host": "Microsoft Azure",
-      "host_key": "microsoft_azure",
+      "host": "OpenAI inference fleet",
+      "host_key": "openai_fleet",
       "size_class": "Large",
       "data_source": "estimated",
       "thinking": "always",
@@ -620,8 +622,8 @@
       "status": "current",
       "name": "GPT-6.2 Sol",
       "provider": "OpenAI",
-      "host": "Microsoft Azure",
-      "host_key": "microsoft_azure",
+      "host": "OpenAI inference fleet",
+      "host_key": "openai_fleet",
       "size_class": "Large",
       "data_source": "estimated",
       "thinking": "optional",
@@ -643,8 +645,8 @@
       "superseded_by": "gpt-6.2-sol",
       "name": "GPT-6.1 Sol",
       "provider": "OpenAI",
-      "host": "Microsoft Azure",
-      "host_key": "microsoft_azure",
+      "host": "OpenAI inference fleet",
+      "host_key": "openai_fleet",
       "size_class": "Large",
       "data_source": "estimated",
       "thinking": "always",
@@ -667,8 +669,8 @@
       "status": "current",
       "name": "GPT-6 Luna",
       "provider": "OpenAI",
-      "host": "Microsoft Azure",
-      "host_key": "microsoft_azure",
+      "host": "OpenAI inference fleet",
+      "host_key": "openai_fleet",
       "size_class": "Small",
       "data_source": "estimated",
       "thinking": "optional",
@@ -689,8 +691,8 @@
       "superseded_by": "gpt-6.1-sol",
       "name": "GPT-6 Sol",
       "provider": "OpenAI",
-      "host": "Microsoft Azure",
-      "host_key": "microsoft_azure",
+      "host": "OpenAI inference fleet",
+      "host_key": "openai_fleet",
       "size_class": "Large",
       "data_source": "estimated",
       "thinking": "optional",

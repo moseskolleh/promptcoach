@@ -18,6 +18,11 @@ function presentAnalyzer() {
   return typeof module !== 'undefined' && module.exports ? require('./analyzer.js') : globalThis.EcoPromptCore;
 }
 
+/** measured.js, loaded lazily: it is a sibling module in Node and part of the bundle in a page. */
+function presentMeasured() {
+  return typeof module !== 'undefined' && module.exports ? require('./measured.js') : globalThis.EcoPromptCore;
+}
+
 // ---------------------------------------------------------------------------
 // Grade palette
 // ---------------------------------------------------------------------------
@@ -636,6 +641,22 @@ function explainImpact(impact, engine = null) {
     }
   }
 
+  // What the provider measured on its own fleet, beside the estimate
+  // (measured.js). Context only: it never changes the figure above.
+  const measured = presentMeasured().measuredContext(impact);
+  const measuredLine = measured ? measured.line : null;
+  if (measured) {
+    for (const s of measured.measurement.sources) {
+      sources.push({
+        fact: 'provider measurement',
+        url: s.url,
+        status: s.status,
+        checkedOn: s.checked_on,
+        label: `${measured.measurement.shortName} measured, ${measured.measurement.period} (${s.status}${s.checked_on ? `, checked ${s.checked_on}` : ''})`
+      });
+    }
+  }
+
   return {
     figureText: desc.whText,
     gradeText: desc.gradeText,
@@ -645,6 +666,8 @@ function explainImpact(impact, engine = null) {
     infraLine,
     clampLine,
     distributionLine,
+    measuredLine,
+    measured,
     noteReason: desc.noteReason,
     sources
   };

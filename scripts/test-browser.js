@@ -753,6 +753,31 @@ async function main() {
         const taskLabel = await page.evalJs('document.getElementById("prompt-task-type").textContent');
         assert.match(taskLabel, /Image generation/);
 
+        // What the provider measured: shown beside an OpenAI estimate (the
+        // default model), with both ticks and the estimate's band placed on
+        // the scale; gone for a model no provider measurement covers.
+        const measured = await page.evalJs(`(() => {
+          const card = document.getElementById('measured-card');
+          const shown = !card.classList.contains('hidden');
+          const headline = document.getElementById('measured-headline').textContent;
+          const band = document.getElementById('measured-band').style.width;
+          const p90Shown = !document.getElementById('measured-tick-p90').classList.contains('hidden');
+          const whyMeasured = document.getElementById('why-measured').textContent;
+          const carbon = document.getElementById('carbon-detail').textContent;
+          const sel = document.getElementById('model-select');
+          sel.value = 'claude-sonnet-5-5';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          const hiddenForClaude = card.classList.contains('hidden');
+          return { shown, headline, band, p90Shown, whyMeasured, carbon, hiddenForClaude };
+        })()`);
+        assert.strictEqual(measured.shown, true);
+        assert.match(measured.headline, /OpenAI measured its own ChatGPT and Codex queries \(July 2026\): median 0\.33 Wh/);
+        assert.match(measured.band, /%$/);
+        assert.strictEqual(measured.p90Shown, true);
+        assert.match(measured.whyMeasured, /OpenAI measured/);
+        assert.match(measured.carbon, /OpenAI measured for its own fleet/);
+        assert.strictEqual(measured.hiddenForClaude, true);
+
         // Step 42: Load 3 team files -> per-member table stays hidden (<5 privacy threshold), then 5 -> visible!
         const rollupCheck = await page.evalJs(`(async () => {
           const mkFile = (idx) => {

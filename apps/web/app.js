@@ -230,6 +230,64 @@
     return ids;
   }
 
+  // ---------------------------------------------------------------------------
+  // What the provider measured (core measured.js): the provider's own fleet
+  // figures beside the estimate, on one log scale.
+  // ---------------------------------------------------------------------------
+  const MEASURED_SCALE = { minLog: -2, maxLog: 2 }; // 0.01 Wh … 100 Wh
+
+  function scalePct(wh) {
+    const lg = Math.log10(Math.max(wh, 10 ** MEASURED_SCALE.minLog));
+    const pct = ((lg - MEASURED_SCALE.minLog) / (MEASURED_SCALE.maxLog - MEASURED_SCALE.minLog)) * 100;
+    return Math.min(100, Math.max(0, pct));
+  }
+
+  /** Whose measured factors price this estimate's water and carbon, if a provider's own. */
+  function hostMeasuredBy(impact) {
+    const record = state.engine.getModel(impact.model.id);
+    return record && record.hostKey === 'openai_fleet' ? 'OpenAI' : null;
+  }
+
+  function renderMeasured(impact) {
+    const card = $('measured-card');
+    const ctx = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(impact) : null;
+    if (!ctx) {
+      card.classList.add('hidden');
+      return;
+    }
+    const m = ctx.measurement;
+    card.classList.remove('hidden');
+    $('measured-period').textContent = `${m.shortName} · ${m.period}`;
+    $('measured-legend-who').textContent = m.shortName;
+    $('measured-headline').textContent = ctx.headline;
+    $('measured-comparison').textContent = ctx.comparison;
+    $('measured-scope').textContent = `Fleet-wide: ${m.scope} ${m.boundary.split('. ').slice(-2).join('. ')}`;
+    const link = $('measured-link');
+    const src = m.sources.find((s) => s.status === 'fetched') || m.sources[0];
+    link.href = src.url;
+
+    const band = $('measured-band');
+    const lowPct = scalePct(ctx.lowWh);
+    const highPct = ctx.highWh === null ? 100 : scalePct(ctx.highWh);
+    band.style.left = `${lowPct}%`;
+    band.style.width = `${Math.max(1.5, highPct - lowPct)}%`;
+    band.classList.toggle('open-ended', ctx.highWh === null);
+    $('measured-tick-median').style.left = `${scalePct(m.energyWh.median)}%`;
+    const p90 = $('measured-tick-p90');
+    if (Number.isFinite(m.energyWh.p90)) {
+      p90.style.left = `${scalePct(m.energyWh.p90)}%`;
+      p90.classList.remove('hidden');
+    } else {
+      p90.classList.add('hidden');
+    }
+    const estText = ctx.highWh === null
+      ? `at least ${EcoPromptCore.formatWh(ctx.lowWh)}`
+      : EcoPromptCore.formatWhRange(ctx.lowWh, ctx.highWh);
+    $('measured-scale').setAttribute('aria-label',
+      `This estimate, ${estText}, against ${m.shortName}'s measured median of ${m.energyWh.median} Wh` +
+      (Number.isFinite(m.energyWh.p90) ? ` and 90th percentile of ${m.energyWh.p90} Wh` : '') + '.');
+  }
+
   function buildDemoFacts() {
     const engine = state.engine;
     const conv = state.conv;
@@ -633,9 +691,12 @@
 
     $('carbon-primary').textContent = rel.carbon.primary;
     $('carbon-secondary').textContent = rel.carbon.secondary;
-    const cifLabel = state.regionKey === 'default'
-      ? `${impact.model.host} grid`
-      : 'your selected grid';
+    const measuredHost = state.regionKey === 'default' && hostMeasuredBy(impact);
+    const cifLabel = state.regionKey !== 'default'
+      ? 'your selected grid'
+      : measuredHost
+        ? `grid ${measuredHost} measured for its own fleet`
+        : `${impact.model.host} grid`;
     const proxy = impact.factors.hostProxyOf && state.engine.grids.providers[impact.factors.hostProxyOf];
     $('carbon-detail').textContent =
       `${EcoPromptCore.formatCif(impact.factors.cif)} · ${cifLabel} · incl. 15% embodied` +
@@ -671,6 +732,8 @@
       $('why-clamp').classList.toggle('hidden', !why.clampLine);
       $('why-distribution').textContent = why.distributionLine || '';
       $('why-distribution').classList.toggle('hidden', !why.distributionLine);
+      $('why-measured').textContent = why.measuredLine || '';
+      $('why-measured').classList.toggle('hidden', !why.measuredLine);
       const srcList = $('why-sources');
       clearChildren(srcList);
       for (const s of why.sources || []) {
@@ -690,6 +753,7 @@
       $('why-drawer').classList.add('hidden');
     }
 
+    renderMeasured(impact);
     renderTips(analysis);
     updateStickyPill();
     $('coach-live-summary').textContent =
