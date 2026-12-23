@@ -189,7 +189,7 @@
     {
       "model_id": "claude-sonnet-5",
       "status": "reference",
-      "superseded_by": "claude-sonnet-5-5",
+      "superseded_by": "claude-sonnet-5-6",
       "name": "Claude Sonnet 5",
       "provider": "Anthropic",
       "host": "AWS",
@@ -207,7 +207,7 @@
     {
       "model_id": "claude-4.5-sonnet",
       "status": "reference",
-      "superseded_by": "claude-sonnet-5-5",
+      "superseded_by": "claude-sonnet-5-6",
       "name": "Claude Sonnet 4.5",
       "provider": "Anthropic",
       "host": "AWS",
@@ -244,7 +244,7 @@
     {
       "model_id": "claude-3.7-sonnet",
       "status": "reference",
-      "superseded_by": "claude-sonnet-5-5",
+      "superseded_by": "claude-sonnet-5-6",
       "name": "Claude 3.7 Sonnet",
       "provider": "Anthropic",
       "host": "AWS",
@@ -539,7 +539,8 @@
     },
     {
       "model_id": "claude-opus-5-5",
-      "status": "current",
+      "status": "reference",
+      "superseded_by": "claude-opus-5-6",
       "name": "Claude Opus 5.5",
       "provider": "Anthropic",
       "host": "AWS",
@@ -553,12 +554,38 @@
       "estimate": { "method": "tier", "tier": "frontier" },
       "sources": [
         { "fact": "name, thinking, effort, tier, pricing", "url": "https://platform.claude.com/docs/en/models/overview", "status": "fetched", "checked_on": "2026-12-08" },
-        { "fact": "released, thinking, effort", "url": "https://platform.claude.com/docs/en/models/opus-5-5/overview", "status": "fetched", "checked_on": "2026-12-08" }
-      ]
+        { "fact": "released, thinking, effort", "url": "https://platform.claude.com/docs/en/models/opus-5-5/overview", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "status", "url": "https://platform.claude.com/docs/en/models/opus-5-5/overview", "status": "fetched", "checked_on": "2026-12-23" }
+      ],
+      "notes": "Superseded by Claude Opus 5.6 (2026-12-21); Anthropic now lists Opus 5.5 as \"Active (legacy)\"."
+    },
+    {
+      "model_id": "claude-opus-5-6",
+      "status": "current",
+      "name": "Claude Opus 5.6",
+      "provider": "Anthropic",
+      "host": "AWS",
+      "host_key": "aws",
+      "size_class": "Large",
+      "data_source": "estimated",
+      "thinking": "always",
+      "effort_vocab": "anthropic",
+      "default_effort": "medium",
+      "released": "2026-12-21",
+      "estimate": { "method": "tier", "tier": "frontier" },
+      "sources": [
+        { "fact": "name, released, thinking, effort, status, tier", "url": "https://platform.claude.com/docs/en/models/opus-5-6/overview", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "name, thinking, effort, pricing, tier", "url": "https://platform.claude.com/docs/en/models/overview", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "released, thinking, pricing, status", "url": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "effort", "url": "https://platform.claude.com/docs/en/build-with-claude/effort", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "effort, thinking", "url": "https://support.claude.com/en/articles/8664678-change-the-model-effort-and-thinking-settings", "status": "fetched", "checked_on": "2026-12-23" }
+      ],
+      "notes": "Released 2026-12-21; \"the model to start with for most workloads\": frontier tier. Thinking is adaptive and always on (a request that turns it off is an error), so always; effort low, medium (default), high, xhigh, max. Safety classifiers send a small share of turns to older models (bio to Opus 5; pretraining research and cryptography to Opus 5.5), so a few \"Opus 5.6\" turns are served by another model."
     },
     {
       "model_id": "claude-sonnet-5-5",
-      "status": "current",
+      "status": "reference",
+      "superseded_by": "claude-sonnet-5-6",
       "name": "Claude Sonnet 5.5",
       "provider": "Anthropic",
       "host": "AWS",
@@ -572,8 +599,33 @@
       "estimate": { "method": "tier", "tier": "frontier" },
       "sources": [
         { "fact": "name, thinking, effort, tier, pricing", "url": "https://platform.claude.com/docs/en/models/overview", "status": "fetched", "checked_on": "2026-12-08" },
-        { "fact": "released, thinking, effort", "url": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview", "status": "fetched", "checked_on": "2026-12-08" }
-      ]
+        { "fact": "released, thinking, effort", "url": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "status", "url": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview", "status": "fetched", "checked_on": "2026-12-23" }
+      ],
+      "notes": "Superseded by Claude Sonnet 5.6 (2026-12-21); Anthropic now lists Sonnet 5.5 as \"Active (legacy)\"."
+    },
+    {
+      "model_id": "claude-sonnet-5-6",
+      "status": "current",
+      "name": "Claude Sonnet 5.6",
+      "provider": "Anthropic",
+      "host": "AWS",
+      "host_key": "aws",
+      "size_class": "Large",
+      "data_source": "estimated",
+      "thinking": "always",
+      "effort_vocab": "anthropic",
+      "default_effort": "medium",
+      "released": "2026-12-21",
+      "estimate": { "method": "tier", "tier": "frontier" },
+      "sources": [
+        { "fact": "name, released, thinking, effort, status, tier", "url": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "thinking, effort", "url": "https://platform.claude.com/docs/en/models/sonnet-5-6/whats-new-sonnet-5-6", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "name, thinking, effort, pricing, tier", "url": "https://platform.claude.com/docs/en/models/overview", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "released, thinking, pricing, tier, status", "url": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "effort, thinking", "url": "https://support.claude.com/en/articles/8664678-change-the-model-effort-and-thinking-settings", "status": "fetched", "checked_on": "2026-12-23" }
+      ],
+      "notes": "Released 2026-12-21: \"the best combination of speed and intelligence\", \"near-frontier intelligence\". Recorded as frontier, like Sonnet 5.5, which errs high. Unlike Sonnet 5.5 (adaptive, default high) it runs every request with thinking, so always, at default medium. claude.ai's default model on the Free plan; no fetched page names the paid-plan default."
     },
     {
       "model_id": "claude-haiku-5-5",
@@ -613,9 +665,58 @@
         { "fact": "thinking", "url": "https://github.com/openai/codex/blob/fa71afc8a701a88cc8c92b94240f7a23e31b3568/codex-rs/skills/src/assets/samples/openai-docs/references/upgrading-to-gpt-6-astra.md#L211", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "tier", "url": "https://github.com/openai/codex/blob/fa71afc8a701a88cc8c92b94240f7a23e31b3568/codex-rs/skills/src/assets/samples/openai-docs/references/upgrading-to-gpt-6-astra.md#L160-L162", "status": "fetched", "checked_on": "2026-10-20" },
         { "fact": "released, status", "url": "https://openai.com/index/gpt-6-astra/", "status": "fetched", "checked_on": "2026-12-08" },
-        { "fact": "status", "url": "https://help.openai.com/en/articles/20001354-gpt-6-and-other-models-in-chatgpt", "status": "fetched", "checked_on": "2026-12-08" }
+        { "fact": "status", "url": "https://help.openai.com/en/articles/20001354-gpt-6-and-other-models-in-chatgpt", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "status", "url": "https://help.openai.com/en/articles/20001354-choosing-a-model-in-chatgpt", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "status", "url": "https://raw.githubusercontent.com/openai/codex/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/models-manager/models.json", "status": "fetched", "checked_on": "2026-12-23" }
       ],
-      "notes": "Still current: ChatGPT's Pro option runs on it (\"Pro uses GPT-6 Pro, powered by GPT-6 Astra\"; \"Pro still uses GPT-6 Pro, so you won't see a GPT-6.2 Pro option\"). In the API, Work and Codex its successor is GPT-6.2 Astra (2026-11-17), which waits for a fetched thinking fact (docs/CATALOG-REFRESH.md section 6). OpenAI's launch post (September 3, 2026) confirms the released date."
+      "notes": "Still current, but only as \"6 Pro\" in the separate Chat picker (\"GPT-6 Pro, powered by GPT-6 Astra\") for workspaces not yet on the combined slider; Codex calls it \"Previous generation\", and the combined slider's Pro runs GPT-6.3 Astra. Moves to reference (superseded by GPT-6.3 Astra) once the separate picker is gone. OpenAI's launch post (September 3, 2026) confirms the released date."
+    },
+    {
+      "model_id": "gpt-6.3-astra",
+      "status": "current",
+      "name": "GPT-6.3 Astra",
+      "provider": "OpenAI",
+      "host": "OpenAI inference fleet",
+      "host_key": "openai_fleet",
+      "size_class": "Large",
+      "data_source": "estimated",
+      "thinking": "always",
+      "effort_vocab": "openai",
+      "default_effort": "low",
+      "released": "2026-12-11",
+      "estimate": { "method": "tier", "tier": "frontier" },
+      "sources": [
+        { "fact": "name, tier, status, pricing", "url": "https://openai.com/index/introducing-gpt-6-3-astra/", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "released", "url": "https://openai.com/news/rss.xml", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "name, released, status", "url": "https://help.openai.com/en/articles/9624314-model-release-notes", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "released, status", "url": "https://help.openai.com/en/articles/6825453-chatgpt-release-notes", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "thinking, effort", "url": "https://help.openai.com/en/articles/20001733-bringing-chat-and-work-together-in-chatgpt", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "effort", "url": "https://help.openai.com/en/articles/20001354-choosing-a-model-in-chatgpt", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "thinking, effort", "url": "https://raw.githubusercontent.com/openai/codex/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/models-manager/models.json", "status": "fetched", "checked_on": "2026-12-23" }
+      ],
+      "notes": "\"Our new flagship model for your hardest work\", in the API as gpt-6.3-astra since 2026-12-11: frontier. It always reasons: ChatGPT offers it from Light up (Instant is only for Sol) and Codex lists low, medium, high, xhigh, max and ultra with no none; Codex defaults to low and ChatGPT starts it at Light. Pro on ChatGPT's combined slider is GPT-6.3 Astra at its highest level with several agents (Codex: Ultra). Persistent mode can run for hours and is not modelled. The API model page (developers.openai.com) was blocked, so the API default is Codex's."
+    },
+    {
+      "model_id": "gpt-6.2-astra",
+      "status": "reference",
+      "superseded_by": "gpt-6.3-astra",
+      "name": "GPT-6.2 Astra",
+      "provider": "OpenAI",
+      "host": "OpenAI inference fleet",
+      "host_key": "openai_fleet",
+      "size_class": "Large",
+      "data_source": "estimated",
+      "thinking": "always",
+      "effort_vocab": "openai",
+      "default_effort": "low",
+      "released": "2026-11-17",
+      "estimate": { "method": "tier", "tier": "frontier" },
+      "sources": [
+        { "fact": "name, released, tier", "url": "https://help.openai.com/en/articles/9624314-model-release-notes", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "thinking, effort, status", "url": "https://raw.githubusercontent.com/openai/codex/11be221f5a8623e7a9e32b446a26106eec7ccca4/codex-rs/models-manager/models.json", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "status", "url": "https://help.openai.com/en/articles/20001354-choosing-a-model-in-chatgpt", "status": "fetched", "checked_on": "2026-12-23" }
+      ],
+      "notes": "Superseded by GPT-6.3 Astra (2026-12-11) before it entered the catalog; kept as reference so pages and history that still show \"GPT-6.2 Astra\" resolve. ChatGPT replaces saved GPT-6.2 Astra selections with GPT-6.3 Astra."
     },
     {
       "model_id": "gpt-6.2-sol",
@@ -628,6 +729,7 @@
       "data_source": "estimated",
       "thinking": "optional",
       "effort_vocab": "openai",
+      "default_effort": "none",
       "released": "2026-11-17",
       "estimate": { "method": "tier", "tier": "frontier" },
       "sources": [
@@ -635,9 +737,11 @@
         { "fact": "name, released", "url": "https://raw.githubusercontent.com/openai/openai-python/f808e42350113d7b83caec95d66f34b0c104656e/CHANGELOG.md", "status": "fetched", "checked_on": "2026-12-08" },
         { "fact": "thinking, effort, status", "url": "https://help.openai.com/en/articles/20001354-gpt-6-and-other-models-in-chatgpt", "status": "fetched", "checked_on": "2026-12-08" },
         { "fact": "status", "url": "https://help.openai.com/en/articles/6825453-chatgpt-release-notes", "status": "fetched", "checked_on": "2026-12-08" },
-        { "fact": "status, pricing", "url": "https://openai.com/api/", "status": "fetched", "checked_on": "2026-12-08" }
+        { "fact": "status, pricing", "url": "https://openai.com/api/", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "thinking, effort, status", "url": "https://help.openai.com/en/articles/20001733-bringing-chat-and-work-together-in-chatgpt", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "status", "url": "https://help.openai.com/en/articles/6825453-chatgpt-release-notes", "status": "fetched", "checked_on": "2026-12-23" }
       ],
-      "notes": "ChatGPT's paid plans run \"a version of GPT-6.2 Sol\" since 2026-11-23 (\"Latest uses GPT-6.2 for Instant, Medium, High, and Extra High\"), so thinking is optional: Instant answers without it. Tier frontier is a judgement: OpenAI positions it as \"efficient, versatile\" with \"frontier performance at costs that make sense at scale\", at GPT-6.1 Sol's price, and GPT-6.1 Sol was frontier. The API's own default effort and its support for none could not be read (developers.openai.com was blocked), so no default_effort is recorded."
+      "notes": "ChatGPT's paid plans run \"a version of GPT-6.2 Sol\" since 2026-11-23 (\"Latest uses GPT-6.2 for Instant, Medium, High, and Extra High\"), so thinking is optional: Instant answers without it. Tier frontier is a judgement: OpenAI positions it as \"efficient, versatile\" with \"frontier performance at costs that make sense at scale\", at GPT-6.1 Sol's price, and GPT-6.1 Sol was frontier. Since 2026-12-14 ChatGPT's combined slider \"starts with Instant\", \"ChatGPT's default model for everyday conversation\", so the default is none (no thinking); ChatGPT \"can automatically switch from Instant to higher reasoning\" for complex tasks, which a page doesn't show. The API's own default could not be read (developers.openai.com blocked); Codex defaults to low."
     },
     {
       "model_id": "gpt-6.1-sol",
@@ -1120,9 +1224,11 @@
         { "fact": "name, released, tier, thinking, effort, pricing, status", "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/", "status": "fetched", "checked_on": "2026-12-08" },
         { "fact": "tier", "url": "https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Neon-Model-Card.pdf", "status": "fetched", "checked_on": "2026-12-08" },
         { "fact": "name", "url": "https://raw.githubusercontent.com/googleapis/python-genai/c50418dbe6d3310d580fed0e1e539781f0d958cf/google/genai/_gaos/types/interactions/model.py", "status": "fetched", "checked_on": "2026-12-08" },
-        { "fact": "thinking, effort", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/c065aec9cf13abd603b2208d3f3f2ed590446c3e/quickstarts/Get_started_thinking.ipynb", "status": "fetched", "checked_on": "2026-12-08" }
+        { "fact": "thinking, effort", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/c065aec9cf13abd603b2208d3f3f2ed590446c3e/quickstarts/Get_started_thinking.ipynb", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "tier", "url": "https://blog.google/innovation-and-ai/models-and-research/google-deepmind/gemini-post-training-qa-melvin-johnson/", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "tier, effort, status", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/3ea735d06232f83e2da82f73d3ace15be60074dd/quickstarts/Get_started.ipynb", "status": "fetched", "checked_on": "2026-12-23" }
       ],
-      "notes": "Tier is a judgement: Google places Neon between Hydrogen and Carbon (\"Neon balances depth and efficiency\", \"frontier-level capabilities to a faster, lower-cost model\", adapted from Gemini 4 Carbon) and never calls it its frontier model. Two tiers fit it poorly, so frontier is recorded, which errs high. Thinking always on; low, medium, high (default) and xhigh. In the Gemini app's model drop-down for Google AI Pro and Ultra subscribers."
+      "notes": "Tier is a judgement: Google places Neon between Hydrogen and Carbon (\"Neon balances depth and efficiency\", \"frontier-level capabilities to a faster, lower-cost model\", adapted from Gemini 4 Carbon) and never calls it its frontier model. Two tiers fit it poorly, so frontier is recorded, which errs high. Thinking always on; low, medium, high (default) and xhigh. In the Gemini app's model drop-down for Google AI Pro and Ultra subscribers. 2026-12-23: Google now calls it a frontier model (\"Frontier models like Carbon and Neon\"; \"frontier-level intelligence\"), so frontier is no longer a judgement call."
     },
     {
       "model_id": "gemini-4-argon",
@@ -1150,7 +1256,8 @@
     },
     {
       "model_id": "gemini-4-hydrogen",
-      "status": "current",
+      "status": "reference",
+      "superseded_by": "gemini-helium",
       "name": "Gemini 4 Hydrogen",
       "provider": "Google",
       "host": "Google Cloud",
@@ -1167,14 +1274,39 @@
         { "fact": "tier, thinking", "url": "https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Hydrogen-Model-Card.pdf", "status": "fetched", "checked_on": "2026-12-08" },
         { "fact": "name, released", "url": "https://raw.githubusercontent.com/googleapis/python-genai/c50418dbe6d3310d580fed0e1e539781f0d958cf/CHANGELOG.md", "status": "fetched", "checked_on": "2026-12-08" },
         { "fact": "thinking, effort", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/c065aec9cf13abd603b2208d3f3f2ed590446c3e/quickstarts/Get_started_thinking.ipynb", "status": "fetched", "checked_on": "2026-12-08" },
-        { "fact": "status", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/c065aec9cf13abd603b2208d3f3f2ed590446c3e/quickstarts/Get_started.ipynb", "status": "fetched", "checked_on": "2026-12-08" }
+        { "fact": "status", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/c065aec9cf13abd603b2208d3f3f2ed590446c3e/quickstarts/Get_started.ipynb", "status": "fetched", "checked_on": "2026-12-08" },
+        { "fact": "status", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/3ea735d06232f83e2da82f73d3ace15be60074dd/quickstarts/Get_started.ipynb", "status": "fetched", "checked_on": "2026-12-23" }
       ],
-      "notes": "Google's \"fast, cost-efficient daily driver\", set against \"our frontier models, Gemini 4 Carbon and Gemini 4 Argon\", and the upgrade path from Gemini 3.8 Flash: small tier. Thinking always on; low, medium, high (default) and xhigh. In the Gemini app for everyone; free users reach it through auto model selection."
+      "notes": "Superseded by Gemini Helium (2026-12-18): Google's migration table sends gemini-4-hydrogen to gemini-helium, and calls Hydrogen \"Previous-generation\". Google's \"fast, cost-efficient daily driver\", set against \"our frontier models, Gemini 4 Carbon and Gemini 4 Argon\", and the upgrade path from Gemini 3.8 Flash: small tier. Thinking always on; low, medium, high (default) and xhigh. In the Gemini app for everyone; free users reach it through auto model selection."
+    },
+    {
+      "model_id": "gemini-helium",
+      "status": "current",
+      "name": "Gemini Helium",
+      "provider": "Google",
+      "host": "Google Cloud",
+      "host_key": "google_cloud",
+      "size_class": "Small",
+      "data_source": "estimated",
+      "thinking": "always",
+      "effort_vocab": "google",
+      "default_effort": "high",
+      "released": "2026-12-18",
+      "estimate": { "method": "tier", "tier": "small" },
+      "sources": [
+        { "fact": "name, released, tier, status", "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "name, released", "url": "https://deepmind.google/models/model-cards/gemini-helium/", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "released", "url": "https://raw.githubusercontent.com/googleapis/python-genai/7ff8e2ccc0704e06560d608e47c26c01465c4f9a/CHANGELOG.md", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "thinking, effort", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/3ea735d06232f83e2da82f73d3ace15be60074dd/quickstarts/Get_started_thinking.ipynb", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "effort, status, tier, pricing", "url": "https://raw.githubusercontent.com/google-gemini/cookbook/3ea735d06232f83e2da82f73d3ace15be60074dd/quickstarts/Get_started.ipynb", "status": "fetched", "checked_on": "2026-12-23" },
+        { "fact": "tier", "url": "https://blog.google/innovation-and-ai/models-and-research/google-deepmind/gemini-post-training-qa-melvin-johnson/", "status": "fetched", "checked_on": "2026-12-23" }
+      ],
+      "notes": "Google's name is \"Gemini Helium\" (API id gemini-helium); \"Gemini 4 Helium\" appears only in third-party posts. Released 2026-12-18, \"adapted from Gemini 4 Hydrogen\" and \"succeeding gemini-4-hydrogen\" at the same price. Small tier: \"behind only larger frontier models\", for \"high-volume workloads, parallel subagents, and complex everyday tasks\". Thinking always on, levels minimal (recorded as low, which errs high), low, medium, high (default) and xhigh. In the Gemini app for all users; free users reach it through auto model selection."
     },
     {
       "model_id": "gemini-3.8-flash",
       "status": "reference",
-      "superseded_by": "gemini-4-hydrogen",
+      "superseded_by": "gemini-helium",
       "name": "Gemini 3.8 Flash",
       "provider": "Google",
       "host": "Google Cloud",

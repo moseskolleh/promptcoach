@@ -17,14 +17,14 @@ const shape = (r) => (r ? { modelId: r.modelId, effort: r.effort, multiAgent: r.
 test('every site default is a current model, a declared gap, or a router', () => {
   const expected = {
     'chatgpt.com': 'gpt-6.2-sol',
-    'claude.ai': 'claude-sonnet-5-5',
-    'gemini.google.com': 'gemini-4-hydrogen',
+    'claude.ai': 'claude-sonnet-5-6',
+    'gemini.google.com': 'gemini-helium',
     'copilot.microsoft.com': 'gpt-6-sol',
     'chat.mistral.ai': 'mistral-large-4',
     'chat.deepseek.com': 'deepseek-v4.1-flash',
     'grok.com': 'grok-4.7',
     'www.meta.ai': 'muse-spark-1.3',
-    'poe.com': 'claude-sonnet-5-5'
+    'poe.com': 'claude-sonnet-5-6'
   };
   for (const [host, id] of Object.entries(expected)) {
     assert.strictEqual(core.autoDetectModel(host), id, host);
@@ -54,6 +54,28 @@ test('site matching takes domains and subdomains, never substrings', () => {
   assert.strictEqual(core.familyForHost('meta.ai'), 'meta');
 });
 
+test('December 2026 labels: Opus and Sonnet 5.6, Gemini Helium, GPT-6.3 Astra and Light', () => {
+  const cases = [
+    ['claude.ai', 'Opus 5.6', { modelId: 'claude-opus-5-6', effort: null, multiAgent: false }],
+    ['claude.ai', 'Sonnet 5.6', { modelId: 'claude-sonnet-5-6', effort: null, multiAgent: false }],
+    ['claude.ai', 'Claude Sonnet 5.5', { modelId: 'claude-sonnet-5-5', effort: null, multiAgent: false }],
+    ['gemini.google.com', 'Helium', { modelId: 'gemini-helium', effort: null, multiAgent: false }],
+    ['gemini.google.com', 'Hydrogen', { modelId: 'gemini-4-hydrogen', effort: null, multiAgent: false }],
+    ['chatgpt.com', 'GPT-6.3 Astra', { modelId: 'gpt-6.3-astra', effort: null, multiAgent: false }],
+    ['chatgpt.com', 'GPT-6.2 Astra', { modelId: 'gpt-6.2-astra', effort: null, multiAgent: false }],
+    ['chatgpt.com', 'GPT-6.2', { modelId: 'gpt-6.2-sol', effort: null, multiAgent: false }],
+    ['chatgpt.com', 'GPT-6 Astra', { modelId: 'gpt-6-astra', effort: null, multiAgent: false }],
+    ['chatgpt.com', 'Astra', { modelId: 'gpt-6.3-astra', effort: null, multiAgent: false }]
+  ];
+  for (const [host, label, want] of cases) {
+    assert.deepStrictEqual(shape(detect(host, [label])), want, `${host} "${label}"`);
+  }
+  assert.deepStrictEqual(shape(detect('chatgpt.com', ['GPT-6.3 Astra', 'Light'])), { modelId: 'gpt-6.3-astra', effort: 'low', multiAgent: false });
+  assert.deepStrictEqual(shape(detect('chatgpt.com', ['GPT-6.3 Astra', 'Max'])), { modelId: 'gpt-6.3-astra', effort: 'max', multiAgent: false });
+  // A later Opus than the catalog's newest still fails closed.
+  assert.strictEqual(detect('claude.ai', ['Opus 5.7']).unknownGeneration, true);
+});
+
 test('the 23 picker labels of finding 2 resolve correctly', () => {
   const cases = [
     // Six used to resolve silently to an older, cheaper sibling.
@@ -76,7 +98,9 @@ test('the 23 picker labels of finding 2 resolve correctly', () => {
     ['chatgpt.com', 'Medium', { modelId: 'gpt-6.2-sol', effort: 'standard', multiAgent: false }],
     ['chatgpt.com', 'High', { modelId: 'gpt-6.2-sol', effort: 'high', multiAgent: false }],
     ['chatgpt.com', 'Extra High', { modelId: 'gpt-6.2-sol', effort: 'xhigh', multiAgent: false }],
-    ['chatgpt.com', 'Pro', { modelId: 'gpt-6-astra', effort: null, multiAgent: false }],
+    // Since 2026-12-14 the combined slider's Pro is GPT-6.3 Astra at its
+    // highest level, with several agents.
+    ['chatgpt.com', 'Pro', { modelId: 'gpt-6.3-astra', effort: 'max', multiAgent: true }],
     // An effort with no model of its own: the caller pairs it with Sonnet 5.5.
     ['claude.ai', 'Extra high', { modelId: null, effort: 'xhigh', multiAgent: false }],
     ['gemini.google.com', '4 Argon', { modelId: 'gemini-4-argon', effort: null, multiAgent: false }],
@@ -97,6 +121,7 @@ test('the 23 picker labels of finding 2 resolve correctly', () => {
   assert.deepStrictEqual(shape(detect('chatgpt.com', ['GPT-6', 'Extra High'])), { modelId: 'gpt-6-sol', effort: 'xhigh', multiAgent: false });
   assert.deepStrictEqual(shape(detect('claude.ai', ['Opus 5.5', 'Max'])), { modelId: 'claude-opus-5-5', effort: 'max', multiAgent: false });
   assert.deepStrictEqual(shape(detect('chatgpt.com', ['GPT-6 Pro'])), { modelId: 'gpt-6-astra', effort: null, multiAgent: false });
+  assert.deepStrictEqual(shape(detect('chatgpt.com', ['6 Pro'])), { modelId: 'gpt-6-astra', effort: null, multiAgent: false });
   assert.deepStrictEqual(shape(detect('www.meta.ai', ['Contemplating'])), { modelId: 'muse-spark-1.3', effort: 'standard', multiAgent: true });
 });
 
