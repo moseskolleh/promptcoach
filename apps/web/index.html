@@ -282,7 +282,7 @@
                 <div class="grade-side">
                   <button type="button" class="grade-badge" id="grade-badge" data-grade="A" aria-expanded="false" aria-controls="grade-explain">
                     <span class="grade-letter" id="grade-letter">A</span>
-                    <span class="grade-caption" id="grade-caption">grade<svg class="icon grade-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></span>
+                    <span class="grade-caption"><span id="grade-caption">grade</span><svg class="icon grade-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></span>
                     <span class="visually-hidden" id="grade-badge-sr"></span>
                   </button>
                   <!-- The A–E scale: the grades this estimate spans filled, and
@@ -295,6 +295,9 @@
                 <div class="grade-meta">
                   <p class="grade-headline" id="grade-headline"></p>
                   <p class="grade-detail" id="grade-detail"></p>
+                  <!-- An answer from the offline solver: the model's estimate,
+                       folded into one line that opens the details. -->
+                  <p class="instant-fold hidden" id="instant-fold"><span id="instant-fold-text"></span> <button type="button" class="link-btn" id="instant-fold-btn" aria-expanded="false">Show details</button></p>
                   <p class="grade-summary" id="grade-summary"></p>
                   <div class="grade-chips hidden" id="grade-chips"></div>
                   <!-- Opened from either estimate chip: why, in two lines. -->

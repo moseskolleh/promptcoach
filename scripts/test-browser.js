@@ -744,6 +744,36 @@ async function main() {
         assert.strictEqual(sharedVal, 'How many km is 26.2 miles?');
         const instantAns = await page.evalJs('document.getElementById("instant-answer").textContent');
         assert.match(instantAns, /42\.16 km/);
+        // An answer from the offline solver: the badge and the pill say
+        // 0 Wh, and the model's estimate folds into one line that opens the
+        // details.
+        const instantView = await page.evalJs(`(() => {
+          const shown = (id) => !!document.getElementById(id).offsetParent;
+          const metricsShown = () => !!document.querySelector('.metric-cards').offsetParent;
+          const out = {
+            grade: document.getElementById('grade-letter').textContent,
+            caption: document.getElementById('grade-caption').textContent,
+            headline: document.getElementById('grade-headline').textContent,
+            fold: document.getElementById('instant-fold-text').textContent,
+            pill: document.getElementById('sticky-text').textContent,
+            chipsShown: shown('grade-chips'),
+            metricsFolded: !metricsShown()
+          };
+          document.getElementById('instant-fold-btn').click();
+          out.metricsOpened = metricsShown();
+          out.expanded = document.getElementById('instant-fold-btn').getAttribute('aria-expanded');
+          document.getElementById('instant-fold-btn').click();
+          return out;
+        })()`);
+        assert.strictEqual(instantView.grade, 'A');
+        assert.strictEqual(instantView.caption, '0 Wh');
+        assert.strictEqual(instantView.headline, '0 Wh: answered on this device');
+        assert.match(instantView.fold, /^If you asked GPT-6\.2 Sol instead: most likely about [\d.]+ Wh \(.+Wh\)\.$/);
+        assert.match(instantView.pill, /^0 Wh/);
+        assert.strictEqual(instantView.chipsShown, false);
+        assert.strictEqual(instantView.metricsFolded, true);
+        assert.strictEqual(instantView.metricsOpened, true);
+        assert.strictEqual(instantView.expanded, 'true');
         const whyDist = await page.evalJs('document.getElementById("why-distribution").textContent');
         assert.match(whyDist, /^Spread across simulated runs \(10th–90th percentile\): .*headline range/);
         assert.doesNotMatch(whyDist, /QMC/);

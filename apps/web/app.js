@@ -175,6 +175,8 @@
 
     teamFiles: [],
 
+    // The offline solver's answer to the current prompt, when it has one.
+    instant: null,
     coachInView: true,
     demoTimer: null
   };
@@ -906,15 +908,44 @@
    * estimate spans filled, the provider's measured median marked), the
    * likeliest figure as the headline and the full range under it.
    */
-  function renderGrade(impact, desc, measured) {
-    paintGrade($('grade-badge'), desc, $('grade-letter'));
+  /** What a query answered on this device costs: 0 Wh, as a grade description. */
+  function zeroGrade() {
+    const g = state.engine.gradeFor(0).grade;
+    return { gradeText: g, gradeLow: g, gradeHigh: g, gradeSpan: [g], gradeLabel: `Eco-grade ${g}` };
+  }
+
+  /** A model estimate in one phrase: "most likely about 0.31 Wh (0.25–0.40 Wh)". */
+  function estimatePhrase(impact, desc) {
+    if (!desc.estimated) return formatWh(impact.energy.wh);
+    if (desc.floor) return `at least ${formatWh(desc.lowWh)}`;
+    return `${desc.likelyText} (${desc.rangeText})`;
+  }
+
+  function renderGrade(impact, desc, measured, instant = null) {
+    const shown = instant ? zeroGrade() : desc;
+    paintGrade($('grade-badge'), shown, $('grade-letter'));
     // Named by its visible text ("B–E grade") and what it opens.
     $('grade-badge').removeAttribute('aria-label');
-    $('grade-badge-sr').textContent = ` (${desc.gradeLabel}): what the grades mean`;
+    setText($('grade-caption'), instant ? '0 Wh' : 'grade');
+    $('grade-badge-sr').textContent = ` (${shown.gradeLabel}): what the grades mean`;
+
+    // An answer from the offline solver leads with its 0 Wh; the model's
+    // estimate folds into one line under it.
+    $('grade-detail').classList.toggle('hidden', !!instant);
+    $('instant-fold').classList.toggle('hidden', !instant);
+    $('instant-fold-text').textContent = instant
+      ? `If you asked ${impact.model.name} instead: ${estimatePhrase(impact, desc)}.`
+      : '';
+    if (instant) {
+      measured = null;
+      desc = shown;
+    }
 
     let headline;
-    let detail;
-    if (!desc.estimated) {
+    let detail = '';
+    if (instant) {
+      headline = '0 Wh: answered on this device';
+    } else if (!desc.estimated) {
       headline = `${formatWh(impact.energy.wh)} per query`;
       detail = `eco-score ${impact.grade.score}/100` +
         (impact.energy.extrapolated ? ' · extrapolated beyond benchmark range' : '');
@@ -941,9 +972,11 @@
     $('grade-bands').querySelectorAll('li[data-band]').forEach((li) => {
       li.classList.toggle('is-spanned', desc.gradeSpan.includes(li.dataset.band));
     });
-    const span = desc.gradeSpan.length > 1
-      ? `This estimate spans grades ${desc.gradeSpan[0]} to ${desc.gradeSpan[desc.gradeSpan.length - 1]}`
-      : `This estimate is grade ${desc.gradeSpan[0]}`;
+    const span = instant
+      ? `Answered on this device with no model call: 0 Wh, grade ${desc.gradeSpan[0]}`
+      : desc.gradeSpan.length > 1
+        ? `This estimate spans grades ${desc.gradeSpan[0]} to ${desc.gradeSpan[desc.gradeSpan.length - 1]}`
+        : `This estimate is grade ${desc.gradeSpan[0]}`;
     $('grade-explain-span').textContent = medianGrade
       ? `${span}; ${measured.measurement.shortName}'s measured median (${median} Wh) is grade ${medianGrade}.`
       : `${span}.`;
@@ -1019,6 +1052,12 @@
     if (coachChips.open) setText($('estimate-tip-text'), coachChips.open.dataset.tip);
   }
 
+  function setInstantFold(open) {
+    $('results-body').classList.toggle('is-instant-open', open);
+    $('instant-fold-btn').setAttribute('aria-expanded', String(open));
+    $('instant-fold-btn').textContent = open ? 'Hide details' : 'Show details';
+  }
+
   function toggleGradeExplain() {
     const badge = $('grade-badge');
     const open = badge.getAttribute('aria-expanded') !== 'true';
@@ -1038,6 +1077,7 @@
 
     if (!analysis) {
       state.impact = null;
+      state.instant = null;
       state.outputTouched = false;
       emptyEl.classList.remove('hidden');
       bodyEl.classList.add('hidden');
@@ -1075,6 +1115,9 @@
     bodyEl.classList.remove('hidden');
 
     const instant = EcoPromptCore.solveInstantQuery ? EcoPromptCore.solveInstantQuery(text) : null;
+    state.instant = instant;
+    bodyEl.classList.toggle('is-instant', !!instant);
+    if (!instant) setInstantFold(false);
     if (instant) {
       $('instant-banner').classList.remove('hidden');
       $('instant-answer').textContent = `${instant.answer}`;
@@ -1088,10 +1131,10 @@
     // this number?" drawer reports, so the two agree.
     const desc = describeImpact(impact, coachDistribution(impact));
     const measured = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(impact) : null;
-    renderGrade(impact, desc, measured);
+    renderGrade(impact, desc, measured, instant);
     $('grade-summary').textContent =
       `${impact.model.name} · ${analysis.taskType} · ${impact.category} query`;
-    renderEstimateChips(impact, desc);
+    renderEstimateChips(impact, instant ? { estimated: false } : desc);
 
     const rel = state.conv.forImpact(impact);
     $('energy-primary').textContent = rel.energy.primary;
@@ -1158,8 +1201,9 @@
     renderMeasured(impact, measured);
     renderTips(analysis);
     updateStickyPill();
-    $('coach-live-summary').textContent =
-      `${impact.model.name}, grade ${desc.gradeText}. ${$('grade-headline').textContent}, ${rel.energy.primary}.`;
+    $('coach-live-summary').textContent = instant
+      ? `Answered on this device: ${instant.answer}, 0 Wh. ${$('instant-fold-text').textContent}`
+      : `${impact.model.name}, grade ${desc.gradeText}. ${$('grade-headline').textContent}, ${rel.energy.primary}.`;
 
     $('copy-trimmed-btn').classList.toggle(
       'hidden', analysis.politeWords.totalTokensSaved === 0
@@ -1187,11 +1231,16 @@
       pill.classList.add('hidden');
       return;
     }
-    paintGrade($('sticky-grade'), describeImpact(state.impact));
-    const range = state.impact.energy.range;
-    $('sticky-text').textContent = range
-      ? state.conv.energyRange(range.lowWh, range.highWh).primary
-      : state.conv.energy(state.impact.energy.wh).primary;
+    if (state.instant) {
+      paintGrade($('sticky-grade'), zeroGrade());
+      $('sticky-text').textContent = '0 Wh · answered on this device';
+    } else {
+      paintGrade($('sticky-grade'), describeImpact(state.impact));
+      const range = state.impact.energy.range;
+      $('sticky-text').textContent = range
+        ? state.conv.energyRange(range.lowWh, range.highWh).primary
+        : state.conv.energy(state.impact.energy.wh).primary;
+    }
     pill.classList.toggle('hidden', state.coachInView);
   }
 
@@ -1357,6 +1406,9 @@
     });
     $('successor-compare-btn').addEventListener('click', compareWithSuccessor);
     $('grade-badge').addEventListener('click', toggleGradeExplain);
+    $('instant-fold-btn').addEventListener('click', () => {
+      setInstantFold(!$('results-body').classList.contains('is-instant-open'));
+    });
 
     $('region-select').addEventListener('change', (e) => {
       state.regionKey = e.target.value;
