@@ -880,6 +880,8 @@ export interface MeasuredContext {
   highOverP90: number | null;
   headline: string;
   comparison: string;
+  /** One short line for under the grade: "OpenAI's measured median: 0.33 Wh · this estimate's top is likely too high". */
+  verdict: string;
   line: string;
 }
 export const PROVIDER_MEASUREMENTS: ReadonlyArray<ProviderMeasurement>;

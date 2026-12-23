@@ -88,6 +88,9 @@
    *   above-median  only a median was published, and the low end is above it
    *   upper-tail  the low end is above the median and the high end above P90
    *   above-p90   even the low end is above the measured P90
+   *
+   * verdict is one short line for under the grade: "OpenAI's measured
+   * median: 0.33 Wh · this estimate's top is likely too high".
    */
   function measuredContext(impact) {
     if (!impact || !impact.model || !impact.energy) return null;
@@ -136,6 +139,27 @@
     } else {
       comparison = `This estimate is in the range ${m.shortName} measured for real queries.`;
     }
+    // One short line for under the grade: the measured median, then which
+    // way the estimate sits against what was measured.
+    const anchor = `${m.shortName}'s measured median${p90 === null ? ` (${m.period})` : ''}: ${wh(med)}`;
+    let verdict;
+    if (p90 === null) {
+      verdict = position === 'above-median'
+        ? `${anchor} · this estimate is above it`
+        : high !== null && high < med
+          ? `${anchor} · this estimate is below it`
+          : `${anchor} · this estimate spans it`;
+    } else if (position === 'above-p90') {
+      verdict = chatSized
+        ? `${anchor} · this estimate is likely too high`
+        : `${anchor} · requests this long are in its largest 10%`;
+    } else if (highOverP90 !== null && highOverP90 >= 3) {
+      verdict = `${anchor} · this estimate's top is likely too high`;
+    } else if (position === 'below-median') {
+      verdict = `${anchor} · this estimate is below it`;
+    } else {
+      verdict = `${anchor} · this estimate is within what ${m.shortName} measured`;
+    }
     // A plain copy, so the context serializes (the MCP server returns JSON).
     const { appliesTo, ...measurement } = m;
     return {
@@ -146,6 +170,7 @@
       highOverP90,
       headline,
       comparison,
+      verdict,
       line: `${headline} ${comparison}`
     };
   }
