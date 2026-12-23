@@ -307,8 +307,9 @@
       host: location.hostname,
       modelId,
       modelSource,
-      // An effort read off the page beats the saved setting.
-      effort: detectedEffort || settings.reasoningEffort,
+      // An effort read off the page beats the saved setting; neither means
+      // the model's own default.
+      effort: detectedEffort || settings.reasoningEffort || undefined,
       taskType: analysis.taskTypeRaw,
       inTokens: analysis.tokens + attachTokens,
       outTokensEst: outEst.estimated,
@@ -894,7 +895,7 @@
       outTokens: lastInputs ? lastInputs.outTokensEst : lastAnalysis.outputEstimate.estimated,
       taskTypeRaw: lastAnalysis.taskTypeRaw,
       taskMultiplier: lastAnalysis.energyMultiplier,
-      effort: detectedEffort || settings.reasoningEffort,
+      effort: detectedEffort || settings.reasoningEffort || undefined,
       thinkingOn: !!detectedEffort && detectedEffort !== 'none',
       multiAgent: detectedMultiAgent,
       floorOnly: detectedFloorOnly,
@@ -920,10 +921,13 @@
       card.appendChild(trim);
     }
 
-    for (const tip of lastAnalysis.tips.slice(0, 3)) {
+    // The three largest savings on this prompt (core coachTips), as the
+    // popup and the web coach rank them.
+    for (const row of Core.coachTips(lastAnalysis, tipCtx, getDraftText(inputEl)).slice(0, 3)) {
+      const tip = row.tip;
       const tipEl = document.createElement('div');
       tipEl.className = 'epc-tip';
-      tipEl.setAttribute('data-priority', tip.priority || 'low');
+      tipEl.setAttribute('data-priority', row.priority);
       const t = document.createElement('span');
       t.className = 'epc-tip-title';
       t.textContent = tip.title;
@@ -931,7 +935,7 @@
       d.className = 'epc-tip-desc';
       d.textContent = tip.description;
       tipEl.append(t, d);
-      const action = Core.tipAction(tip, tipCtx);
+      const action = row.action;
       if (action && action.kind === 'text') {
         const btn = document.createElement('button');
         btn.type = 'button';

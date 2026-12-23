@@ -2792,6 +2792,15 @@ input[type="range"]::-moz-range-thumb {
   background: var(--primary-soft);
   font-size: 0.88rem;
   color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.rightsize-banner p {
+  flex: 1 1 240px;
 }
 
 .team-dropzone {

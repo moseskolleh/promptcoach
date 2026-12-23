@@ -194,16 +194,25 @@ test('Step 27: rightSizeSuggestion is silent on code/debug/agentic/image and mat
     assert.ok(!/\d+%/.test(sumRec.headline), 'overlapping ranges must never claim a percentage');
   }
 
-  // Short prompt on high effort optional/effort model -> suggests downshifting effort.
+  // Short query with thinking switched on at high effort -> suggests the
+  // model's own no-thinking mode, by its provider's name for it.
   const effortRec = core.rightSizeSuggestion({
     engine,
     modelId: 'gpt-6-luna',
     inTokens: 25,
     outTokens: 80,
     effort: 'high',
+    thinkingOn: true,
     taskTypeRaw: 'GENERAL'
   });
   assert.ok(effortRec && effortRec.kind === 'effort');
+  assert.strictEqual(effortRec.targetEffort, 'none');
+  assert.strictEqual(effortRec.targetLabel, 'Instant');
+  assert.match(effortRec.headline, /^Instant \(no thinking\) uses at least \d+% less energy on this short query\.$/);
+  // Without a thinking signal the ranges overlap: "probably less" is not offered.
+  assert.strictEqual(core.rightSizeSuggestion({ engine, modelId: 'gpt-6-luna', inTokens: 25, outTokens: 80, effort: 'high', taskTypeRaw: 'GENERAL' }), null);
+  // "Short" is the whole query: a one-line request for a long answer is not.
+  assert.strictEqual(core.rightSizeSuggestion({ engine, modelId: 'gpt-6-luna', inTokens: 25, outTokens: 2600, effort: 'high', thinkingOn: true, taskTypeRaw: 'GENERAL' }), null);
 });
 
 // ---------------------------------------------------------------------------

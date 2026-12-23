@@ -113,8 +113,12 @@
   }
 
   function popupInputs(extra = {}) {
+    const effort = $('effort-select').value || state.settings.reasoningEffort || undefined;
     return {
-      effort: $('effort-select').value || state.settings.reasoningEffort,
+      effort,
+      // A thinking level chosen for a model with a thinking switch means the
+      // switch is on (as in the web coach).
+      thinkingOn: !!effort && effort !== 'none',
       region: state.settings.regionKey,
       embodied: state.settings.includeEmbodied,
       ...extra
@@ -376,9 +380,12 @@
       taskMultiplier: analysis.energyMultiplier,
       ...popupInputs()
     };
-    for (const tip of analysis.tips) {
+    // Ranked by the saving each would make on this prompt (core coachTips),
+    // with the same impact lines and actions as the web coach.
+    for (const row of Core.coachTips(analysis, tipCtx, state.prompt)) {
+      const tip = row.tip;
       const li = document.createElement('li');
-      li.className = `tip tip-${tip.priority || 'low'}`;
+      li.className = `tip tip-${row.priority}`;
       const title = document.createElement('div');
       title.className = 'tip-title';
       title.textContent = tip.title;
@@ -387,11 +394,11 @@
       desc.textContent = tip.description;
       const impact = document.createElement('span');
       impact.className = 'tip-impact';
-      impact.textContent = tip.impact ? `→ ${tip.impact}` : '';
+      impact.textContent = row.impact ? `→ ${row.impact}` : '';
       li.append(title, desc);
-      if (tip.impact) li.appendChild(impact);
+      if (row.impact) li.appendChild(impact);
 
-      const action = Core.tipAction ? Core.tipAction(tip, tipCtx) : null;
+      const action = row.action;
       if (action) {
         const btn = document.createElement('button');
         btn.type = 'button';

@@ -18,6 +18,11 @@ function presentAnalyzer() {
   return typeof module !== 'undefined' && module.exports ? require('./analyzer.js') : globalThis.EcoPromptCore;
 }
 
+/** calculator.js (effort levels and vocabularies), the same way. */
+function presentCalculator() {
+  return typeof module !== 'undefined' && module.exports ? require('./calculator.js') : globalThis.EcoPromptCore;
+}
+
 /** measured.js, loaded lazily: it is a sibling module in Node and part of the bundle in a page. */
 function presentMeasured() {
   return typeof module !== 'undefined' && module.exports ? require('./measured.js') : globalThis.EcoPromptCore;
@@ -444,12 +449,54 @@ function greenerModel(engine, inputs, minPercent = SWITCH_MIN_PERCENT) {
     outputTokens: req.outputTokens,
     options: req.options
   });
-  const best = cmp.best;
   const current = cmp.results.find((r) => r.model.id === inputs.modelId);
-  if (!best || !current || best.model.id === inputs.modelId) return null;
-  const claim = savingClaim(best, current);
-  if (!claim || claim.claim !== 'percent' || claim.percentage < minPercent) return null;
-  return { model: best.model, claim };
+  if (!current) return null;
+  // Every model the ranges say is clearly greener, greenest first (compare
+  // order). A switch inside the same provider comes first: the user can make
+  // it in the app they already use, without moving their work elsewhere.
+  const greener = [];
+  for (const r of cmp.results) {
+    if (r.model.id === inputs.modelId) continue;
+    const claim = savingClaim(r, current);
+    if (claim && claim.claim === 'percent' && claim.percentage >= minPercent) greener.push({ model: r.model, claim });
+  }
+  if (!greener.length) return null;
+  return greener.find((g) => g.model.provider === current.model.provider) || greener[0];
+}
+
+/**
+ * The reasoning-effort choices a model offers, in its provider's own words,
+ * cheapest first: [{ level, label, isDefault }]. level is an EFFORT_LEVELS
+ * key. A provider vocabulary (EFFORT_VOCABULARIES) gives the labels people
+ * see in its app; a model without one gets Low / Standard / High, plus Off
+ * when thinking can be switched off and its own default when that is
+ * higher. Multi-agent modes (Grok Heavy, Meta Contemplating) are left out:
+ * they are a different product, not a setting of the same answer.
+ * isDefault marks the level the engine prices when no effort is chosen.
+ */
+function effortOptions(model) {
+  if (!model || !model.isReasoning) return [];
+  const C = presentCalculator();
+  const levels = C.EFFORT_LEVELS;
+  const defaultLevel = model.defaultEffort || 'standard';
+  const generic = { none: 'Off', low: 'Low', standard: 'Standard', high: 'High', xhigh: 'Extra high', max: 'Max' };
+  const byLevel = new Map();
+  const vocab = model.effortVocab && C.EFFORT_VOCABULARIES[model.effortVocab];
+  if (vocab) {
+    for (const [word, meaning] of Object.entries(vocab.labels)) {
+      if (meaning && typeof meaning === 'object') continue; // multi-agent
+      if (!byLevel.has(meaning)) byLevel.set(meaning, word.charAt(0).toUpperCase() + word.slice(1));
+    }
+  } else {
+    for (const level of ['low', 'standard', 'high']) byLevel.set(level, generic[level]);
+  }
+  // Off only where thinking can be switched off; never for a model that always thinks.
+  if (model.thinking === 'always') byLevel.delete('none');
+  else if (model.thinking === 'optional' && !byLevel.has('none')) byLevel.set('none', generic.none);
+  if (!byLevel.has(defaultLevel)) byLevel.set(defaultLevel, generic[defaultLevel]);
+  return [...byLevel.entries()]
+    .sort((a, b) => levels[a[0]].rank - levels[b[0]].rank)
+    .map(([level, label]) => ({ level, label, isDefault: level === defaultLevel }));
 }
 
 /**
@@ -493,11 +540,83 @@ function tipAction(tip, ctx) {
       kind: 'model',
       label: `🔁 Switch to ${model.name} (${claim.atLeast ? `at least ${claim.percentage}% less` : `−${claim.percentage}%`})`,
       toast: `🔁 Switched to ${model.name} — ${savingPhrase(claim)} on this prompt`,
+      impact: `${model.name} uses ${savingPhrase(claim)} on this prompt`,
       model,
       claim
     };
   }
   return null;
+}
+
+// A tip's priority follows the saving it would make on this prompt.
+const TIP_PRIORITY_BANDS = Object.freeze([
+  Object.freeze({ priority: 'high', minPercent: 30 }),
+  Object.freeze({ priority: 'medium', minPercent: 10 }),
+  Object.freeze({ priority: 'low', minPercent: 0 })
+]);
+
+function priorityFor(percent) {
+  return TIP_PRIORITY_BANDS.find((b) => percent >= b.minPercent).priority;
+}
+
+/**
+ * The coach's tips as every surface shows them: each with its one-click
+ * action (tipAction), the energy it would save on this prompt where that can
+ * be worked out, an impact line from that saving, and a priority that
+ * follows it — sorted, largest saving first.
+ *
+ *   text actions   the prompt is rewritten and priced again, with the
+ *                  answer length re-estimated unless the user set it
+ *   model action   the switch's own claim ("at least N% less")
+ *   advice only    the analyzer's own estimate, kept as it was
+ *
+ * A model tip with no clearly greener model is dropped: "right-size the
+ * model" with nothing to switch to is noise.
+ *
+ * @param analysis  analyzePrompt(text)
+ * @param ctx       the coach's inputs, as for impactRequest, plus engine;
+ *                  outputPinned: true when the user set the answer length
+ * @param text      the prompt itself
+ * @returns {Array<{tip, action, savingPercent, computed, impact, priority}>}
+ */
+function coachTips(analysis, ctx, text) {
+  if (!analysis || !Array.isArray(analysis.tips)) return [];
+  const engine = ctx && ctx.engine;
+  const before = engine ? engine.estimateImpact(impactRequest(ctx)) : null;
+  const rows = [];
+  analysis.tips.forEach((tip, order) => {
+    const action = tipAction(tip, ctx);
+    let savingPercent = Number.isFinite(tip.savingsPercent) ? tip.savingsPercent : 0;
+    let computed = false;
+    let impact = tip.impact || null;
+    if (tip.kind === 'model') {
+      if (!action) return;
+      savingPercent = action.claim.percentage;
+      computed = true;
+      impact = action.impact;
+    } else if (action && action.kind === 'text' && before && typeof text === 'string') {
+      const rewritten = presentAnalyzer().analyzePrompt(action.apply(text));
+      if (rewritten) {
+        const after = engine.estimateImpact(impactRequest({
+          ...ctx,
+          inTokens: rewritten.tokens,
+          outTokens: ctx.outputPinned ? ctx.outTokens : rewritten.outputEstimate.estimated,
+          taskMultiplier: rewritten.energyMultiplier
+        }));
+        if (after && before.energy.wh > 0) {
+          savingPercent = Math.max(0, Math.round((1 - after.energy.wh / before.energy.wh) * 100));
+          computed = true;
+          impact = savingPercent >= 1
+            ? `About ${savingPercent}% less energy on this prompt`
+            : 'Less than 1% less energy on this prompt — tidier, not greener';
+        }
+      }
+    }
+    rows.push({ tip, action, savingPercent, computed, impact, priority: priorityFor(savingPercent), order });
+  });
+  // Largest saving first; the analyzer's order breaks ties.
+  rows.sort((a, b) => (b.savingPercent - a.savingPercent) || (a.order - b.order));
+  return rows.map(({ order, ...row }) => row);
 }
 
 /**
@@ -755,55 +874,42 @@ function rightSizeSuggestion(ctx) {
   const activeEffort = ctx.effort || model.defaultEffort || 'standard';
   const highEfforts = new Set(['standard', 'high', 'xhigh', 'max']);
 
-  // 1. Effort downshift on short simple prompts when model is not locked to 'always'.
-  if (ctx.inTokens <= 80 && model.isReasoning && model.thinking !== 'always' && highEfforts.has(activeEffort)) {
+  // "Short" is the whole query, input and output: a one-line request for a
+  // 2,000-word essay is not short.
+  const isShort = current.category === 'short';
+
+  // 1. Effort downshift on a short query when the model can think less.
+  // Only a saving the ranges support is offered: "probably less" is noise.
+  if (isShort && model.isReasoning && model.thinking !== 'always' && highEfforts.has(activeEffort)) {
     const targetEffort = model.thinking === 'optional' ? 'none' : 'low';
     const lighter = ctx.engine.estimateImpact(impactRequest({ ...ctx, effort: targetEffort, thinkingOn: targetEffort !== 'none' }));
-    if (lighter && lighter.energy.wh < current.energy.wh * 0.75) {
-      const claim = savingClaim(lighter, current);
-      if (claim) {
-        const targetLabel = targetEffort === 'none' ? 'Instant (no thinking)' : 'Low effort';
-        const phrase = claim.claim === 'percent'
-          ? `uses ${savingPhrase(claim)}`
-          : 'probably uses less energy (ranges overlap)';
-        return {
-          kind: 'effort',
-          targetEffort,
-          claim,
-          headline: `Thinking is at ${activeEffort} effort — ${targetLabel} ${phrase} on this short prompt.`
-        };
-      }
+    const claim = lighter ? savingClaim(lighter, current) : null;
+    if (claim && claim.claim === 'percent' && claim.percentage >= SWITCH_MIN_PERCENT) {
+      const option = effortOptions(model).find((o) => o.level === targetEffort);
+      const targetLabel = option ? option.label : (targetEffort === 'none' ? 'Off' : 'Low');
+      return {
+        kind: 'effort',
+        targetEffort,
+        targetLabel,
+        claim,
+        headline: `${targetLabel} ${targetEffort === 'none' ? '(no thinking) ' : ''}uses ${savingPhrase(claim)} on this short query.`
+      };
     }
   }
 
-  // 2. Model right-sizing on small-model tasks (or short general prompts) when using a frontier/large/always-thinking model.
-  const isSmallTask = SMALL_MODEL_TASKS.has(task) || (task === 'GENERAL' && ctx.inTokens <= 80);
+  // 2. Model right-sizing on small-model tasks (or short general queries):
+  // the same model the coach's tip offers (greenerModel), so the two never
+  // disagree.
+  const isSmallTask = SMALL_MODEL_TASKS.has(task) || (task === 'GENERAL' && isShort);
   if (!isSmallTask || (model.sizeClass === 'Small' && model.thinking !== 'always')) return null;
-
-  const candidates = ctx.engine.listModels().filter((m) => m.sizeClass === 'Small' && m.id !== ctx.modelId);
-  if (!candidates.length) return null;
-  const cmp = ctx.engine.compareModels({
-    modelIds: [...candidates.map((m) => m.id), ctx.modelId],
-    inputTokens: ctx.inTokens,
-    outputTokens: ctx.outTokens,
-    options: impactOptions(ctx)
-  });
-  const best = cmp.results.find((r) => r.model.id !== ctx.modelId);
-  if (!best) return null;
-  const claim = savingClaim(best, current);
-  if (!claim) return null;
-  if (claim.claim === 'percent' && claim.percentage < SWITCH_MIN_PERCENT) return null;
-
+  const greener = greenerModel(ctx.engine, ctx);
+  if (!greener) return null;
   const taskLabel = task.toLowerCase().replace(/^text_/, '').replace(/_/g, ' ');
-  const headline = claim.claim === 'percent'
-    ? `${best.model.name} handles ${taskLabel} for ${savingPhrase(claim)}.`
-    : `${best.model.name} probably uses less energy than ${model.name} here (estimated ranges overlap).`;
-
   return {
     kind: 'model',
-    model: best.model,
-    claim,
-    headline
+    model: greener.model,
+    claim: greener.claim,
+    headline: `${greener.model.name} handles ${taskLabel} for ${savingPhrase(greener.claim)}.`
   };
 }
 
@@ -929,7 +1035,10 @@ const PresentModule = {
   withWordBudget,
   halveLengthBudget,
   greenerModel,
+  effortOptions,
   tipAction,
+  coachTips,
+  TIP_PRIORITY_BANDS,
   changeNote
 };
 
