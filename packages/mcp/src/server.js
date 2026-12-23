@@ -199,7 +199,9 @@ function createMcpHandler() {
         energy: impact.energy,
         water: impact.water,
         carbon: impact.carbon,
-        multiTurn: turn ? core.describeConversationTurn(turn, 2) : null
+        multiTurn: turn ? core.describeConversationTurn(turn, 2) : null,
+        // What the provider measured on its own fleet, beside the estimate.
+        measured: core.measuredContext(impact)
       };
     }
 
@@ -226,6 +228,7 @@ function createMcpHandler() {
         optimizedPrompt: core.generateOptimizedPrompt(prompt),
         grade: core.describeImpact(impact),
         relatable: converters.forImpact(impact),
+        measured: core.measuredContext(impact),
         tips: analysis.tips
       };
     }

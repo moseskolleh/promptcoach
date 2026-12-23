@@ -134,9 +134,10 @@
         <div>
           <p class="hero-eyebrow">Estimates from published 2025/2026 research · 100% local</p>
           <h1 id="hero-title">Know what your AI really costs — <span class="ca-accent">in units you actually understand.</span></h1>
-          <p class="hero-sub">A typical short prompt uses <strong>0.2–0.4&nbsp;Wh</strong>, while reasoning modes burn
-            <strong>10–100×</strong> more. EcoPrompt Coach turns abstract watt-hours into LED minutes, water drops, and
-            car meters — then coaches you to cut them before hitting send.</p>
+          <p class="hero-sub">OpenAI measured its median ChatGPT query at <strong>0.33&nbsp;Wh</strong> in July 2026 — but the
+            average was <strong>2.9&nbsp;Wh</strong>, because long, reasoning-heavy jobs use many times more. EcoPrompt Coach
+            turns abstract watt-hours into LED minutes, water drops, and car meters — then coaches you to cut them before
+            hitting send.</p>
           <div class="hero-ctas">
             <a class="btn btn-primary btn-lg" href="#coach">Coach a prompt</a>
             <a class="btn btn-secondary btn-lg" href="demo/index.html">Extension playground</a>
@@ -339,6 +340,25 @@
                 </ul>
               </div>
 
+              <section class="measured-card card-soft hidden" id="measured-card" aria-labelledby="measured-title">
+                <div class="measured-head">
+                  <h3 id="measured-title">What the provider measured</h3>
+                  <span class="mono-label" id="measured-period"></span>
+                </div>
+                <p class="measured-headline" id="measured-headline"></p>
+                <div class="measured-scale" id="measured-scale" role="img" aria-label="">
+                  <div class="measured-track">
+                    <span class="measured-band" id="measured-band"></span>
+                    <span class="measured-tick" id="measured-tick-median"><span class="measured-tick-label">median</span></span>
+                    <span class="measured-tick measured-tick-p90 hidden" id="measured-tick-p90"><span class="measured-tick-label">90th pct</span></span>
+                  </div>
+                  <div class="measured-axis" aria-hidden="true"><span>0.01 Wh</span><span>0.1</span><span>1</span><span>10</span><span>100 Wh</span></div>
+                  <p class="measured-legend" aria-hidden="true"><span class="measured-key measured-key-band"></span>this estimate <span class="measured-key measured-key-tick"></span>measured by <span id="measured-legend-who"></span></p>
+                </div>
+                <p class="measured-comparison" id="measured-comparison"></p>
+                <p class="measured-fine"><span id="measured-scope"></span> <a id="measured-link" href="#" target="_blank" rel="noopener noreferrer">Read the report <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a></p>
+              </section>
+
               <p class="card-soft rightsize-banner hidden" id="web-rightsize"></p>
 
               <details class="why-drawer card-soft" id="why-drawer">
@@ -353,6 +373,7 @@
                   <p class="why-line" id="why-infra"></p>
                   <p class="why-line hidden" id="why-clamp"></p>
                   <p class="why-line hidden" id="why-distribution"></p>
+                  <p class="why-line hidden" id="why-measured"></p>
                   <ul class="why-sources" id="why-sources"></ul>
                 </div>
               </details>
@@ -670,21 +691,23 @@
             <h3><svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg> Water</h3>
             <p class="formula" aria-label="Water formula">W = (E / PUE)·WUE<sub>site</sub> + E·WUE<sub>source</sub></p>
             <p>On-site cooling water applies to IT energy; off-site water is evaporated generating the electricity itself —
-              and often exceeds the cooling share. We include <strong>both</strong>, unlike most provider disclosures.</p>
+              and often exceeds the cooling share. We include <strong>both</strong>, as OpenAI’s December 2026 report does;
+              earlier provider disclosures counted only on-site water.</p>
           </article>
           <article class="card method-card">
             <h3><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg> Carbon</h3>
             <p class="formula" aria-label="Carbon formula">C = E · CIF · 1.15</p>
             <p>Energy multiplied by grid carbon intensity (selected region or provider default), with a
               <strong>15% embodied uplift</strong> amortizing chip fabrication and data-center construction — matching
-              Google’s 2025 Gemini disclosure and Mistral’s ISO LCA.</p>
+              Google’s 2025 Gemini disclosure and Mistral’s ISO LCA. For OpenAI models, the grid intensity, PUE and water
+              factors are the ones OpenAI measured for its own fleet.</p>
           </article>
         </div>
 
         <div class="card method-card">
           <h3>EU-style Eco-grades</h3>
-          <p>Bands on per-query energy, anchored so a median 2025 assistant prompt (Google-reported
-            0.24&nbsp;Wh, OpenAI 0.34&nbsp;Wh) lands in Grade A:</p>
+          <p>Bands on per-query energy, anchored so a median assistant query as the providers measure it (Google
+            0.24&nbsp;Wh in 2025; OpenAI 0.33&nbsp;Wh in July 2026) lands in Grade A:</p>
           <div class="table-scroll">
             <table class="grade-table">
               <caption class="visually-hidden">Eco-grade bands by per-query energy</caption>
@@ -702,19 +725,47 @@
 
         <div class="card method-card method-limits">
           <h3><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg> Known limitations</h3>
-          <p>Per-query AI footprints carry genuine uncertainty: providers disclose medians rather than distributions, hardware
-            and batching vary, and reasoning-mode budgets span wide bands. We report explicit ranges, widen them when
-            extrapolating, and label every model’s provenance. Treat these numbers as honest order-of-magnitude guidance.</p>
+          <p>Per-query AI footprints carry genuine uncertainty: providers measure their whole fleet, not one model or one
+            prompt; hardware and batching vary; and reasoning-mode budgets span wide bands. We report explicit ranges, widen
+            them when extrapolating, and label every model’s provenance. One known bias: for thinking models our ranges sit
+            above what OpenAI measured — an always-thinking model answering a short question is estimated above the
+            2.7&nbsp;Wh that 9 in 10 of OpenAI’s real queries stayed under. We are measuring hidden reasoning tokens to fix
+            that. Treat these numbers as honest order-of-magnitude guidance.</p>
+        </div>
+
+        <div class="card method-card">
+          <h3>What the providers measured</h3>
+          <p>Per-query figures from the providers’ own fleets. They mix every model and query size a provider served, so we
+            show them <strong>beside</strong> each estimate instead of folding them into it.</p>
+          <div class="table-scroll">
+            <table class="grade-table measured-table">
+              <caption class="visually-hidden">Per-query energy, water and carbon measured by AI providers</caption>
+              <thead><tr><th scope="col">Source</th><th scope="col">Energy</th><th scope="col">Water</th><th scope="col">Carbon</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">OpenAI, ChatGPT &amp; Codex<br><span class="table-note">July 2026, measured</span></th>
+                  <td>median 0.33&nbsp;Wh<br>90th pct 2.7&nbsp;Wh · mean 2.9&nbsp;Wh</td>
+                  <td>on-site median 0.002&nbsp;mL, mean 0.97&nbsp;mL<br>grid (U.S.) median 0.91&nbsp;mL, mean 11&nbsp;mL</td>
+                  <td>median 0.15&nbsp;g, mean 1.5&nbsp;g<br><span class="table-note">U.S., location-based</span></td></tr>
+                <tr><th scope="row">Google, Gemini Apps<br><span class="table-note">2025, measured</span></th>
+                  <td>median 0.24&nbsp;Wh</td><td>on-site median 0.26&nbsp;mL</td><td>median 0.03&nbsp;g<br><span class="table-note">market-based</span></td></tr>
+                <tr><th scope="row">Microsoft (Oviedo et&nbsp;al., Joule)<br><span class="table-note">2026, modelled</span></th>
+                  <td>median 0.31&nbsp;Wh<br>extremely long reasoning 3.91&nbsp;Wh</td><td>—</td><td>—</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="table-note">Microsoft’s figures as quoted in OpenAI’s report. None of these includes training: for one
+            recent flagship model OpenAI puts pretraining at 2.43&nbsp;Wh per query so far, and advises against adding it.</p>
         </div>
 
         <div class="card method-card">
           <h3>Primary sources</h3>
           <ul class="sources-list">
+            <li><a href="https://cdn.openai.com/pdf/inference-energy-and-water-use.pdf" target="_blank" rel="noopener">OpenAI 2026 — Inference Water and Energy Use (July 2026 ChatGPT &amp; Codex: 0.33&nbsp;Wh median, 2.9&nbsp;Wh mean)</a></li>
             <li><a href="https://arxiv.org/abs/2505.09598" target="_blank" rel="noopener">Jegham et&nbsp;al. 2025 (v6) — How Hungry is AI? Benchmarking Energy, Water, and Carbon Footprint of LLM Inference</a></li>
             <li><a href="https://arxiv.org/abs/2508.15734" target="_blank" rel="noopener">Google 2025 — Measuring the environmental impact of delivering AI at Google (0.24&nbsp;Wh median Gemini prompt)</a></li>
             <li><a href="https://mistral.ai/news/our-contribution-to-a-global-environmental-standard-for-ai" target="_blank" rel="noopener">Mistral AI 2025 — Lifecycle analysis of Mistral Large 2 (ISO 14040/44)</a></li>
             <li><a href="https://epoch.ai/gradient-updates/how-much-energy-does-chatgpt-use" target="_blank" rel="noopener">Epoch AI 2025 — How much energy does ChatGPT use?</a></li>
-            <li><a href="https://arxiv.org/abs/2509.20241" target="_blank" rel="noopener">Oviedo et&nbsp;al. (Microsoft) / Joule 2026 — Energy Use of AI Inference (0.34&nbsp;Wh production median)</a></li>
+            <li><a href="https://arxiv.org/abs/2509.20241" target="_blank" rel="noopener">Oviedo et&nbsp;al. (Microsoft) / Joule 2026 — Energy Use of AI Inference (0.31&nbsp;Wh modelled median in the published version; the preprint said 0.34&nbsp;Wh)</a></li>
             <li><a href="https://arxiv.org/abs/2503.10666" target="_blank" rel="noopener">Adamska et&nbsp;al. 2025 — Green Prompting (response length is the dominant energy driver)</a></li>
           </ul>
           <p class="method-docs-link">Full mathematical write-up: <a href="https://github.com/moseskolleh/promptcoach/blob/main/docs/METHODOLOGY.md" target="_blank" rel="noopener">docs/METHODOLOGY.md on GitHub</a>.</p>

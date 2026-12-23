@@ -120,6 +120,9 @@ export const {
   undoActionSaving,
   summarizeSavingsLedger,
   evaluateWeeklyGoal,
+  PROVIDER_MEASUREMENTS,
+  providerMeasurementFor,
+  measuredContext,
   data,
   createDefaultEngine
 } = core;
