@@ -5,6 +5,41 @@ the ones in [PLAN.md](PLAN.md).
 
 ## Unreleased
 
+### Catalog refresh 2026-12-23: 53 current models, from 28
+
+Every fact comes from a page an agent opened. A second agent then re-opened each cited source and settled any disagreement between reports. The refresh log in `docs/CATALOG-REFRESH.md` §6 lists everything that was added, changed, left waiting or left out.
+
+- **Anthropic, Google, OpenAI** (merged in #67): Claude Opus 5.6 and Sonnet 5.6, Gemini Helium (Google's name has no "4"), GPT-6.3 Astra. ChatGPT now starts at GPT-6.2 Sol Instant, so the default model reads B (0.42–0.90 Wh), beside OpenAI's measured 0.33 Wh median.
+- **Open weights and other labs, new:**
+  - Mistral 5 Flash and Nano
+  - Muse Glimmer 1.5 (replaces Glimmer 30B) and Muse Ember 1.1
+  - GLM-5.4 (weights public 2026-12-23; replaces GLM-5.3)
+  - Qwen4-Max and Qwen3.8-Flash-Next
+  - MiniMax M3.1 Flash
+  - Nemotron 3.5 Super VL
+  - Cohere Command A+
+  - Tencent Hy4 and Hy4 Flash
+  - Baidu ERNIE 5.5 Flash Preview
+  - Xiaomi MiMo v2.6 Pro and Flash
+  - Amazon Ergo 1.0
+  - Perplexity Hydra 1 Flash
+  - Thinking Machines Inkling 2 Mini and Small
+  - Meituan LongCat-2.5
+  - Ant Group Ling-3.2 flash and air
+  - Reflection Beam 1.0
+  - Prime Intellect INTELLECT-4
+  - Nous Arete-27B
+  - Gemma 4 12B, missing since June
+- **Updated:** DeepSeek V4.1 Flash now names its 2026-12-14 checkpoint (same size); detection reads "Flash 1214".
+- **New hosts:** six Chinese labs get proxy hosts that borrow DeepSeek's China grid averages until they publish their own. Labs without their own cloud are placed on AWS, as Nemotron already was.
+- **Left out on purpose:**
+  - MiniMax M4: no weights and no confirmed release date.
+  - Kimi K3.2 Flash: search-only.
+  - Nanbeige 4.3 3B: a looped model whose per-token compute exceeds its parameter count, which the estimator would understate.
+  - GigaChat 4: no Russian grid figure.
+  - A long tail of small releases.
+- **Known limit:** large always-thinking open models at their default **max** effort still get very wide ranges, as GLM-5.3 and Kimi K3.1 Pro already did. The reasoning-token study (`docs/REASONING-TOKEN-STUDY.md`) is the fix.
+
 ### Repository history rewritten (2026-12-23)
 
 - **`Context/` removed from every commit on every branch** with `git filter-repo --invert-paths --path Context/`, then force-pushed. Six commits that touched only `Context/` dropped out; every branch's files are otherwise unchanged, and the test suite passes on the rewritten `main`. A fresh clone fell from 58 MB to 36 MB. **All commit IDs changed:** re-clone, or reset each branch to `origin`; pushing an old branch would bring the files back.
