@@ -304,7 +304,7 @@ test('Step 39: every current catalog model has a byte-identical static SVG eco-l
 
   // Superseded reference models resolve to their current successor; retired lines return null.
   assert.strictEqual(resolveLabelModelId(engine, 'gpt-4o'), 'gpt-6.2-sol');
-  assert.strictEqual(resolveLabelModelId(engine, 'claude-4.5-sonnet'), 'claude-sonnet-5-5');
+  assert.strictEqual(resolveLabelModelId(engine, 'claude-4.5-sonnet'), 'claude-sonnet-5-6');
   assert.strictEqual(resolveLabelModelId(engine, 'llama-3.2-1b'), null);
 });
 

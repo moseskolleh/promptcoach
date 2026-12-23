@@ -45,7 +45,7 @@ test('saved extension settings move to a current model once, and say so', () => 
   const { Settings, Defaults, writes } = loadExtensionSettings();
   const expected = {
     'gpt-4o': ['gpt-6.2-sol', 'successor'],
-    'claude-4.5-sonnet': ['claude-sonnet-5-5', 'successor'],
+    'claude-4.5-sonnet': ['claude-sonnet-5-6', 'successor'],
     'gpt-6-sol': ['gpt-6.2-sol', 'successor'],
     // The default until the 2026-12 catalog refresh: it moves once, with a notice.
     'gpt-6.1-sol': ['gpt-6.2-sol', 'successor'],

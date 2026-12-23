@@ -97,7 +97,10 @@ test('labels read the way each app shows them', () => {
   assert.deepStrictEqual(effortFromLabel('xai', 'Heavy'), { level: 'high', multiAgent: true });
   assert.deepStrictEqual(effortFromLabel('meta', 'Contemplating'), { level: 'standard', multiAgent: true });
   // Not effort labels.
-  assert.strictEqual(effortFromLabel('openai', 'Pro'), null);
+  // Since 2026-12-14 ChatGPT's Pro is GPT-6.3 Astra at its highest level,
+  // with several agents (detection also switches the model).
+  assert.deepStrictEqual(effortFromLabel('openai', 'Pro'), { level: 'max', multiAgent: true });
+  assert.deepStrictEqual(effortFromLabel('openai', 'Light'), { level: 'low', multiAgent: false });
   assert.strictEqual(effortFromLabel('openai', 'GPT-6'), null);
   assert.strictEqual(effortFromLabel('nobody', 'High'), null);
   assert.strictEqual(effortFromLabel('anthropic', null), null);

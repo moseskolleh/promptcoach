@@ -62,7 +62,10 @@ test('measured context: which models it covers, and where an estimate sits', () 
   const astra = at('gpt-6-astra', 100, 300);
   assert.strictEqual(astra.position, 'above-p90');
   assert.match(astra.comparison, /unlikely for one chat answer: the hidden-reasoning assumption/);
-  const sol = at('gpt-6.2-sol', 100, 300);
+  // ChatGPT's default for GPT-6.2 Sol is Instant (2026-12-14): typical. At
+  // Medium the hidden reasoning puts the top of the range in the upper tail.
+  assert.strictEqual(at('gpt-6.2-sol', 100, 300).position, 'typical');
+  const sol = at('gpt-6.2-sol', 100, 300, 'standard');
   assert.strictEqual(sol.position, 'upper-tail');
   assert.ok(sol.highOverP90 > 3);
   assert.match(sol.comparison, /read it as a worst case/);
