@@ -383,8 +383,19 @@ export class ImpactEngine {
     options?: ImpactOptions;
   }): TurnEstimate | null;
   gradeFor(energyWh: number): GradeResult;
-  /** Omitting modelIds compares what listModels() would list. */
-  compareModels(request: { modelIds?: string[]; includeReference?: boolean; inputTokens: number; outputTokens: number; options?: ImpactOptions }): Comparison;
+  /**
+   * Omitting modelIds compares what listModels() would list. optionsFor gives
+   * each model its own options (compareOptionsFor: the picked effort where a
+   * model offers it, else its default); else every model gets `options`.
+   */
+  compareModels(request: {
+    modelIds?: string[];
+    includeReference?: boolean;
+    inputTokens: number;
+    outputTokens: number;
+    options?: ImpactOptions;
+    optionsFor?: (model: ModelRecord) => ImpactOptions;
+  }): Comparison;
   /** Totals over impacts, history records, or earlier totals (a day's summary). */
   aggregate(impacts: Array<Impact | HistoryLike | Totals | null | undefined> | null | undefined): Totals;
 }
@@ -802,6 +813,11 @@ export interface QueryInputs {
 /** The one effort rule: thinkingOn as said, else on for a picked thinking level and off for none, else unknown. */
 export function thinkingFor(effort: ReasoningEffort | string | null | undefined, thinkingOn?: boolean | null): boolean | undefined;
 export function impactOptions(inputs?: QueryInputs): ImpactOptions;
+/**
+ * compareModels' optionsFor: each model priced at the effort picking it would
+ * leave it on (effortFor), the picked level where offered, else its default.
+ */
+export function compareOptionsFor(inputs?: QueryInputs): (model: ModelRecord) => ImpactOptions;
 /** The estimateImpact request for a surface's inputs: the same inputs give the same number everywhere. */
 export function impactRequest(inputs: QueryInputs & { modelId: string; inTokens: number; outTokens: number }): ImpactRequest;
 

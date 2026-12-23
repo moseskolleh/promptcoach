@@ -66,7 +66,7 @@ const TOOLS = [
         inputTokens: { type: 'number', description: 'Input tokens' },
         outputTokens: { type: 'number', description: 'Output tokens' },
         modelIds: { type: 'array', items: { type: 'string' }, description: 'Optional subset of model IDs to compare' },
-        reasoningEffort: effortSpec('Optional effort level'),
+        reasoningEffort: effortSpec('Optional effort level; each model is priced at it where it offers it, else at its own default'),
         regionKey: regionSpec('Optional grid region key')
       },
       required: ['inputTokens', 'outputTokens'],
@@ -233,11 +233,13 @@ function createMcpHandler() {
     }
 
     if (name === 'compare_models') {
+      // Each model at the effort it offers: the level asked where offered,
+      // else its own default (compareOptionsFor), as the web's Compare.
       const cmp = engine.compareModels({
         modelIds: Array.isArray(args.modelIds) && args.modelIds.length ? args.modelIds : undefined,
         inputTokens: args.inputTokens,
         outputTokens: args.outputTokens,
-        options: core.impactOptions({ effort: args.reasoningEffort, region: args.regionKey })
+        optionsFor: core.compareOptionsFor({ effort: args.reasoningEffort, region: args.regionKey })
       });
       return {
         recommendation: cmp.recommendation,

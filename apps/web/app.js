@@ -1784,7 +1784,7 @@
       ? EcoPromptCore.effortOptions(state.engine.getModel(state.modelId)).find((o) => o.level === state.reasoningEffort)
       : null;
     envEl.textContent = state.reasoningEffort
-      ? `${regionName} · ${effortOpt ? effortOpt.label : state.reasoningEffort} effort for every model`
+      ? `${regionName} · ${effortOpt ? effortOpt.label : state.reasoningEffort} effort where offered, else each model's default`
       : `${regionName} · each model at its default effort`;
 
     if (state.compareTouched) {
@@ -1973,11 +1973,14 @@
   }
 
   function drawCompare() {
+    // Each model at the effort picking it would leave it on (core
+    // compareOptionsFor): the coach's level where offered, else its own
+    // default, as the coach's model tip prices a switch.
     const cmp = state.engine.compareModels({
       modelIds: state.compareIds,
       inputTokens: state.compareInput,
       outputTokens: state.compareOutput,
-      options: EcoPromptCore.impactOptions({
+      optionsFor: EcoPromptCore.compareOptionsFor({
         taskMultiplier: state.compareTaskMultiplier,
         ...effortInputs(),
         region: state.regionKey

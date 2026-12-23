@@ -1169,9 +1169,12 @@ class ImpactEngine {
 
   /**
    * Compare models on the same query. Returns results sorted most-efficient
-   * first, with potential savings vs the worst option.
+   * first, with potential savings vs the worst option. optionsFor(model),
+   * when given, gives each model its own options (Compare prices each at
+   * the effort it offers: core compareOptionsFor); else every model gets
+   * `options`.
    */
-  compareModels({ modelIds, includeReference = false, inputTokens, outputTokens, options = {} }) {
+  compareModels({ modelIds, includeReference = false, inputTokens, outputTokens, options = {}, optionsFor = null }) {
     // Omitting modelIds means "every model listModels() would list"; an
     // explicit empty list means none.
     const ids = [...new Set(Array.isArray(modelIds)
@@ -1179,7 +1182,8 @@ class ImpactEngine {
       : this.listModels({ includeReference }).map((m) => m.id))];
     const results = [];
     for (const id of ids) {
-      const impact = this.estimateImpact({ modelId: id, inputTokens, outputTokens, options });
+      const own = typeof optionsFor === 'function' && this.getModel(id) ? optionsFor(this.getModel(id)) : options;
+      const impact = this.estimateImpact({ modelId: id, inputTokens, outputTokens, options: own });
       if (impact) results.push(impact);
     }
     results.sort((a, b) => a.energy.wh - b.energy.wh);

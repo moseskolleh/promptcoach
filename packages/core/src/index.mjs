@@ -129,6 +129,7 @@ export const {
   evaluateWeeklyGoal,
   effortOptions,
   effortFor,
+  compareOptionsFor,
   thinkingFor,
   energySplit,
   EFFORT_TIP_MIN_SHARE,

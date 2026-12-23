@@ -208,6 +208,44 @@ test('a model switch is priced at the effort it leaves the new model on', () => 
   assert.deepStrictEqual(core.greenerModel(engine, { ...sol, effort: 'none' }), core.greenerModel(engine, sol));
 });
 
+test("Compare prices each model at the effort it offers, as the coach's model tip does", () => {
+  // Opus 5.6 at Max with the Roman Empire essay: the tip's suggested model
+  // and the Compare row for it are the same estimate, so their saving agrees.
+  const analysis = core.analyzePrompt(PROMPT);
+  let checked = 0;
+  for (const modelId of ['claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-5-6', 'gpt-6.3-astra']) {
+    for (const effort of core.effortOptions(engine.getModel(modelId)).map((o) => o.level)) {
+      const inputs = {
+        modelId, inTokens: analysis.tokens, outTokens: analysis.outputEstimate.estimated,
+        taskMultiplier: analysis.energyMultiplier, ...{ effort: core.effortFor(engine.getModel(modelId), effort) || undefined }
+      };
+      inputs.thinkingOn = inputs.effort ? inputs.effort !== 'none' : undefined;
+      const greener = core.greenerModel(engine, inputs);
+      if (!greener) continue;
+      const cmp = engine.compareModels({
+        modelIds: [modelId, greener.model.id],
+        inputTokens: inputs.inTokens,
+        outputTokens: inputs.outTokens,
+        optionsFor: core.compareOptionsFor(inputs)
+      });
+      const row = (id) => cmp.results.find((r) => r.model.id === id);
+      assert.deepStrictEqual(core.savingClaim(row(greener.model.id), row(modelId)), greener.claim, `${modelId} ${effort} → ${greener.model.id}`);
+      // The coach's own row is the coach's own estimate.
+      assert.deepStrictEqual(row(modelId).energy, engine.estimateImpact(core.impactRequest(inputs)).energy, `${modelId} ${effort}`);
+      checked += 1;
+    }
+  }
+  assert.ok(checked >= 8, `${checked} tips checked`);
+  // A level a model doesn't offer prices it at its own default.
+  const gemma = engine.getModel('gemma-4-26b-a4b');
+  const atMax = core.compareOptionsFor({ effort: 'max' })(gemma);
+  assert.strictEqual(atMax.reasoningEffort, core.effortFor(gemma, 'max') || undefined);
+  assert.deepStrictEqual(
+    engine.estimateImpact({ modelId: gemma.id, inputTokens: 100, outputTokens: 300, options: atMax }).energy,
+    engine.estimateImpact(core.impactRequest({ modelId: gemma.id, inTokens: 100, outTokens: 300 })).energy
+  );
+});
+
 test('quick grades are each model at the quick query, with the surface inputs', () => {
   const models = engine.listModels();
   const grades = core.quickGrades(engine, models, { effort: 'low' });

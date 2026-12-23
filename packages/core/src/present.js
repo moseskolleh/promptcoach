@@ -647,6 +647,17 @@ function switchedEffort(model, picked) {
 }
 
 /**
+ * compareModels' optionsFor for a surface's inputs (as impactOptions takes
+ * them): each model priced at the effort picking it would leave it on
+ * (effortFor), the picked level where the model offers it, else its own
+ * default. So a Compare row prices a model as the coach's model tip does
+ * (greenerModel), and as the coach would after a switch to it.
+ */
+function compareOptionsFor(inputs = {}) {
+  return (model) => impactOptions({ ...inputs, ...switchedEffort(model, inputs.effort) });
+}
+
+/**
  * How an impact's central figure splits: the fixed, input and visible-output
  * parts the engine fits, and the hidden thinking a model that thinks adds on
  * top (its central figure less the visible parts; estimated). The split the
@@ -1603,6 +1614,7 @@ const PresentModule = {
   greenerModel,
   effortOptions,
   effortFor,
+  compareOptionsFor,
   energySplit,
   EFFORT_TIP_MIN_SHARE,
   effortSuggestion,

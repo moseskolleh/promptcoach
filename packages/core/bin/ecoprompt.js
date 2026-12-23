@@ -90,8 +90,13 @@ function runCli(argv = process.argv.slice(2)) {
       })
     : null;
   const explanation = opts.explain ? core.explainImpact(impact, engine) : null;
+  // Each model at the effort it offers (compareOptionsFor), as the web's Compare.
   const comparison = opts.compare
-    ? engine.compareModels({ inputTokens: analysis.tokens, outputTokens: outTokens, options: req.options })
+    ? engine.compareModels({
+        inputTokens: analysis.tokens,
+        outputTokens: outTokens,
+        optionsFor: core.compareOptionsFor({ taskMultiplier: analysis.energyMultiplier, effort: opts.effort, region: opts.region })
+      })
     : null;
 
   if (opts.json) {

@@ -645,11 +645,13 @@
     }
     empty.classList.add('hidden');
 
+    // Each model at the effort picking it would leave it on (core
+    // compareOptionsFor), as the coach's model tip prices a switch.
     const comparison = state.engine.compareModels({
       modelIds: state.compareIds,
       inputTokens: state.inputTokens,
       outputTokens: state.outputTokens,
-      options: Core.impactOptions(popupInputs(
+      optionsFor: Core.compareOptionsFor(popupInputs(
         state.analysis ? { taskMultiplier: state.analysis.energyMultiplier } : {}
       ))
     });

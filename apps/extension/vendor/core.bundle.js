@@ -1173,9 +1173,12 @@ class ImpactEngine {
 
   /**
    * Compare models on the same query. Returns results sorted most-efficient
-   * first, with potential savings vs the worst option.
+   * first, with potential savings vs the worst option. optionsFor(model),
+   * when given, gives each model its own options (Compare prices each at
+   * the effort it offers: core compareOptionsFor); else every model gets
+   * `options`.
    */
-  compareModels({ modelIds, includeReference = false, inputTokens, outputTokens, options = {} }) {
+  compareModels({ modelIds, includeReference = false, inputTokens, outputTokens, options = {}, optionsFor = null }) {
     // Omitting modelIds means "every model listModels() would list"; an
     // explicit empty list means none.
     const ids = [...new Set(Array.isArray(modelIds)
@@ -1183,7 +1186,8 @@ class ImpactEngine {
       : this.listModels({ includeReference }).map((m) => m.id))];
     const results = [];
     for (const id of ids) {
-      const impact = this.estimateImpact({ modelId: id, inputTokens, outputTokens, options });
+      const own = typeof optionsFor === 'function' && this.getModel(id) ? optionsFor(this.getModel(id)) : options;
+      const impact = this.estimateImpact({ modelId: id, inputTokens, outputTokens, options: own });
       if (impact) results.push(impact);
     }
     results.sort((a, b) => a.energy.wh - b.energy.wh);
@@ -5509,6 +5513,17 @@ function switchedEffort(model, picked) {
 }
 
 /**
+ * compareModels' optionsFor for a surface's inputs (as impactOptions takes
+ * them): each model priced at the effort picking it would leave it on
+ * (effortFor), the picked level where the model offers it, else its own
+ * default. So a Compare row prices a model as the coach's model tip does
+ * (greenerModel), and as the coach would after a switch to it.
+ */
+function compareOptionsFor(inputs = {}) {
+  return (model) => impactOptions({ ...inputs, ...switchedEffort(model, inputs.effort) });
+}
+
+/**
  * How an impact's central figure splits: the fixed, input and visible-output
  * parts the engine fits, and the hidden thinking a model that thinks adds on
  * top (its central figure less the visible parts; estimated). The split the
@@ -6465,6 +6480,7 @@ const PresentModule = {
   greenerModel,
   effortOptions,
   effortFor,
+  compareOptionsFor,
   energySplit,
   EFFORT_TIP_MIN_SHARE,
   effortSuggestion,
