@@ -1417,7 +1417,96 @@ input[type="range"]::-moz-range-thumb {
   min-width: 0;
 }
 
-.grade-summary {
+/* The badge opens what the grades mean. */
+button.grade-badge {
+  font: inherit;
+  cursor: pointer;
+}
+
+.grade-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.grade-chevron {
+  width: 10px;
+  height: 10px;
+  transition: transform 0.2s ease;
+}
+
+.grade-badge[aria-expanded="true"] .grade-chevron {
+  transform: rotate(180deg);
+}
+
+/* The badge, the A–E strip under it and the strip's note. */
+.grade-side {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  flex-shrink: 0;
+  width: 112px;
+}
+
+.grade-side .grade-badge {
+  width: 100%;
+}
+
+.grade-strip {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
+}
+
+.grade-cell {
+  --cell: var(--divider-strong);
+  position: relative;
+  height: 18px;
+  border-radius: 3px;
+  border: 1px solid var(--cell);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+.grade-cell[data-cell="A"] { --cell: var(--grade-a); }
+.grade-cell[data-cell="B"] { --cell: var(--grade-b); }
+.grade-cell[data-cell="C"] { --cell: var(--grade-c); }
+.grade-cell[data-cell="D"] { --cell: var(--grade-d); }
+.grade-cell[data-cell="E"] { --cell: var(--grade-e); }
+
+/* A grade this estimate spans: filled in its hue. */
+.grade-cell.is-spanned {
+  background: var(--cell);
+  color: var(--grade-ink);
+}
+
+/* The provider's measured median: a mark under its grade. */
+.grade-cell.is-median::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 2px);
+  transform: translateX(-50%);
+  border: 4px solid transparent;
+  border-top: 0;
+  border-bottom: 5px solid var(--text-primary);
+}
+
+.grade-strip-note {
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+
+.grade-headline {
   font-family: var(--font-display);
   font-size: 1.25rem;
   line-height: 1.2;
@@ -1428,6 +1517,61 @@ input[type="range"]::-moz-range-thumb {
   font-family: var(--font-mono);
   font-size: 0.78rem;
   color: var(--text-secondary);
+}
+
+.grade-summary {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+/* What the grades mean (opened from the badge). */
+.grade-explain {
+  display: grid;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+
+.grade-explain-lede {
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.grade-bands {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.grade-bands li {
+  display: grid;
+  grid-template-columns: 2.4em minmax(5.5em, auto) 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.grade-bands li.is-spanned {
+  background: var(--card-bg-2);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.band-wh {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
+.grade-explain-foot {
+  color: var(--text-secondary);
+}
+
+.grade-explain-foot a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .grade-chips,
@@ -1757,9 +1901,13 @@ input[type="range"]::-moz-range-thumb {
 
 .tip-action {
   align-self: flex-start;
+  max-width: 100%;
   margin-top: 4px;
   padding: 6px 14px;
   font-size: 0.8rem;
+  /* "Switch to Gemini 3.5 Flash-Lite (at least 92% less)" is wider than a phone. */
+  white-space: normal;
+  text-align: left;
 }
 
 .coach-actions {
@@ -2744,7 +2892,7 @@ input[type="range"]::-moz-range-thumb {
     padding: 28px 20px 24px;
   }
   .coach-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .coach-inputs {
     position: static;
@@ -2812,8 +2960,14 @@ input[type="range"]::-moz-range-thumb {
     padding: 16px;
   }
   .grade-row {
-    flex-direction: column;
     align-items: flex-start;
+    gap: 14px;
+  }
+  .grade-side {
+    width: 96px;
+  }
+  .grade-headline {
+    font-size: 1.12rem;
   }
   .sticky-pill {
     right: 12px;

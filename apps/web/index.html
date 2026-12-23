@@ -279,15 +279,39 @@
               </div>
 
               <div class="grade-row">
-                <div class="grade-badge" id="grade-badge" data-grade="A">
-                  <span class="grade-letter" id="grade-letter">A</span>
-                  <span class="grade-caption">grade</span>
+                <div class="grade-side">
+                  <button type="button" class="grade-badge" id="grade-badge" data-grade="A" aria-expanded="false" aria-controls="grade-explain">
+                    <span class="grade-letter" id="grade-letter">A</span>
+                    <span class="grade-caption" id="grade-caption">grade<svg class="icon grade-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></span>
+                    <span class="visually-hidden" id="grade-badge-sr"></span>
+                  </button>
+                  <!-- The A–E scale: the grades this estimate spans filled, and
+                       the provider's measured median marked where one applies. -->
+                  <div class="grade-strip" id="grade-strip" aria-hidden="true">
+                    <span class="grade-cell" data-cell="A">A</span><span class="grade-cell" data-cell="B">B</span><span class="grade-cell" data-cell="C">C</span><span class="grade-cell" data-cell="D">D</span><span class="grade-cell" data-cell="E">E</span>
+                  </div>
+                  <p class="grade-strip-note hidden" id="grade-strip-note" aria-hidden="true"></p>
                 </div>
                 <div class="grade-meta">
-                  <p class="grade-summary" id="grade-summary"></p>
+                  <p class="grade-headline" id="grade-headline"></p>
                   <p class="grade-detail" id="grade-detail"></p>
+                  <p class="grade-summary" id="grade-summary"></p>
                   <div class="grade-chips hidden" id="grade-chips"></div>
                 </div>
+              </div>
+
+              <!-- What the grades mean, opened from the badge. The same bands
+                   as the Methodology table. -->
+              <div class="grade-explain card-soft hidden" id="grade-explain">
+                <p class="grade-explain-lede">Each grade is a band of energy for one query, from A (least) to E. The bands are set so a median assistant query, as Google and OpenAI measured theirs, lands in A.</p>
+                <ul class="grade-bands" id="grade-bands">
+                  <li data-band="A"><span class="grade-pill" data-grade="A">A</span><span class="band-wh">up to 0.4 Wh</span><span class="band-scale">up to 2.4 minutes of an LED bulb</span></li>
+                  <li data-band="B"><span class="grade-pill" data-grade="B">B</span><span class="band-wh">0.4–1.2 Wh</span><span class="band-scale">up to 7 minutes of an LED bulb</span></li>
+                  <li data-band="C"><span class="grade-pill" data-grade="C">C</span><span class="band-wh">1.2–3.5 Wh</span><span class="band-scale">up to 21 minutes of an LED bulb</span></li>
+                  <li data-band="D"><span class="grade-pill" data-grade="D">D</span><span class="band-wh">3.5–10 Wh</span><span class="band-scale">up to an hour of an LED bulb</span></li>
+                  <li data-band="E"><span class="grade-pill" data-grade="E">E</span><span class="band-wh">over 10 Wh</span><span class="band-scale">more than an hour of an LED bulb</span></li>
+                </ul>
+                <p class="grade-explain-foot"><span id="grade-explain-span"></span> <a href="#methodology">How we estimate</a></p>
               </div>
 
               <div class="metric-cards">
@@ -712,13 +736,13 @@
           <div class="table-scroll" tabindex="0" role="region" aria-label="Eco-grade bands">
             <table class="grade-table">
               <caption class="visually-hidden">Eco-grade bands by per-query energy</caption>
-              <thead><tr><th scope="col">Grade</th><th scope="col">Per-query energy</th><th scope="col">Everyday scale</th></tr></thead>
+              <thead><tr><th scope="col">Grade</th><th scope="col">Per-query energy</th><th scope="col">Everyday scale (a 10&nbsp;W LED bulb)</th></tr></thead>
               <tbody>
-                <tr><td><span class="grade-pill" data-grade="A">A</span></td><td>≤ 0.4 Wh</td><td>seconds of an LED bulb</td></tr>
-                <tr><td><span class="grade-pill" data-grade="B">B</span></td><td>≤ 1.2 Wh</td><td>a few % of a phone charge</td></tr>
-                <tr><td><span class="grade-pill" data-grade="C">C</span></td><td>≤ 3.5 Wh</td><td>minutes of video streaming</td></tr>
-                <tr><td><span class="grade-pill" data-grade="D">D</span></td><td>≤ 10 Wh</td><td>over half a phone charge</td></tr>
-                <tr><td><span class="grade-pill" data-grade="E">E</span></td><td>&gt; 10 Wh</td><td>phone charges to kettle boils</td></tr>
+                <tr><td><span class="grade-pill" data-grade="A">A</span></td><td>≤ 0.4 Wh</td><td>up to 2.4 minutes of an LED bulb</td></tr>
+                <tr><td><span class="grade-pill" data-grade="B">B</span></td><td>≤ 1.2 Wh</td><td>up to 7 minutes of an LED bulb</td></tr>
+                <tr><td><span class="grade-pill" data-grade="C">C</span></td><td>≤ 3.5 Wh</td><td>up to 21 minutes of an LED bulb</td></tr>
+                <tr><td><span class="grade-pill" data-grade="D">D</span></td><td>≤ 10 Wh</td><td>up to an hour of an LED bulb</td></tr>
+                <tr><td><span class="grade-pill" data-grade="E">E</span></td><td>&gt; 10 Wh</td><td>more than an hour of an LED bulb</td></tr>
               </tbody>
             </table>
           </div>

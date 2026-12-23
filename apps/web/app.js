@@ -136,6 +136,11 @@
     return chips;
   }
 
+  /** A sentence's first letter in capitals: "most likely…" leads a line. */
+  function capitalize(text) {
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+  }
+
   /* ============================ 2. State ============================ */
 
   const state = {
@@ -760,6 +765,82 @@
     syncChildren($('tips-list'), items);
   }
 
+  /**
+   * The engine's simulated runs for the query an impact prices, asked the
+   * way core's explainImpact asks (the drawer), so both read one cached run.
+   */
+  function coachDistribution(impact) {
+    if (typeof state.engine.estimateDistribution !== 'function' || !impact.tokens) return null;
+    const f = impact.factors;
+    return state.engine.estimateDistribution({
+      modelId: impact.model.id,
+      inputTokens: impact.tokens.input,
+      outputTokens: impact.tokens.output,
+      options: {
+        reasoningEffort: f.reasoningEffort || undefined,
+        thinkingOn: typeof f.thinkingOn === 'boolean' ? f.thinkingOn : undefined,
+        taskMultiplier: f.taskMultiplier,
+        multiAgent: !!(impact.energy.range && impact.energy.range.floor),
+        includeEmbodied: f.embodiedFactor > 1
+      }
+    });
+  }
+
+  /**
+   * The grade row: the badge, the A–E strip under it (the grades the
+   * estimate spans filled, the provider's measured median marked), the
+   * likeliest figure as the headline and the full range under it.
+   */
+  function renderGrade(impact, desc, measured) {
+    paintGrade($('grade-badge'), desc, $('grade-letter'));
+    // Named by its visible text ("B–E grade") and what it opens.
+    $('grade-badge').removeAttribute('aria-label');
+    $('grade-badge-sr').textContent = ` (${desc.gradeLabel}): what the grades mean`;
+
+    let headline;
+    let detail;
+    if (!desc.estimated) {
+      headline = `${formatWh(impact.energy.wh)} per query`;
+      detail = `eco-score ${impact.grade.score}/100` +
+        (impact.energy.extrapolated ? ' · extrapolated beyond benchmark range' : '');
+    } else if (desc.floor) {
+      headline = `At least ${formatWh(desc.lowWh)} per query`;
+      detail = 'No upper end: several agents answer at once';
+    } else {
+      headline = `${capitalize(desc.likelyText)} per query`;
+      detail = `Full range: ${desc.rangeText}`;
+    }
+    $('grade-headline').textContent = headline;
+    $('grade-detail').textContent = detail;
+
+    const median = measured ? measured.measurement.energyWh.median : null;
+    const medianGrade = Number.isFinite(median) ? state.engine.gradeFor(median).grade : null;
+    $('grade-strip').querySelectorAll('.grade-cell').forEach((cell) => {
+      cell.classList.toggle('is-spanned', desc.gradeSpan.includes(cell.dataset.cell));
+      cell.classList.toggle('is-median', cell.dataset.cell === medianGrade);
+    });
+    const note = $('grade-strip-note');
+    note.textContent = medianGrade ? `▲ ${measured.measurement.shortName}'s median` : '';
+    note.classList.toggle('hidden', !medianGrade);
+
+    $('grade-bands').querySelectorAll('li[data-band]').forEach((li) => {
+      li.classList.toggle('is-spanned', desc.gradeSpan.includes(li.dataset.band));
+    });
+    const span = desc.gradeSpan.length > 1
+      ? `This estimate spans grades ${desc.gradeSpan[0]} to ${desc.gradeSpan[desc.gradeSpan.length - 1]}`
+      : `This estimate is grade ${desc.gradeSpan[0]}`;
+    $('grade-explain-span').textContent = medianGrade
+      ? `${span}; ${measured.measurement.shortName}'s measured median (${median} Wh) is grade ${medianGrade}.`
+      : `${span}.`;
+  }
+
+  function toggleGradeExplain() {
+    const badge = $('grade-badge');
+    const open = badge.getAttribute('aria-expanded') !== 'true';
+    badge.setAttribute('aria-expanded', String(open));
+    $('grade-explain').classList.toggle('hidden', !open);
+  }
+
   function updateCoach() {
     const text = $('prompt-input').value;
     $('clear-prompt-btn').classList.toggle('hidden', text.length === 0);
@@ -818,14 +899,13 @@
       $('instant-banner').classList.add('hidden');
     }
 
-    const desc = describeImpact(impact);
-    paintGrade($('grade-badge'), desc, $('grade-letter'));
+    // The likeliest figure is the median of the simulated runs the "Why
+    // this number?" drawer reports, so the two agree.
+    const desc = describeImpact(impact, coachDistribution(impact));
+    const measured = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(impact) : null;
+    renderGrade(impact, desc, measured);
     $('grade-summary').textContent =
       `${impact.model.name} · ${analysis.taskType} · ${impact.category} query`;
-    $('grade-detail').textContent = desc.estimated
-      ? (desc.rangeOnly ? `${desc.whText} per query` : `about ${desc.whText} per query (${desc.rangeText})`)
-      : `${formatWh(impact.energy.wh)} per query · eco-score ${impact.grade.score}/100` +
-        (impact.energy.extrapolated ? ' · extrapolated beyond benchmark range' : '');
     const chipRow = $('grade-chips');
     clearChildren(chipRow);
     for (const chip of estimateChips(desc)) chipRow.appendChild(chip);
@@ -915,7 +995,7 @@
     renderTips(analysis);
     updateStickyPill();
     $('coach-live-summary').textContent =
-      `${impact.model.name}, grade ${desc.gradeText}, ${rel.energy.primary} (${rel.energy.secondary}).`;
+      `${impact.model.name}, grade ${desc.gradeText}. ${$('grade-headline').textContent}, ${rel.energy.primary}.`;
 
     $('copy-trimmed-btn').classList.toggle(
       'hidden', analysis.politeWords.totalTokensSaved === 0
@@ -1112,6 +1192,7 @@
       updateCoach();
     });
     $('successor-compare-btn').addEventListener('click', compareWithSuccessor);
+    $('grade-badge').addEventListener('click', toggleGradeExplain);
 
     $('region-select').addEventListener('change', (e) => {
       state.regionKey = e.target.value;

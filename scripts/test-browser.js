@@ -827,6 +827,32 @@ async function main() {
           assert.strictEqual(effortDefault.autoAgain, effortDefault.autoBefore);
         }
 
+        // The headline leads with the likeliest figure and keeps the full
+        // range under it; the A–E strip fills the grades the estimate spans
+        // and marks the provider's measured median; the badge opens what the
+        // grades mean.
+        const headline = await page.evalJs(`(() => {
+          const badge = document.getElementById('grade-badge');
+          badge.click();
+          const opened = badge.getAttribute('aria-expanded') === 'true' && !document.getElementById('grade-explain').classList.contains('hidden');
+          badge.click();
+          return {
+            headline: document.getElementById('grade-headline').textContent,
+            detail: document.getElementById('grade-detail').textContent,
+            grade: document.getElementById('grade-letter').textContent,
+            filled: [...document.querySelectorAll('#grade-strip .is-spanned')].map((c) => c.dataset.cell).join(''),
+            median: [...document.querySelectorAll('#grade-strip .is-median')].map((c) => c.dataset.cell).join(''),
+            opened,
+            closed: badge.getAttribute('aria-expanded') === 'false' && document.getElementById('grade-explain').classList.contains('hidden')
+          };
+        })()`);
+        assert.match(headline.headline, /^Most likely about [\d.]+ k?Wh per query$/);
+        assert.match(headline.detail, /^Full range: .+–.+Wh$/);
+        assert.strictEqual(headline.filled[0], headline.grade[0]);
+        assert.strictEqual(headline.filled.slice(-1), headline.grade.slice(-1));
+        assert.strictEqual(headline.median, 'A', "OpenAI's measured median (0.33 Wh) is marked at grade A");
+        assert.ok(headline.opened && headline.closed, 'the badge opens and closes the grade bands');
+
         // What the provider measured: shown beside an OpenAI estimate (the
         // default model), with both ticks and the estimate's band placed on
         // the scale; gone for a model no provider measurement covers.
@@ -869,7 +895,7 @@ async function main() {
         await page.waitFor('document.querySelector("#reasoning-control button[data-effort=\\"high\\"]").getAttribute("aria-checked") === "true"');
         await new Promise((r) => setTimeout(r, 400));
         const roundTrip = await page.evalJs(`(() => {
-          const coachGrade = document.getElementById('grade-badge').textContent.replace(/GRADE/i, '').trim();
+          const coachGrade = document.getElementById('grade-letter').textContent;
           document.getElementById('save-library-btn').click();
           document.getElementById('save-title-input').value = 'Heat pump (high effort)';
           document.getElementById('save-modal-confirm').click();
