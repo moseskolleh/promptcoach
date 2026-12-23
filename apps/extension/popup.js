@@ -650,10 +650,13 @@
       for (const metric of [rels[i].energy, rels[i].water, rels[i].carbon]) {
         const td = document.createElement('td');
         td.textContent = metric.primary;
-        const sec = document.createElement('span');
-        sec.className = 'cell-secondary';
-        sec.textContent = metric.secondary;
-        td.appendChild(sec);
+        // No everyday unit fits the set: the figure is already technical.
+        if (metric.secondary !== metric.primary) {
+          const sec = document.createElement('span');
+          sec.className = 'cell-secondary';
+          sec.textContent = metric.secondary;
+          td.appendChild(sec);
+        }
         figures.appendChild(td);
       }
       group.append(headRow, figures);

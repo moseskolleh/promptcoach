@@ -1439,13 +1439,18 @@
     $('compare-no-match').classList.toggle('hidden', shown > 0);
   }
 
+  // A figure and, when it says something more, its technical second line
+  // (forImpacts shows the technical figure itself when no unit fits a set).
+  function compareFigure(node, primary, tech) {
+    node.appendChild(el('span', null, primary));
+    if (tech && tech !== primary) node.appendChild(el('span', 'cm-tech', tech));
+    return node;
+  }
+
   function compareMetricRow(label, primary, tech) {
     const row = el('div', 'compare-metric');
     row.appendChild(el('span', 'cm-label', label));
-    const val = el('span', 'cm-value');
-    val.appendChild(el('span', null, primary));
-    val.appendChild(el('span', 'cm-tech', tech));
-    row.appendChild(val);
+    row.appendChild(compareFigure(el('span', 'cm-value'), primary, tech));
     return row;
   }
 
@@ -1580,12 +1585,7 @@
       tdGrade.appendChild(pill);
       tr.appendChild(tdGrade);
 
-      for (const [, rel] of metrics(rels[idx])) {
-        const td = el('td');
-        td.appendChild(el('span', null, rel.primary));
-        td.appendChild(el('span', 'cm-tech', rel.secondary));
-        tr.appendChild(td);
-      }
+      for (const [, rel] of metrics(rels[idx])) tr.appendChild(compareFigure(el('td'), rel.primary, rel.secondary));
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
