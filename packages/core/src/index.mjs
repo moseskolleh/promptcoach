@@ -107,6 +107,8 @@ export const {
   calibrationAccuracy,
   TEAM_SCHEMA,
   TEAM_MIN_CONTRIBUTORS,
+  FAMILY_NAMES,
+  familyName,
   sha256Hex,
   buildTeamFile,
   parseTeamOrHistoryFile,

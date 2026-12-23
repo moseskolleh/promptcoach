@@ -282,6 +282,12 @@ code {
   flex-shrink: 0;
 }
 
+/* Sprite icons drawn as filled shapes (pause, play). */
+.icon.icon-solid {
+  fill: currentColor;
+  stroke: none;
+}
+
 .hidden,
 [hidden] {
   display: none !important;
@@ -670,6 +676,33 @@ code {
   gap: 12px;
 }
 
+/* Loading: a small floating note, out of the page's flow, so the page
+   below it never moves when the estimates arrive. */
+.app-loading {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 240;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 10px 18px;
+  background: var(--card-bg-2);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-size: 0.84rem;
+}
+
+.app-loading .spinner {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
 .spinner {
   width: 28px;
   height: 28px;
@@ -747,7 +780,7 @@ code {
   align-items: center;
 }
 
-/* Live Telemetry Fact Ticker */
+/* Rotating example facts */
 .demo-strip {
   background: var(--card-bg);
   border: 1px solid var(--border);
@@ -766,11 +799,29 @@ code {
   gap: 12px;
 }
 
+/* Room for the longest fact before the script measures it (it then holds
+   the card at its tallest fact), so the page below never moves. */
 .demo-fact {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  min-height: 3.2em;
+  min-height: 4.2rem;
+}
+
+@media (max-width: 960px) {
+  .demo-fact {
+    min-height: 5.6rem;
+  }
+}
+
+/* On a phone the label sits above the fact, so the text gets the card's
+   full width and stays at three or four lines. */
+@media (max-width: 600px) {
+  .demo-fact {
+    flex-direction: column;
+    gap: 6px;
+    min-height: 7rem;
+  }
 }
 
 .demo-emoji {
@@ -809,20 +860,24 @@ code {
   gap: 6px;
 }
 
+/* Each dot is a 24px-tall button that paints only a 4px bar
+   (background-clip), so it is easy to hit without looking bigger. */
 .demo-dots button,
 .demo-dots span {
+  box-sizing: content-box;
   width: 22px;
   height: 4px;
   border-radius: var(--radius-pill);
   border: none;
-  padding: 0;
+  padding: 10px 0;
   background: var(--divider);
+  background-clip: content-box;
   cursor: pointer;
   transition: background-color 0.2s ease, width 0.2s ease;
 }
 
 .demo-dots .active {
-  background: var(--primary-green);
+  background-color: var(--primary-green);
   width: 34px;
 }
 
@@ -966,10 +1021,19 @@ input[type="search"]:focus {
 }
 
 /* Range Slider */
+/* A 28px-tall input (the band a finger can grab) drawing a 6px track; the
+   fill up to the thumb is --fill, set by paintSlider(). */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
+  height: 28px;
+  background: transparent;
+  cursor: pointer;
+  margin: 0;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: var(--radius-pill);
   background: linear-gradient(
@@ -979,15 +1043,27 @@ input[type="range"] {
     var(--darker-bg) var(--fill, 50%),
     var(--darker-bg) 100%
   );
-  border: 1px solid var(--border);
-  cursor: pointer;
-  margin: 4px 0;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--darker-bg);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+input[type="range"]::-moz-range-progress {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--primary-green);
 }
 
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
+  margin-top: -7px;
   border-radius: 50%;
   background: var(--primary-green);
   border: 2px solid var(--darker-bg);
@@ -995,12 +1071,26 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 input[type="range"]::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: var(--primary-green);
   border: 2px solid var(--darker-bg);
   cursor: pointer;
+}
+
+input[type="range"]:focus-visible {
+  outline: none;
+}
+
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--primary-green);
+  outline-offset: 2px;
+}
+
+input[type="range"]:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--primary-green);
+  outline-offset: 2px;
 }
 
 /* Presets sit at their own place on the log-scale track (placeOutputTicks). */
@@ -1087,6 +1177,20 @@ input[type="range"]::-moz-range-thumb {
 .segmented button[aria-checked="true"] {
   background: var(--primary-green);
   color: var(--primary-on);
+}
+
+/* Six effort levels (OpenAI's Instant to Max) are wider than a phone:
+   let them wrap instead of widening the whole page. */
+@media (max-width: 600px) {
+  .segmented {
+    display: flex;
+    flex-wrap: wrap;
+    border-radius: var(--radius-md);
+  }
+  .segmented button {
+    flex: 1 1 30%;
+    padding: 7px 10px;
+  }
 }
 
 /* ============================ 2. Prompt Coach ============================ */
@@ -2845,6 +2949,13 @@ button.info-chip[aria-expanded="true"] {
   }
 }
 
+/* A link inside a sentence is underlined, not told apart by colour alone. */
+.explorer-note a,
+.get-card p a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* ============================ 5. Prompt Library ============================ */
 
 .library-toolbar {
@@ -2970,6 +3081,43 @@ button.info-chip[aria-expanded="true"] {
   gap: 8px;
 }
 
+/* Each methodology card is a <details>: open on wide screens, folded to
+   its heading on phones (app.js), so the section is a list of headings. */
+.method-fold {
+  display: block;
+}
+
+.method-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+
+.method-summary::-webkit-details-marker {
+  display: none;
+}
+
+.method-chevron {
+  color: var(--text-secondary);
+  font-size: 1.1rem;
+  transition: transform 0.2s ease;
+}
+
+.method-fold[open] .method-chevron {
+  transform: rotate(180deg);
+}
+
+.method-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
 .method-card p {
   font-size: 0.88rem;
   line-height: 1.6;
@@ -3049,6 +3197,168 @@ button.info-chip[aria-expanded="true"] {
 
 .method-docs-link {
   margin-top: 6px;
+}
+
+/* ============================ Use it where you work ============================ */
+
+.get-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.get-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.get-card h3 {
+  font-size: 1.32rem;
+}
+
+.get-card p,
+.get-card li {
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.get-card strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.get-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary-green);
+  background: var(--primary-soft);
+}
+
+.get-note .icon {
+  margin-top: 0.25em;
+  color: var(--primary-green);
+}
+
+.get-note span {
+  color: var(--text-primary);
+}
+
+.get-steps {
+  margin: 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.get-fine {
+  font-size: 0.82rem !important;
+}
+
+.get-tools {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.get-tools li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.get-setup {
+  display: block;
+}
+
+.get-setup > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 36px;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--primary-green);
+  border-top: 1px solid var(--divider);
+  padding-top: 8px;
+}
+
+.get-setup > summary::-webkit-details-marker {
+  display: none;
+}
+
+.get-chevron {
+  transition: transform 0.2s ease;
+}
+
+.get-setup[open] .get-chevron {
+  transform: rotate(180deg);
+}
+
+.get-setup[open] > summary {
+  margin-bottom: 10px;
+}
+
+.get-setup > p,
+.get-setup > ol,
+.get-setup > .code-block {
+  margin-bottom: 12px;
+}
+
+.get-setup > :last-child {
+  margin-bottom: 0;
+}
+
+.get-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* A copyable snippet: wraps rather than scrolls, and the Copy button
+   copies the exact text. */
+.code-block {
+  background: var(--darker-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 6px 4px 14px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 10px 14px 12px;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  line-height: 1.55;
+  color: var(--primary-green);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* ============================ Privacy Policy Page ============================ */
@@ -3162,24 +3472,29 @@ button.info-chip[aria-expanded="true"] {
 
 /* ============================ Modal, Sticky Pill & Toast ============================ */
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
+/* The save dialog (<dialog>, opened with showModal()). The page behind it
+   is inert, and it doesn't scroll while the dialog is open. */
+.modal-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-width: none;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--card-bg);
+  color: var(--text-primary);
+}
+
+.modal-dialog::backdrop {
   background: rgba(0, 0, 0, 0.7);
   backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  z-index: 200;
+}
+
+html:has(.modal-dialog[open]) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 
 .modal-card {
-  width: 100%;
-  max-width: 420px;
-  background: var(--card-bg);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
   padding: 22px;
   display: flex;
   flex-direction: column;
@@ -3316,9 +3631,10 @@ button.info-chip[aria-expanded="true"] {
   }
 }
 
-@media (max-width: 760px) {
+/* Seven sections and the playground link need about 1,000px in a row;
+   below that the nav folds into the menu button. */
+@media (max-width: 1000px) {
   .header-inner {
-    padding: 8px 16px;
     flex-wrap: wrap;
   }
   .nav-burger {
@@ -3342,6 +3658,12 @@ button.info-chip[aria-expanded="true"] {
   .nav-links a.nav-external {
     margin-left: 0;
     align-self: flex-start;
+  }
+}
+
+@media (max-width: 760px) {
+  .header-inner {
+    padding: 8px 16px;
   }
   .section {
     padding: 36px 0;
@@ -3426,6 +3748,73 @@ button.info-chip[aria-expanded="true"] {
   }
 }
 
+/* ============================ Touch ============================
+   On a touch screen every small control is at least 44px tall, and the
+   tiny hero controls get a larger invisible hit area (no layout change). */
+@media (pointer: coarse) {
+  .btn,
+  .chip,
+  .example-chip,
+  .preset-pill,
+  .btn-sm,
+  .icon-btn,
+  .prompt-clear-btn,
+  .slider-tick,
+  .toast-action,
+  .segmented button,
+  select,
+  details > summary,
+  .method-summary,
+  .get-setup > summary {
+    min-height: 44px;
+  }
+  .theme-toggle,
+  .nav-burger {
+    width: 44px;
+    height: 44px;
+  }
+  .example-chip,
+  .preset-pill,
+  .prompt-clear-btn,
+  .toast-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .slider-tick {
+    justify-content: center;
+  }
+  .slider-scale {
+    height: 46px;
+  }
+  .demo-dots button,
+  .demo-pause-btn {
+    position: relative;
+  }
+  .demo-dots button::before {
+    content: '';
+    position: absolute;
+    inset: -10px -3px;
+  }
+  .demo-pause-btn::before {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+  input[type="range"] {
+    height: 44px;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    width: 28px;
+    height: 28px;
+    margin-top: -11px;
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 28px;
+    height: 28px;
+  }
+}
+
 /* ============================ Team & Personal Rollup + Stage 3/4 Polish ============================ */
 
 .demo-strip-controls {
@@ -3441,7 +3830,8 @@ button.info-chip[aria-expanded="true"] {
   border-radius: var(--radius-sm);
   width: 24px;
   height: 24px;
-  font-size: 0.72rem;
+  padding: 0;
+  font-size: 0.78rem;
   line-height: 1;
   cursor: pointer;
   display: inline-flex;
@@ -3508,6 +3898,23 @@ button.info-chip[aria-expanded="true"] {
   flex-direction: column;
   gap: 18px;
   margin-top: 18px;
+}
+
+/* Shown above the dashboard while it holds the made-up sample team. */
+.team-sample-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  padding: 10px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.team-sample-note .mono-label {
+  color: var(--primary-green);
 }
 
 .team-summary-banner {

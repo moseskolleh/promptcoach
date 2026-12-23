@@ -406,3 +406,23 @@ test('Steps 41 & 42: buildTeamFile strips all text/URLs/sub-day timestamps, veri
   assert.match(csv, /summary,20 contributor\(s\),40,/);
   assert.match(csv, /family,google,20,/);
 });
+
+test('familyName: every family a team file can group by has a display name', () => {
+  const { engine } = core.createBundledEngine ? core.createBundledEngine() : { engine: null };
+  const ids = engine
+    ? engine.listModels({ includeReference: true }).map((m) => m.id)
+    : JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'data', 'models.json'), 'utf8')).models.map((m) => m.model_id);
+  const rows = ids.map((modelId, i) => ({ ts: Date.UTC(2026, 10, 1 + (i % 20), 12), modelId, energyWh: 0.3, waterMl: 0.7, carbonG: 0.1, grade: 'A' }));
+  for (const host of ['copilot.microsoft.com', 'chatgpt.com', 'example.com']) {
+    rows.push({ ts: Date.UTC(2026, 10, 2, 12), host, modelId: 'unknown-model', energyWh: 0.3, waterMl: 0.7, carbonG: 0.1, grade: 'A' });
+  }
+  const file = core.buildTeamFile(rows, { exportedDate: '2026-11-30' });
+  const keys = Object.keys(file.byFamily);
+  assert.ok(keys.length >= 8, keys.join(','));
+  for (const key of keys) {
+    assert.ok(Object.prototype.hasOwnProperty.call(core.FAMILY_NAMES, key), `no display name for family "${key}"`);
+  }
+  assert.strictEqual(core.familyName('openai'), 'OpenAI');
+  assert.strictEqual(core.familyName('zai'), 'Z.ai');
+  assert.strictEqual(core.familyName('something-new'), 'something-new');
+});

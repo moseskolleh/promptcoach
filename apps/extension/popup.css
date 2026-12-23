@@ -205,8 +205,8 @@ body {
 }
 
 .icon-circle {
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   border: 1px solid var(--border);
   background: transparent;
@@ -340,6 +340,7 @@ body {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.07em;
+  min-height: 36px;
   padding: 7px 6px;
   border-radius: 999px;
   cursor: pointer;
@@ -460,7 +461,8 @@ body {
 .text-btn {
   background: none;
   border: none;
-  padding: 2px 6px;
+  min-height: 36px;
+  padding: 2px 8px;
   color: var(--primary-green);
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -515,6 +517,7 @@ body {
 
 .select {
   width: 100%;
+  min-height: 36px;
   border: none;
   background: transparent;
   color: var(--text-primary);
@@ -525,9 +528,13 @@ body {
   cursor: pointer;
 }
 
+/* The model select takes the room left; the effort select keeps enough
+   for its longest option ("Default (Extra High)") at 392px. */
 .select-effort {
-  width: 124px;
-  flex-shrink: 0;
+  width: auto;
+  min-width: 150px;
+  max-width: 46%;
+  flex: 0 0 auto;
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -748,6 +755,9 @@ body {
 
 /* Provenance drawer */
 .why-drawer summary {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
   cursor: pointer;
   font-family: var(--font-mono);
   font-size: 11px;
@@ -825,7 +835,8 @@ body {
 }
 
 .btn-compact {
-  padding: 5px 11px;
+  min-height: 36px;
+  padding: 5px 12px;
   font-size: 11px;
   align-self: flex-start;
 }
@@ -908,6 +919,12 @@ body {
 
 .tip-action-btn {
   margin-top: 3px;
+}
+
+/* The top tip, under the metrics card: the same card, a little stronger. */
+.tips-top .tip {
+  border-left-color: var(--primary-green);
+  background: var(--primary-soft);
 }
 
 /* ============================ Compare Tab ============================ */

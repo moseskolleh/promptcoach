@@ -41,6 +41,17 @@
     if (node.textContent !== text) node.textContent = text;
   }
 
+  /**
+   * Scroll an element into view, smoothly unless the reader asked for
+   * reduced motion: CSS scroll-behavior does not reach scrollIntoView's
+   * own behavior option, so every scroll the app starts goes through here.
+   */
+  function scrollToEl(node, opts = {}) {
+    if (!node) return;
+    const reduce = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    node.scrollIntoView({ ...opts, behavior: reduce ? 'auto' : 'smooth' });
+  }
+
   function debounce(fn, ms) {
     let t = null;
     return function (...args) {
@@ -56,7 +67,7 @@
     describeImpact,
     savingClaim,
     savingPhrase
-  } = window.EcoPromptCore;
+  } = window.EcoPromptCore || {};
 
   /**
    * Go to a section the way a link to it goes: the page's CSS smooth scroll,
@@ -161,7 +172,8 @@
     conv: null,
     modelsRaw: null,
 
-    modelId: EcoPromptCore.DEFAULT_MODEL_ID,
+    // Read from core once loaded; a missing bundle is reported by boot().
+    modelId: window.EcoPromptCore ? window.EcoPromptCore.DEFAULT_MODEL_ID : null,
     regionKey: 'default',
     // null = price each model at its own default effort (the rule every
     // view uses); a level key once the user picks one.
@@ -224,7 +236,7 @@
   /* ============================ 3. Data loading ============================ */
 
   async function loadData() {
-    if (!EcoPromptCore.createBundledEngine) throw new Error('vendor/core.bundle.js did not load');
+    if (!window.EcoPromptCore || !EcoPromptCore.createBundledEngine) throw new Error('vendor/core.bundle.js did not load');
     const { engine, converters } = EcoPromptCore.createBundledEngine();
     state.modelsRaw = EcoPromptCore.data.models;
     referenceImpactCache.clear();
@@ -375,40 +387,60 @@
       (Number.isFinite(m.energyWh.p90) ? ` and 90th percentile of ${m.energyWh.p90} Wh` : '') + '.');
   }
 
+  /**
+   * The hero's rotating facts: what providers measured for questions people
+   * know (ChatGPT, Gemini), next to one estimate for a long answer from a
+   * model that always thinks first, each in an everyday unit.
+   */
   function buildDemoFacts() {
     const engine = state.engine;
     const conv = state.conv;
     const facts = [];
-    const short = { inputTokens: EcoPromptCore.QUICK_QUERY.inTokens, outputTokens: EcoPromptCore.QUICK_QUERY.outTokens };
-    const tag = (impact) => (impact.estimate ? ', estimated' : '');
+    const measured = EcoPromptCore.PROVIDER_MEASUREMENTS || [];
+    const openai = measured.find((m) => m.provider === 'OpenAI');
+    const google = measured.find((m) => m.provider === 'Google');
+    const everyday = (wh) => conv.energy(wh).primary;
 
-    const thinker = firstThinker(engine.listModels());
-    const thinking = thinker && engine.estimateImpact({ modelId: thinker.id, ...short });
-    if (thinking) {
-      const e = conv.forImpact(thinking).energy;
+    if (openai) {
+      const med = openai.energyWh.median;
       facts.push({
-        badge: 'REASONING',
-        text: `One ${thinking.model.name} answer ≈ ${e.primary} (${e.secondary}${tag(thinking)}).`
+        badge: 'MEASURED',
+        text: `A typical ChatGPT question: ${formatWh(med)} (OpenAI's measured median, ${openai.period}) ≈ ${everyday(med)}.`
       });
     }
 
-    const cmp = engine.compareModels({ ...short });
-    const claim = cmp.best && cmp.worst && cmp.best !== cmp.worst ? savingClaim(cmp.best, cmp.worst) : null;
-    if (claim) {
+    // A long answer (1,200 tokens, about 900 words) from a large model that
+    // always thinks first; a familiar one where the catalog has it.
+    const thinkers = engine.listModels().filter((m) => m.thinking === 'always' && m.sizeClass === 'Large');
+    const thinker = thinkers.find((m) => /\bOpus\b/.test(m.name)) || thinkers[0] || firstThinker(engine.listModels());
+    const long = thinker && engine.estimateImpact(EcoPromptCore.impactRequest({ modelId: thinker.id, inTokens: 200, outTokens: 1200 }));
+    if (long) {
+      const r = long.energy.range;
+      const wh = r && r.highWh !== null && r.highWh !== undefined
+        ? EcoPromptCore.formatWhRange(r.lowWh, r.highWh)
+        : formatWh(long.energy.wh);
+      const unit = r && r.highWh !== null && r.highWh !== undefined
+        ? conv.energyRange(r.lowWh, r.highWh).primary
+        : everyday(long.energy.wh);
       facts.push({
-        badge: 'SPREAD',
-        text: `Same question, different model: ${cmp.best.model.name} ` +
-          `${claim.claim === 'probably' ? 'probably uses less energy' : `uses ${savingPhrase(claim)}`} than ${cmp.worst.model.name}.`
+        badge: 'ESTIMATE',
+        text: `A long answer (about 900 words) from ${long.model.name}, which always thinks first: ${wh} ≈ ${unit}.`
       });
     }
 
-    const everyday = modelsByShortQuery((m) => m.sizeClass !== 'Nano')[0];
-    const daily = everyday && engine.estimateImpact({ modelId: everyday.id, ...short });
-    if (daily) {
-      const rel = conv.forImpact(daily, 25);
+    if (google) {
+      const med = google.energyWh.median;
       facts.push({
-        badge: 'DAILY · 25×',
-        text: `25 ${daily.model.name} queries a day: ${rel.energy.primary}, and ${rel.water.primary}.`
+        badge: 'MEASURED',
+        text: `A typical Gemini prompt: ${formatWh(med)} (Google's measured median, ${google.period}) ≈ ${everyday(med)}.`
+      });
+    }
+
+    if (openai) {
+      const day = openai.energyWh.median * 25;
+      facts.push({
+        badge: '25 A DAY',
+        text: `25 typical ChatGPT questions a day: ${formatWh(day)} ≈ ${everyday(day)}.`
       });
     }
 
@@ -420,6 +452,7 @@
     if (!facts.length) return;
     const textEl = $('demo-fact-text');
     const emojiEl = $('demo-fact-emoji');
+    const factEl = $('demo-fact');
     const dotsEl = $('demo-dots');
     const pauseBtn = $('demo-pause-btn');
     clearChildren(dotsEl);
@@ -428,20 +461,35 @@
     const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     let paused = reducedMotion;
 
-    const show = (idx) => {
-      i = idx;
-      const fact = facts[idx];
+    const fill = (fact) => {
       emojiEl.textContent = fact.badge;
       textEl.textContent = fact.text;
+    };
+
+    // Hold the card at its tallest fact, so the rotation never moves the
+    // page below it; measured again whenever the card's width changes.
+    const reserveHeight = () => {
+      factEl.style.minHeight = '';
+      let tallest = 0;
+      for (const fact of facts) {
+        fill(fact);
+        tallest = Math.max(tallest, factEl.getBoundingClientRect().height);
+      }
+      fill(facts[i]);
+      if (tallest > 0) factEl.style.minHeight = `${Math.ceil(tallest)}px`;
+    };
+
+    const show = (idx) => {
+      i = idx;
+      fill(facts[idx]);
       Array.from(dotsEl.children).forEach((d, j) => {
         d.classList.toggle('active', j === idx);
         d.setAttribute('aria-pressed', String(j === idx));
       });
       if (!reducedMotion) {
-        const wrap = $('demo-fact');
-        wrap.classList.remove('fact-swap');
-        void wrap.offsetWidth;
-        wrap.classList.add('fact-swap');
+        factEl.classList.remove('fact-swap');
+        void factEl.offsetWidth;
+        factEl.classList.add('fact-swap');
       }
     };
 
@@ -456,7 +504,7 @@
       pauseBtn.setAttribute('aria-pressed', String(paused));
       pauseBtn.setAttribute('aria-label', paused ? 'Resume example rotation' : 'Pause example rotation');
       pauseBtn.title = paused ? 'Resume rotation' : 'Pause rotation';
-      pauseBtn.textContent = paused ? '▶' : '⏸';
+      $('demo-pause-icon').setAttribute('href', paused ? '#i-play' : '#i-pause');
     };
 
     if (!pauseBtn.dataset.bound) {
@@ -470,7 +518,7 @@
     facts.forEach((f, idx) => {
       const dot = el('button');
       dot.type = 'button';
-      dot.setAttribute('aria-label', `Show fact ${idx + 1}: ${f.badge}`);
+      dot.setAttribute('aria-label', `Show fact ${idx + 1}: ${f.badge.toLowerCase()}`);
       dot.addEventListener('click', () => {
         show(idx);
         syncTimer();
@@ -478,6 +526,17 @@
       dotsEl.appendChild(dot);
     });
 
+    reserveHeight();
+    if ('ResizeObserver' in window && !factEl.dataset.observed) {
+      factEl.dataset.observed = 'true';
+      let lastWidth = factEl.getBoundingClientRect().width;
+      new ResizeObserver(debounce(() => {
+        const w = factEl.getBoundingClientRect().width;
+        if (Math.abs(w - lastWidth) < 1) return;
+        lastWidth = w;
+        reserveHeight();
+      }, 120)).observe(factEl);
+    }
     show(0);
     syncTimer();
   }
@@ -558,7 +617,7 @@
     state.compareIds = [state.modelId, successorId];
     renderCompareChips();
     renderCompare();
-    $('compare').scrollIntoView({ behavior: 'smooth' });
+    scrollToEl($('compare'));
   }
 
   function populateRegionSelect() {
@@ -1341,7 +1400,7 @@
       a.addEventListener('click', focusPromptAfterScroll);
     });
     $('sticky-pill').addEventListener('click', () => {
-      $('coach-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scrollToEl($('coach-results'), { block: 'start' });
     });
     if (!('IntersectionObserver' in window)) return;
     // The pill appears whenever the footprint itself is off screen, except
@@ -1465,7 +1524,7 @@
     syncReasoningControl();
     updateCoach();
     renderCompare();
-    requestAnimationFrame(() => $('coach').scrollIntoView({ behavior: 'smooth' }));
+    requestAnimationFrame(() => scrollToEl($('coach')));
   }
 
   function applySharedLink() {
@@ -2458,7 +2517,7 @@
         syncReasoningControl();
         syncSuccessorBanner();
         updateCoach();
-        $('coach').scrollIntoView({ behavior: 'smooth' });
+        scrollToEl($('coach'));
         showToast(`Coach switched to ${meta.name}`);
       });
 
@@ -2473,7 +2532,7 @@
         if (changed && state.compareIds.includes(meta.id)) {
           showToast(`${meta.name} added to Compare`, {
             label: 'View',
-            onClick: () => $('compare').scrollIntoView({ behavior: 'smooth' })
+            onClick: () => scrollToEl($('compare'))
           });
         }
       });
@@ -2788,6 +2847,9 @@
     const csvBtn = $('team-export-csv-btn');
     const pngBtn = $('team-export-png-btn');
 
+    const sample = teamIsSample();
+    $('team-sample-btn').classList.toggle('hidden', state.teamFiles.length > 0);
+    $('team-sample-note').classList.toggle('hidden', !sample);
     if (!state.teamFiles.length) {
       emptyEl.classList.remove('hidden');
       dashEl.classList.add('hidden');
@@ -2819,7 +2881,7 @@
       ? ` · 🌱 Avoided ${state.conv.energy(merged.savingsWh).primary}`
       : '';
 
-    $('team-summary-text').textContent = `${modeLabel}${hashNote}${savingsNote} — ${narrative.sentence}`;
+    $('team-summary-text').textContent = `${sample ? 'Sample data · ' : ''}${modeLabel}${hashNote}${savingsNote} — ${narrative.sentence}`;
     $('team-stat-queries').textContent = EcoPromptCore.formatCount(merged.totals.queries);
     $('team-stat-queries-sub').textContent = `${merged.activeDays} active ${merged.activeDays === 1 ? 'day' : 'days'}`;
     $('team-stat-energy').textContent = narrative.energy.primary;
@@ -2857,7 +2919,7 @@
       for (const [fam, v] of families) {
         const li = el('li', 'team-family-item');
         li.append(
-          el('strong', null, fam),
+          el('strong', null, EcoPromptCore.familyName ? EcoPromptCore.familyName(fam) : fam),
           el('span', 'team-family-meta',
             `${EcoPromptCore.formatCount(v.queries)} queries · ${formatWh(v.energyWh)} · ${formatMl(v.waterMl)} · ${formatG(v.carbonG)}`)
         );
@@ -2894,6 +2956,89 @@
     }
   }
 
+  function teamIsSample() {
+    return state.teamFiles.length > 0 && state.teamFiles.every((f) => f.sample);
+  }
+
+  /**
+   * Six made-up contributors, so the dashboard can be seen before anyone
+   * has exported a real file. Each is a team file built with core's own
+   * buildTeamFile from this catalog's estimates for the models the
+   * extension assumes on each chat site, over the last three weeks.
+   * Seeded, so it is the same sample every time; marked `sample` and
+   * labelled "Sample data" wherever it shows.
+   */
+  function sampleTeamFiles() {
+    const engine = state.engine;
+    let seed = 20261223;
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const sites = ['chatgpt.com', 'claude.ai', 'gemini.google.com', 'chat.mistral.ai', 'chat.deepseek.com', 'grok.com'];
+    const picks = sites
+      .map((host) => ({ host, modelId: (EcoPromptCore.hostDefault(host) || {}).modelId }))
+      .filter((p) => p.modelId && engine.getModel(p.modelId));
+    if (!picks.length) return [];
+    // Mostly short chat questions, some longer jobs.
+    const sizes = [[60, 200, 0.35], [150, 350, 0.35], [400, 700, 0.2], [1200, 1000, 0.1]];
+    const pickSize = () => {
+      let r = rand();
+      for (const sz of sizes) {
+        if ((r -= sz[2]) <= 0) return sz;
+      }
+      return sizes[0];
+    };
+    const priced = new Map();
+    const figures = (modelId, inTokens, outTokens) => {
+      const key = `${modelId}|${inTokens}|${outTokens}`;
+      if (!priced.has(key)) {
+        const impact = engine.estimateImpact(EcoPromptCore.impactRequest({ modelId, inTokens, outTokens }));
+        const range = impact.energy.range;
+        priced.set(key, {
+          energyWh: impact.energy.wh,
+          waterMl: impact.water.ml,
+          carbonG: impact.carbon.gCO2e,
+          grade: impact.grade.grade,
+          ...(range ? { lowWh: range.lowWh, highWh: range.highWh } : {})
+        });
+      }
+      return priced.get(key);
+    };
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    const DAY = 86400000;
+    const files = [];
+    for (let c = 0; c < 6; c++) {
+      const favourite = picks[c % Math.min(3, picks.length)];
+      const queries = 25 + Math.floor(rand() * 50);
+      const rows = [];
+      for (let q = 0; q < queries; q++) {
+        const site = rand() < 0.7 ? favourite : picks[Math.floor(rand() * picks.length)];
+        const [inTokens, outTokens] = pickSize();
+        rows.push({
+          ts: today.getTime() - (1 + Math.floor(rand() * 21)) * DAY + Math.floor(rand() * 6) * 3600000,
+          host: site.host,
+          modelId: site.modelId,
+          ...figures(site.modelId, inTokens, outTokens)
+        });
+      }
+      const file = EcoPromptCore.parseTeamOrHistoryFile(
+        EcoPromptCore.buildTeamFile(rows, { savingsWh: Math.round(rand() * 40) / 10 })
+      );
+      if (file) files.push({ ...file, sample: true });
+    }
+    return files;
+  }
+
+  function loadSampleTeam() {
+    state.teamFiles = sampleTeamFiles();
+    renderTeamRollup();
+    showToast(state.teamFiles.length
+      ? 'Sample data loaded: six made-up contributors'
+      : 'No sample could be built from this catalog');
+  }
+
   async function loadTeamJsonFiles(fileList) {
     const files = Array.from(fileList || []);
     if (!files.length) return;
@@ -2904,6 +3049,8 @@
         const raw = JSON.parse(text);
         const parsed = EcoPromptCore.parseTeamOrHistoryFile(raw);
         if (parsed) {
+          // Real files replace the sample rather than mixing with it.
+          if (teamIsSample()) state.teamFiles = [];
           state.teamFiles.push(parsed);
           added += 1;
         }
@@ -2926,7 +3073,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ecoprompt-rollup-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `ecoprompt-${teamIsSample() ? 'sample-' : ''}rollup-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -2947,7 +3094,9 @@
     const narrative = teamNarrative(merged);
     const canvas = document.createElement('canvas');
     EcoPromptCore.drawRecapCard(canvas, {
-      title: merged.contributors === 1 ? 'Personal AI Footprint Recap' : `Team AI Footprint (${merged.contributors} members)`,
+      title: merged.contributors === 1
+        ? 'Personal AI Footprint Recap'
+        : `Team AI Footprint (${merged.contributors} members${teamIsSample() ? ', sample data' : ''})`,
       subtitle: narrative.sentence,
       fromDate: merged.fromDate,
       toDate: merged.toDate,
@@ -2966,7 +3115,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `ecoprompt-recap-${new Date().toISOString().slice(0, 10)}.png`;
+      a.download = `ecoprompt-${teamIsSample() ? 'sample-' : ''}recap-${new Date().toISOString().slice(0, 10)}.png`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -2979,6 +3128,7 @@
     const dropzone = $('team-dropzone');
     const input = $('team-files-input');
     $('team-drop-btn').addEventListener('click', () => input.click());
+    $('team-sample-btn').addEventListener('click', loadSampleTeam);
     input.addEventListener('change', (e) => {
       if (e.target.files && e.target.files.length) loadTeamJsonFiles(e.target.files);
       e.target.value = '';
@@ -3051,56 +3201,53 @@
     toast.addEventListener('focusout', () => setTimeout(release, 0));
   }
 
+  /** A default title: the prompt's start, cut at a word boundary. */
+  function defaultSaveTitle(text, max = 60) {
+    const flat = text.replace(/\s+/g, ' ').trim();
+    if (flat.length <= max) return flat;
+    const head = flat.slice(0, max + 1);
+    const space = head.lastIndexOf(' ');
+    const cut = space >= max / 2 ? head.slice(0, space) : flat.slice(0, max);
+    return `${cut.replace(/[\s,;:.!?\u2013\u2014-]+$/, '')}…`;
+  }
+
   function openSaveModal() {
-    const text = $('prompt-input').value.trim();
-    const auto = text.slice(0, 40) + (text.length > 40 ? '…' : '');
-    $('save-title-input').value = auto;
-    $('save-modal').classList.remove('hidden');
+    const dialog = $('save-modal');
+    $('save-title-input').value = defaultSaveTitle($('prompt-input').value);
+    if (typeof dialog.showModal === 'function') {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
     $('save-title-input').focus();
     $('save-title-input').select();
   }
 
   function closeSaveModal() {
-    $('save-modal').classList.add('hidden');
+    const dialog = $('save-modal');
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
     $('save-library-btn').focus();
   }
 
   function initModal() {
+    const dialog = $('save-modal');
     $('save-modal-cancel').addEventListener('click', closeSaveModal);
-    $('save-modal-confirm').addEventListener('click', () => {
+    // Save (or Enter in the title) submits the form; saving happens here,
+    // before the dialog closes, so the library shows it at once.
+    $('save-modal-form').addEventListener('submit', (e) => {
+      e.preventDefault();
       saveLibraryEntry($('save-title-input').value.trim());
       closeSaveModal();
     });
-    $('save-title-input').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        saveLibraryEntry($('save-title-input').value.trim());
-        closeSaveModal();
-      }
+    // A click on the backdrop lands on the <dialog> itself (the form fills it).
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) closeSaveModal();
     });
-    $('save-modal').addEventListener('click', (e) => {
-      if (e.target === $('save-modal')) closeSaveModal();
-    });
-    document.addEventListener('keydown', (e) => {
-      const modal = $('save-modal');
-      if (modal.classList.contains('hidden')) return;
-      if (e.key === 'Escape') {
-        closeSaveModal();
-        return;
-      }
-      if (e.key === 'Tab') {
-        const focusable = Array.from(modal.querySelectorAll('input, button:not([disabled])'));
-        if (!focusable.length) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
+    // However it closed (Save, Cancel, Escape, backdrop), focus goes back
+    // to the button that opened it.
+    dialog.addEventListener('close', () => {
+      $('save-library-btn').focus();
     });
   }
 
@@ -3139,7 +3286,7 @@
       navItems.set(a.dataset.navSection, a);
     });
     const visible = new Set();
-    const sectionIds = ['coach', 'compare', 'models', 'library', 'teams', 'methodology'];
+    const sectionIds = ['coach', 'compare', 'get-it', 'library', 'models', 'teams', 'methodology'];
 
     const spy = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -3159,21 +3306,51 @@
     }
   }
 
+  /** Copy buttons beside the install snippets ("Use it where you work"). */
+  function initCopyButtons() {
+    document.querySelectorAll('button[data-copy-target]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const target = document.getElementById(btn.dataset.copyTarget);
+        if (!target) return;
+        const ok = await copyToClipboard(target.textContent);
+        showToast(ok ? 'Copied' : 'Copy failed — select the text and copy it instead');
+      });
+    });
+  }
+
+  /**
+   * Long reference blocks (the Methodology cards, the install steps) are
+   * <details>, open in the HTML. On a phone they start folded to their
+   * headings: Methodology alone was 3,500px tall there. #methodology still
+   * lands on its section, and the browser opens a folded block itself when
+   * a link or find-in-page points inside it.
+   */
+  function initPhoneFolds() {
+    if (!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches)) return;
+    document.querySelectorAll('details[data-phone-fold]').forEach((block) => {
+      block.open = false;
+    });
+  }
+
   async function boot() {
+    // The page's own text is already on screen (the scripts are deferred);
+    // only the figures wait for the engine.
     $('app-loading').classList.remove('hidden');
     $('app-error').classList.add('hidden');
-    $('app-main').classList.add('hidden');
+    $('app-main').classList.remove('hidden');
+    $('app-main').setAttribute('aria-busy', 'true');
     try {
       await loadData();
     } catch (err) {
       $('app-loading').classList.add('hidden');
+      $('app-main').classList.add('hidden');
       $('app-error').classList.remove('hidden');
       $('app-error-detail').textContent =
-        `The bundled engine could not initialize (${err && err.message ? err.message : 'unknown error'}).`;
+        `The estimates couldn’t start (${err && err.message ? err.message : 'unknown error'}).`;
       return;
     }
     $('app-loading').classList.add('hidden');
-    $('app-main').classList.remove('hidden');
+    $('app-main').removeAttribute('aria-busy');
 
     if (!state.compareIds.length || state.compareIds.some((id) => !state.engine.getModel(id))) {
       state.compareIds = defaultCompareIds();
@@ -3191,6 +3368,22 @@
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
     if (location.protocol !== 'https:' && location.protocol !== 'http:') return;
+    // A new version takes over at once (skipWaiting + clients.claim), but
+    // this page still runs the old files: say so, with a Reload. The very
+    // first install also changes controller, so only a page that already
+    // had one is told.
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      showToast('EcoPrompt Coach was updated', {
+        label: 'Reload',
+        onClick: () => {
+          reloading = true;
+          location.reload();
+        }
+      });
+    });
     navigator.serviceWorker.register('sw.js').catch(() => {
       /* non-fatal in restricted contexts */
     });
@@ -3198,6 +3391,8 @@
 
   function init() {
     initNav();
+    initPhoneFolds();
+    initCopyButtons();
     initToastHold();
     initModal();
     registerServiceWorker();

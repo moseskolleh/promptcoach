@@ -37,10 +37,14 @@
   </div>
 
   <!-- Tab bar (segmented control) -->
-  <nav class="tabs" role="tablist" aria-label="Popup views">
-    <button class="tab is-active" role="tab" data-tab="coach" aria-selected="true">Coach</button>
-    <button class="tab" role="tab" data-tab="compare" aria-selected="false">Compare</button>
-    <button class="tab" role="tab" data-tab="impact" aria-selected="false">Impact</button>
+  <!-- A landmark around the tab list (role="tablist" on the <nav> itself
+       would replace its navigation role). -->
+  <nav class="tabs-nav" aria-label="Popup views">
+    <div class="tabs" role="tablist">
+      <button class="tab is-active" role="tab" data-tab="coach" aria-selected="true">Coach</button>
+      <button class="tab" role="tab" data-tab="compare" aria-selected="false">Compare</button>
+      <button class="tab" role="tab" data-tab="impact" aria-selected="false">Impact</button>
+    </div>
   </nav>
 
   <p id="model-notice" class="model-notice" role="status" hidden></p>
@@ -137,6 +141,9 @@
           </div>
         </div>
 
+        <!-- The biggest saving, right under the numbers it changes -->
+        <ul class="tips tips-top" id="top-tip-list" aria-label="Top tip"></ul>
+
         <p class="rightsize-banner card hidden" id="coach-rightsize"></p>
 
         <details class="why-drawer card" id="coach-why">
@@ -153,8 +160,8 @@
 
         <button type="button" class="btn btn-primary hidden" id="trim-btn">Trim &amp; copy optimized prompt</button>
 
-        <h2 class="section-title">Coaching tips</h2>
-        <ul class="tips" id="tips-list"></ul>
+        <h2 class="section-title" id="tips-title">More tips</h2>
+        <ul class="tips" id="tips-list" aria-labelledby="tips-title"></ul>
       </div>
     </section>
 

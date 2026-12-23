@@ -143,12 +143,20 @@ function connectWs(wsUrl) {
   });
 }
 
+// While true, the server drops every /demo/ request, as if the network
+// were gone, so the PWA's offline playground page can be tested.
+let demoOffline = false;
+
 function startStaticServer() {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       const u = new URL(req.url, 'http://127.0.0.1');
       let rel = decodeURIComponent(u.pathname);
       let base = path.join(root, 'apps', 'web');
+      if (demoOffline && (rel === '/demo' || rel.startsWith('/demo/'))) {
+        req.socket.destroy();
+        return;
+      }
       if (rel === '/demo' || rel.startsWith('/demo/')) {
         base = path.join(root, 'apps', 'demo');
         rel = rel.slice('/demo'.length) || '/';
@@ -810,6 +818,57 @@ async function main() {
           });
           return { skipHref, beforePaused, afterPaused, activeEffort, expectedEffort, pngPrefix: pngUrl.slice(0, 22) };
         })()`);
+        // The hero's facts open with a measured anchor in familiar names, and
+        // the card holds its tallest fact's height so rotating never moves
+        // the page below it.
+        const heroFacts = await page.evalJs(`(() => {
+          const dots = [...document.querySelectorAll('#demo-dots button')];
+          const card = document.getElementById('demo-strip');
+          const texts = [];
+          const heights = new Set();
+          for (const d of dots) {
+            d.click();
+            texts.push(document.getElementById('demo-fact-text').textContent);
+            heights.add(Math.round(card.getBoundingClientRect().height));
+          }
+          return { texts, heights: heights.size, title: document.title, h1: document.querySelector('h1').textContent };
+        })()`);
+        assert.match(heroFacts.texts[0], /^A typical ChatGPT question: [\d.]+ Wh \(OpenAI's measured median, /);
+        assert.ok(heroFacts.texts.some((t) => /^A typical Gemini prompt: /.test(t)), heroFacts.texts.join(' | '));
+        assert.strictEqual(heroFacts.heights, 1, 'every fact leaves the card the same height');
+        assert.strictEqual(heroFacts.h1, 'See the energy, water and carbon behind every AI prompt.');
+        assert.ok(heroFacts.title.endsWith(heroFacts.h1.replace(/\.$/, '')), heroFacts.title);
+
+        // Library (personal, actionable) comes before the long Models list,
+        // in the page, the nav and the scroll-spy alike.
+        const order = await page.evalJs(`(() => ({
+          sections: [...document.querySelectorAll('main > section')].map((s) => s.id),
+          nav: [...document.querySelectorAll('#nav-links a[data-nav-section]')].map((a) => a.dataset.navSection)
+        }))()`);
+        assert.deepStrictEqual(order.nav, order.sections.filter((id) => id !== 'hero'));
+        assert.ok(order.sections.indexOf('library') < order.sections.indexOf('models'), order.sections.join(','));
+
+        // "Use it where you work": the hero's second button leads there, the
+        // MCP snippet is valid JSON that starts the repo's real server, and
+        // all five MCP tools are named.
+        const getIt = await page.evalJs(`(() => ({
+          heroCta: document.querySelector('.hero-ctas .btn-secondary').getAttribute('href'),
+          config: document.getElementById('get-mcp-config').textContent,
+          text: document.getElementById('get-it').textContent,
+          copyButtons: document.querySelectorAll('#get-it button[data-copy-target]').length
+        }))()`);
+        assert.strictEqual(getIt.heroCta, '#get-it');
+        const mcp = JSON.parse(getIt.config).mcpServers.ecoprompt;
+        assert.strictEqual(mcp.command, 'node');
+        assert.match(mcp.args[0], /\/packages\/mcp\/src\/server\.js$/);
+        assert.ok(fs.existsSync(path.join(root, 'packages', 'mcp', 'src', 'server.js')));
+        const { TOOLS: mcpTools } = require(path.join(root, 'packages', 'mcp', 'src', 'server.js'));
+        assert.strictEqual(mcpTools.length, 5);
+        for (const { name } of mcpTools) {
+          assert.ok(getIt.text.includes(name), `Get it names the MCP tool ${name}`);
+        }
+        assert.strictEqual(getIt.copyButtons, 4);
+
         assert.strictEqual(a11yAndPng.skipHref, '#coach');
         assert.notStrictEqual(a11yAndPng.beforePaused, a11yAndPng.afterPaused);
         // ArrowRight moves to the next effort after the default, in the provider's order.
@@ -972,6 +1031,23 @@ async function main() {
         assert.strictEqual(saved, true);
         await page.waitFor('document.querySelector("#reasoning-control button[data-effort=\\"high\\"]").getAttribute("aria-checked") === "true"');
         await new Promise((r) => setTimeout(r, 400));
+        // The save dialog is a native modal: the page behind it is inert, the
+        // default title stops at a word boundary, and closing it returns
+        // focus to the Save button.
+        const dialog = await page.evalJs(`(() => {
+          document.getElementById('save-library-btn').click();
+          const d = document.getElementById('save-modal');
+          const out = { modal: d.matches(':modal'), title: document.getElementById('save-title-input').value };
+          document.getElementById('save-modal-cancel').click();
+          out.closed = !d.open;
+          out.focus = document.activeElement && document.activeElement.id;
+          return out;
+        })()`);
+        assert.strictEqual(dialog.modal, true);
+        assert.match(dialog.title, /^Explain how a heat pump moves heat from cold air into a( warm)?…$/);
+        assert.strictEqual(dialog.closed, true);
+        assert.strictEqual(dialog.focus, 'save-library-btn');
+
         const roundTrip = await page.evalJs(`(() => {
           const coachGrade = document.getElementById('grade-letter').textContent;
           document.getElementById('save-library-btn').click();
@@ -1070,6 +1146,27 @@ async function main() {
         assert.ok(tidy.buttons.some((b) => /Trim it for me/.test(b)), tidy.buttons.join(', '));
         assert.strictEqual(tidy.politeAlone, false);
 
+        // Teams can be tried without anyone's files: six made-up contributors,
+        // labelled as sample data, with providers by their names. Real files
+        // then replace the sample (the 3-file check below sees 3, not 9).
+        const sampleTeam = await page.evalJs(`(() => {
+          document.getElementById('team-sample-btn').click();
+          return {
+            summary: document.getElementById('team-summary-text').textContent,
+            noteShown: !document.getElementById('team-sample-note').classList.contains('hidden'),
+            buttonHidden: document.getElementById('team-sample-btn').classList.contains('hidden'),
+            rows: document.querySelectorAll('#team-contributors-tbody tr').length,
+            families: [...document.querySelectorAll('#team-family-list strong')].map((n) => n.textContent)
+          };
+        })()`);
+        assert.match(sampleTeam.summary, /^Sample data · Team rollup \(6 contributors/);
+        assert.match(sampleTeam.summary, /Your team's \d+ queries used /);
+        assert.strictEqual(sampleTeam.noteShown, true);
+        assert.strictEqual(sampleTeam.buttonHidden, true);
+        assert.strictEqual(sampleTeam.rows, 6);
+        assert.ok(sampleTeam.families.includes('OpenAI'), sampleTeam.families.join(','));
+        assert.ok(sampleTeam.families.every((f) => Object.values(core.FAMILY_NAMES).includes(f)), sampleTeam.families.join(','));
+
         // Step 42: Load 3 team files -> per-member table stays hidden (<5 privacy threshold), then 5 -> visible!
         const rollupCheck = await page.evalJs(`(async () => {
           const mkFile = (idx) => {
@@ -1093,7 +1190,7 @@ async function main() {
           return { hiddenAt3, summaryAt3, visibleAt5, rowsAt5 };
         })()`);
         assert.strictEqual(rollupCheck.hiddenAt3, true);
-        assert.match(rollupCheck.summaryAt3, /3 contributors/);
+        assert.match(rollupCheck.summaryAt3, /^Team rollup \(3 contributors/);
         assert.match(rollupCheck.summaryAt3, /Avoided/);
         assert.match(rollupCheck.summaryAt3, /Your team's \d+ queries used the energy of /);
         assert.strictEqual(rollupCheck.visibleAt5, true);
@@ -1134,6 +1231,36 @@ async function main() {
         assert.match(svgText, /Claude Sonnet 5\.6/);
       } finally {
         await svgPage.close();
+      }
+
+      // Installed PWA, offline: the service worker answers a visit to the
+      // playground (left to the network) with a page that says it needs a
+      // connection, instead of the browser's error.
+      const sw = await browser.newPage(`http://127.0.0.1:${port}/index.html`);
+      try {
+        await sw.waitFor('navigator.serviceWorker && navigator.serviceWorker.controller !== null', 15000)
+          .catch(async () => {
+            // First visit: the worker claims the page once it activates.
+            await sw.evalJs('navigator.serviceWorker.ready.then(() => true)');
+            await sw.waitFor('navigator.serviceWorker.controller !== null', 15000);
+          });
+      } finally {
+        await sw.close();
+      }
+      demoOffline = true;
+      try {
+        const offlineDemo = await browser.newPage(`http://127.0.0.1:${port}/demo/index.html`);
+        try {
+          const text = await offlineDemo.evalJs('document.body.textContent');
+          assert.match(text, /The playground needs a connection/);
+          assert.match(text, /Everything else works offline/);
+          const back = await offlineDemo.evalJs('document.querySelector("a").getAttribute("href")');
+          assert.strictEqual(back, '/');
+        } finally {
+          await offlineDemo.close();
+        }
+      } finally {
+        demoOffline = false;
       }
 
       const priv = await browser.newPage(`http://127.0.0.1:${port}/privacy.html`);

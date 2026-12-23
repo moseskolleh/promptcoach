@@ -110,6 +110,29 @@
     return typeof x === 'number' && Number.isFinite(x) && x >= 0;
   }
 
+  // Display names for the provider families a team file groups by (the
+  // keys inferFamily and familyForHost return), spelled as models.json
+  // spells the providers.
+  const FAMILY_NAMES = Object.freeze({
+    openai: 'OpenAI',
+    anthropic: 'Anthropic',
+    google: 'Google',
+    mistral: 'Mistral AI',
+    deepseek: 'DeepSeek',
+    xai: 'xAI',
+    meta: 'Meta',
+    moonshot: 'Moonshot AI',
+    zai: 'Z.ai',
+    alibaba: 'Alibaba',
+    microsoft: 'Microsoft',
+    other: 'Other providers'
+  });
+
+  /** A team file's family key as people say it ('openai' -> 'OpenAI'); unknown keys pass through. */
+  function familyName(key) {
+    return Object.prototype.hasOwnProperty.call(FAMILY_NAMES, key) ? FAMILY_NAMES[key] : String(key);
+  }
+
   function canonicalPayload(fileWithoutHash) {
     const { contentHash, ...rest } = fileWithoutHash;
     return JSON.stringify(rest);
@@ -413,6 +436,8 @@
   const TeamModule = {
     TEAM_SCHEMA,
     TEAM_MIN_CONTRIBUTORS,
+    FAMILY_NAMES,
+    familyName,
     sha256Hex,
     buildTeamFile,
     parseTeamOrHistoryFile,
