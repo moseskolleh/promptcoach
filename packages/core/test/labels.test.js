@@ -464,4 +464,12 @@ test('each Compare row against the greenest: a multiplier only where the ranges 
   assert.ok(Math.abs(f[1].ratio - describeImpact(floors[1]).lowWh / describeImpact(floors[0]).highWh) < 1e-9);
   assert.match(f[1].text, /^at least \d[\d.]*× small$/);
   assert.deepStrictEqual(versusGreenest([]), []);
+  // The same estimate twice (a model and its successor with one range):
+  // no row is the greenest, and the other says there is no difference.
+  const twins = [at('always', 100, 300), at('always', 100, 300)];
+  const t = versusGreenest(twins);
+  assert.deepStrictEqual(t[0], { kind: 'tie', ratio: null, ratioText: null, text: '' });
+  assert.strictEqual(t[1].text, 'No clear difference from always');
+  // One row on its own is still the greenest.
+  assert.strictEqual(versusGreenest([twins[0]])[0].kind, 'greenest');
 });

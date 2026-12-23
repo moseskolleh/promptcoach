@@ -5187,6 +5187,10 @@ function savingClaim(better, worse) {
  *
  *   greenest  the first row: "Greenest", or "Likely greenest" when another
  *             row's range overlaps it
+ *   tie       the first row, when no other row is clearly or even probably
+ *             above it (the same figure, or identical ranges): no greenest
+ *             is named, and the text is empty; each other row says "No
+ *             clear difference from …" or "Same as …"
  *   times     clear of the greenest (savingClaim gives a percentage): the
  *             ratio of the two likeliest figures (describeImpact likelyWh),
  *             "≈ 30× Gemini 3.5 Flash-Lite"; two measured figures drop the ≈
@@ -5205,10 +5209,12 @@ function versusGreenest(results) {
   const best = list[0];
   const b = describeImpact(best);
   const name = best.model.name;
+  let anyAbove = false;
   const rows = list.map((r, i) => {
     if (i === 0) return null;
     const d = describeImpact(r);
     const claim = savingClaim(best, r);
+    if (claim) anyAbove = true;
     if (claim && claim.claim === 'percent') {
       const floor = d.floor;
       const ratio = floor ? d.lowWh / b.highWh : d.likelyWh / b.likelyWh;
@@ -5227,6 +5233,11 @@ function versusGreenest(results) {
     }
     return { kind: 'overlap', ratio: null, ratioText: null, text: `No clear difference from ${name}` };
   });
+  // Nothing even probably above the first row: no row is the greenest.
+  if (list.length > 1 && !anyAbove) {
+    rows[0] = { kind: 'tie', ratio: null, ratioText: null, text: '' };
+    return rows;
+  }
   const clear = rows.slice(1).every((row) => row.kind === 'times' || row.kind === 'atLeast');
   rows[0] = { kind: 'greenest', ratio: null, ratioText: null, text: clear ? 'Greenest' : 'Likely greenest' };
   return rows;

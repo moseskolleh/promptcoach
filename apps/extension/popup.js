@@ -735,7 +735,7 @@
       const desc = Core.describeImpact(impact);
       if (desc.estimated) anyEstimate = true;
       const group = document.createElement('tbody');
-      group.className = 'cmp-model' + (i === 0 ? ' is-best' : '');
+      group.className = 'cmp-model' + (i === 0 && versus[0].kind === 'greenest' ? ' is-best' : '');
 
       const headRow = document.createElement('tr');
       headRow.className = 'cmp-head';

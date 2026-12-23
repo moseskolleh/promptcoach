@@ -2040,6 +2040,7 @@
   // versusGreenest), "≈ 30× Gemini 3.5 Flash-Lite", or the greenest's tag.
   function compareLead(vs) {
     if (vs.kind === 'greenest') return el('span', 'best-tag', vs.text);
+    if (!vs.text) return document.createDocumentFragment();
     const lead = el('span', 'compare-vs', vs.text);
     lead.dataset.kind = vs.kind;
     return lead;
@@ -2108,9 +2109,11 @@
     } else {
       banner.classList.add('hidden');
     }
-    $('compare-live-summary').textContent = cmp.best
-      ? `Compared ${results.length} models: ${cmp.best.model.name} is lowest energy.`
-      : '';
+    $('compare-live-summary').textContent = !cmp.best
+      ? ''
+      : versus[0].kind === 'tie'
+        ? `Compared ${results.length} models: no clear difference in energy.`
+        : `Compared ${results.length} models: ${cmp.best.model.name} is lowest energy.`;
 
     const wrap = $('compare-results');
     clearChildren(wrap);
@@ -2121,7 +2124,7 @@
     const cards = el('div', 'compare-cards');
     results.forEach((r, idx) => {
       const desc = descs[idx];
-      const card = el('div', 'compare-card' + (idx === 0 ? ' is-best' : ''));
+      const card = el('div', 'compare-card' + (idx === 0 && versus[0].kind === 'greenest' ? ' is-best' : ''));
       const head = el('div', 'compare-card-head');
       const nameWrap = el('div');
       const nameRow = el('div', 'compare-card-name', r.model.name);
@@ -2157,7 +2160,7 @@
 
     const tbody = el('tbody');
     results.forEach((r, idx) => {
-      const tr = el('tr', idx === 0 ? 'is-best' : '');
+      const tr = el('tr', idx === 0 && versus[0].kind === 'greenest' ? 'is-best' : '');
       const tdModel = el('th');
       tdModel.scope = 'row';
       const nameLine = el('span', 'cell-model-line');
@@ -2289,9 +2292,11 @@
       svg.appendChild(tick);
     }
 
+    // No row is marked greenest when none is even probably lower (core versusGreenest).
+    const named = EcoPromptCore.versusGreenest(results)[0];
     rows.forEach((row, i) => {
       const y = i * rowH;
-      const best = i === 0 ? ' is-best' : '';
+      const best = i === 0 && named && named.kind === 'greenest' ? ' is-best' : '';
       const label = svgEl('text', { x: 0, y: y + labelH - 5 }, 'chart-label');
       label.textContent = row.r.model.name;
       svg.appendChild(label);
