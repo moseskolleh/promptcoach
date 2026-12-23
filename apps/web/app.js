@@ -1342,13 +1342,22 @@
     return row;
   }
 
+  // A row's lead: how it stands against the greenest row (core
+  // versusGreenest), "≈ 30× Gemini 3.5 Flash-Lite", or the greenest's tag.
+  function compareLead(vs) {
+    if (vs.kind === 'greenest') return el('span', 'best-tag', vs.text);
+    const lead = el('span', 'compare-vs', vs.text);
+    lead.dataset.kind = vs.kind;
+    return lead;
+  }
+
   let compareDrawnKey = null;
   let compareInView = typeof IntersectionObserver !== 'function';
 
   function compareKey() {
     return JSON.stringify([
       state.compareIds, state.compareInput, state.compareOutput,
-      state.compareTaskMultiplier, state.reasoningEffort, state.regionKey
+      state.compareTaskMultiplier, state.reasoningEffort, state.regionKey, state.modelId
     ]);
   }
 
@@ -1371,16 +1380,22 @@
         region: state.regionKey
       })
     });
+    const results = cmp.results;
+    // One everyday unit per metric across the rows, so they read against
+    // each other; each row led by how it stands against the greenest.
+    const rels = state.conv.forImpacts(results);
+    const versus = EcoPromptCore.versusGreenest(results);
+    const descs = results.map((r) => describeImpact(r));
 
     const banner = $('savings-banner');
     const claim = cmp.best && cmp.worst && cmp.best !== cmp.worst ? savingClaim(cmp.best, cmp.worst) : null;
     if (claim && claim.claim === 'percent') {
-      const per100 = state.conv.energy(claim.energyWh * 100);
+      // The saving in the same everyday thing as the Energy column.
+      const per100 = state.conv.inSharedUnit(results, 'energy', claim.energyWh * 100);
+      const amount = `${claim.atLeast ? 'at least ' : ''}${per100.primary} (${per100.secondary})`;
       $('savings-text').textContent =
         `Switching from ${cmp.worst.model.name} to ${cmp.best.model.name} saves ` +
-        (claim.atLeast
-          ? `at least ${claim.percentage}% — at least ${per100.primary} per 100 queries.`
-          : `${claim.percentage}% — that's ${per100.primary} per 100 queries.`);
+        `${EcoPromptCore.savingPercent(claim)} of the energy: ${amount} per 100 queries.`;
       banner.classList.remove('hidden');
     } else if (claim) {
       $('savings-text').textContent =
@@ -1391,40 +1406,34 @@
       banner.classList.add('hidden');
     }
     $('compare-live-summary').textContent = cmp.best
-      ? `Compared ${cmp.results.length} models: ${cmp.best.model.name} is lowest energy.`
+      ? `Compared ${results.length} models: ${cmp.best.model.name} is lowest energy.`
       : '';
 
     const wrap = $('compare-results');
     clearChildren(wrap);
-    const greenest = cmp.results.some((r) => r.energy.range) ? 'Likely greenest' : 'Greenest';
+    const metrics = (rel) => [['Energy', rel.energy], ['Water', rel.water], ['Carbon', rel.carbon]];
+    const yourTag = () => el('span', 'your-tag', 'Your model');
 
     // Mobile cards
     const cards = el('div', 'compare-cards');
-    cmp.results.forEach((r, idx) => {
-      const rel = state.conv.forImpact(r);
+    results.forEach((r, idx) => {
+      const desc = descs[idx];
       const card = el('div', 'compare-card' + (idx === 0 ? ' is-best' : ''));
       const head = el('div', 'compare-card-head');
       const nameWrap = el('div');
-      nameWrap.appendChild(el('div', 'compare-card-name', r.model.name));
+      const nameRow = el('div', 'compare-card-name', r.model.name);
+      nameWrap.appendChild(nameRow);
       nameWrap.appendChild(el('div', 'compare-card-provider', r.model.provider));
       head.appendChild(nameWrap);
-      const desc = describeImpact(r);
-      const headRight = el('div');
-      if (idx === 0) headRight.appendChild(el('span', 'best-tag', greenest));
       const pill = el('span', 'grade-pill');
       paintGrade(pill, desc);
-      pill.style.marginLeft = '0.5em';
-      headRight.appendChild(pill);
-      head.appendChild(headRight);
+      head.appendChild(pill);
       card.appendChild(head);
-      if (desc.estimated) {
-        const chips = el('div', 'grade-chips');
-        for (const chip of estimateChips(desc)) chips.appendChild(chip);
-        card.appendChild(chips);
-      }
-      card.appendChild(compareMetricRow('Energy', rel.energy.primary, rel.energy.secondary));
-      card.appendChild(compareMetricRow('Water', rel.water.primary, rel.water.secondary));
-      card.appendChild(compareMetricRow('Carbon', rel.carbon.primary, rel.carbon.secondary));
+      const leadRow = el('div', 'compare-lead');
+      leadRow.appendChild(compareLead(versus[idx]));
+      if (r.model.id === state.modelId) leadRow.appendChild(yourTag());
+      card.appendChild(leadRow);
+      for (const [label, rel] of metrics(rels[idx])) card.appendChild(compareMetricRow(label, rel.primary, rel.secondary));
       cards.appendChild(card);
     });
     wrap.appendChild(cards);
@@ -1432,7 +1441,7 @@
     // Desktop ledger table
     const table = el('table', 'compare-table');
     table.appendChild(el('caption', 'visually-hidden',
-      'Model comparison: eco-grade, energy, water and carbon per query'));
+      'Model comparison: each model against the greenest, eco-grade, energy, water and carbon per query'));
     const thead = el('thead');
     const headRow = el('tr');
     for (const h of ['Model', 'Grade', 'Energy', 'Water', 'Carbon']) {
@@ -1444,49 +1453,43 @@
     table.appendChild(thead);
 
     const tbody = el('tbody');
-    cmp.results.forEach((r, idx) => {
-      const rel = state.conv.forImpact(r);
+    results.forEach((r, idx) => {
       const tr = el('tr', idx === 0 ? 'is-best' : '');
-      const tdModel = el('td');
-      tdModel.appendChild(el('span', 'cell-model', r.model.name));
-      const desc = describeImpact(r);
-      if (idx === 0) {
-        const tag = el('span', 'best-tag', greenest);
-        tag.style.marginLeft = '0.5em';
-        tdModel.appendChild(tag);
-      }
+      const tdModel = el('th');
+      tdModel.scope = 'row';
+      const nameLine = el('span', 'cell-model-line');
+      nameLine.appendChild(el('span', 'cell-model', r.model.name));
+      if (r.model.id === state.modelId) nameLine.appendChild(yourTag());
+      tdModel.appendChild(nameLine);
+      const lead = el('span', 'cell-lead');
+      lead.appendChild(compareLead(versus[idx]));
+      tdModel.appendChild(lead);
       tdModel.appendChild(el('span', 'cell-provider', r.model.provider));
-      if (desc.estimated) {
-        const chips = el('div', 'grade-chips');
-        for (const chip of estimateChips(desc)) chips.appendChild(chip);
-        tdModel.appendChild(chips);
-      }
       tr.appendChild(tdModel);
 
       const tdGrade = el('td');
       const pill = el('span', 'grade-pill');
-      paintGrade(pill, desc);
+      paintGrade(pill, descs[idx]);
       tdGrade.appendChild(pill);
       tr.appendChild(tdGrade);
 
-      const cell = (primary, tech) => {
+      for (const [, rel] of metrics(rels[idx])) {
         const td = el('td');
-        td.appendChild(el('span', null, primary));
-        td.appendChild(el('span', 'cm-tech', tech));
-        return td;
-      };
-      tr.appendChild(cell(rel.energy.primary, rel.energy.secondary));
-      tr.appendChild(cell(rel.water.primary, rel.water.secondary));
-      tr.appendChild(cell(rel.carbon.primary, rel.carbon.secondary));
+        td.appendChild(el('span', null, rel.primary));
+        td.appendChild(el('span', 'cm-tech', rel.secondary));
+        tr.appendChild(td);
+      }
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
     wrap.appendChild(table);
 
-    renderCompareChart(cmp.results);
+    // The caveat once, not on every row.
+    $('compare-note').classList.toggle('hidden', !descs.some((d) => d.estimated));
+
+    renderCompareChart(results, descs);
   }
 
-  const chartBarWidths = new Map();
   let chartResults = [];
   let chartDrawnWidth = 0;
 
@@ -1499,94 +1502,133 @@
     if (chartResults.length && wrap && Math.round(wrap.clientWidth) !== chartDrawnWidth) renderCompareChart(chartResults);
   }, 150));
 
-  function renderCompareChart(results) {
+  // A decade's tick label on the chart's Wh axis: "0.01", "1", "100 Wh", "1 kWh".
+  function decadeLabel(k, last) {
+    if (k >= 3) return `1${'0'.repeat(k - 3)} kWh`;
+    const n = k < 0 ? `0.${'0'.repeat(-k - 1)}1` : `1${'0'.repeat(k)}`;
+    return last ? `${n} Wh` : n;
+  }
+
+  /**
+   * Energy per query on a log axis: each model's estimated range as a bar
+   * floating from its low end to its high end (a single figure as a dot),
+   * and, where the provider has measured its own fleet (core
+   * measuredContext), that median as a tick on the model's row. The axis
+   * covers 0.01–100 Wh, as the measured card's does, widened a decade at a
+   * time when a figure falls outside it.
+   */
+  function renderCompareChart(results, descs = results.map((r) => describeImpact(r))) {
     const wrap = $('compare-chart');
     clearChildren(wrap);
     chartResults = results;
-    if (!results.length) return;
+    const legend = $('compare-chart-legend');
+    if (!results.length) {
+      legend.classList.add('hidden');
+      return;
+    }
 
     const NS = 'http://www.w3.org/2000/svg';
-    const rowH = 54;
-    const labelH = 19;
-    const barH = 16;
-    const width = Math.max(280, Math.round(wrap.clientWidth || 620));
+    const svgEl = (tag, attrs, cls) => {
+      const node = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+      if (cls) node.setAttribute('class', cls);
+      return node;
+    };
+    const rowH = 48;
+    const labelH = 18;
+    const barH = 12;
+    const axisH = 24;
+    const width = Math.max(260, Math.round(wrap.clientWidth || 620));
     chartDrawnWidth = Math.round(wrap.clientWidth || 620);
-    const height = results.length * rowH + 6;
-    const descs = results.map(describeImpact);
-    const reserve = descs.some((d) => d.estimated) ? 130 : 95;
-    const span = width - reserve;
-    const topWh = (r, d) => (d.estimated ? (d.highWh === null ? d.lowWh : d.highWh) : r.energy.wh);
-    const maxWh = Math.max(...results.map((r, i) => topWh(r, descs[i])), 1e-9);
-    const valueText = (r, d) => (d.estimated ? d.rangeText : formatWh(r.energy.wh));
+    const padX = 6;
+    const plotW = width - padX * 2;
 
-    const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    svg.setAttribute('width', String(width));
-    svg.setAttribute('height', String(height));
-    svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label',
-      'Bar chart of energy per query: ' +
-      results.map((r, i) => `${r.model.name} ${valueText(r, descs[i])}`).join(', '));
-
-    const bars = [];
-    results.forEach((r, i) => {
-      const y = i * rowH;
-      const label = document.createElementNS(NS, 'text');
-      label.setAttribute('x', '0');
-      label.setAttribute('y', String(y + labelH - 5));
-      label.setAttribute('class', 'chart-label');
-      label.textContent = r.model.name;
-      svg.appendChild(label);
-
-      const track = document.createElementNS(NS, 'rect');
-      track.setAttribute('x', '0');
-      track.setAttribute('y', String(y + labelH));
-      track.setAttribute('width', String(width));
-      track.setAttribute('height', String(barH));
-      track.setAttribute('rx', '4');
-      track.setAttribute('class', 'chart-track');
-      svg.appendChild(track);
-
+    const rows = results.map((r, i) => {
       const d = descs[i];
-      const solidWh = d.estimated ? d.lowWh : r.energy.wh;
-      const targetW = Math.max(8, (solidWh / maxWh) * span);
-      let endW = targetW;
-      if (d.estimated) {
-        endW = d.highWh === null ? span : Math.max(targetW, (d.highWh / maxWh) * span);
-        const rangeBar = document.createElementNS(NS, 'rect');
-        rangeBar.setAttribute('x', '0');
-        rangeBar.setAttribute('y', String(y + labelH));
-        rangeBar.setAttribute('width', String(endW));
-        rangeBar.setAttribute('height', String(barH));
-        rangeBar.setAttribute('rx', '4');
-        rangeBar.setAttribute('class', i === 0 ? 'chart-span is-best' : 'chart-span');
-        svg.appendChild(rangeBar);
-      }
-      const bar = document.createElementNS(NS, 'rect');
-      bar.setAttribute('x', '0');
-      bar.setAttribute('y', String(y + labelH));
-      bar.setAttribute('width', String(chartBarWidths.get(r.model.id) || 8));
-      bar.setAttribute('height', String(barH));
-      bar.setAttribute('rx', '4');
-      bar.setAttribute('class', i === 0 ? 'chart-bar is-best' : 'chart-bar');
-      svg.appendChild(bar);
-      bars.push({ bar, targetW });
-      chartBarWidths.set(r.model.id, targetW);
+      const ctx = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(r) : null;
+      return {
+        r,
+        d,
+        low: d.lowWh,
+        high: d.highWh, // null: a floor, open to the right
+        point: d.estimated && d.rangeOnly ? null : r.energy.wh,
+        median: ctx ? ctx.measurement.energyWh.median : null,
+        medianBy: ctx ? ctx.measurement.shortName : null,
+        valueText: d.estimated ? (d.floor ? `≥ ${formatWh(d.lowWh)}` : d.rangeText) : formatWh(r.energy.wh)
+      };
+    });
+    const figures = rows.flatMap((row) => [row.low, row.high, row.point, row.median]).filter((v) => Number.isFinite(v) && v > 0);
+    const minLog = Math.min(-2, Math.floor(Math.log10(Math.min(...figures))));
+    const maxLog = Math.max(2, Math.ceil(Math.log10(Math.max(...figures))));
+    const x = (wh) => padX + ((Math.log10(Math.max(wh, 10 ** minLog)) - minLog) / (maxLog - minLog)) * plotW;
 
-      const value = document.createElementNS(NS, 'text');
-      value.setAttribute('x', String(endW + 8));
-      value.setAttribute('y', String(y + labelH + barH - 3));
-      value.setAttribute('class', 'chart-value');
-      value.textContent = valueText(r, d);
+    const height = rows.length * rowH + axisH;
+    const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, width, height, role: 'img' });
+    const medians = rows.filter((row) => row.median !== null);
+    svg.setAttribute('aria-label',
+      'Energy per query on a log scale: ' +
+      rows.map((row) => `${row.r.model.name} ${row.valueText}` +
+        (row.median !== null ? ` (${row.medianBy}'s measured median ${row.median} Wh)` : '')).join(', '));
+
+    // Decade gridlines and their labels, behind the bars.
+    const plotBottom = rows.length * rowH;
+    for (let k = minLog; k <= maxLog; k++) {
+      const gx = x(10 ** k);
+      svg.appendChild(svgEl('line', { x1: gx, x2: gx, y1: labelH - 2, y2: plotBottom }, 'chart-grid'));
+      const anchor = k === minLog ? 'start' : k === maxLog ? 'end' : 'middle';
+      const tick = svgEl('text', { x: k === minLog ? 0 : k === maxLog ? width : gx, y: plotBottom + 16, 'text-anchor': anchor }, 'chart-tick');
+      tick.textContent = decadeLabel(k, k === maxLog);
+      svg.appendChild(tick);
+    }
+
+    rows.forEach((row, i) => {
+      const y = i * rowH;
+      const best = i === 0 ? ' is-best' : '';
+      const label = svgEl('text', { x: 0, y: y + labelH - 5 }, 'chart-label');
+      label.textContent = row.r.model.name;
+      svg.appendChild(label);
+      const value = svgEl('text', { x: width, y: y + labelH - 5, 'text-anchor': 'end' }, 'chart-value');
+      value.textContent = row.valueText;
       svg.appendChild(value);
+
+      const barY = y + labelH + 4;
+      svg.appendChild(svgEl('line', { x1: padX, x2: width - padX, y1: barY + barH / 2, y2: barY + barH / 2 }, 'chart-track'));
+      if (row.d.estimated) {
+        const x0 = x(row.low);
+        const x1 = row.high === null ? width - padX : x(row.high);
+        svg.appendChild(svgEl('rect', { x: x0, y: barY, width: Math.max(4, x1 - x0), height: barH, rx: barH / 2 },
+          `chart-range${best}${row.high === null ? ' is-open' : ''}`));
+      }
+      if (row.point !== null) {
+        svg.appendChild(svgEl('circle', { cx: x(row.point), cy: barY + barH / 2, r: row.d.estimated ? 3 : 5 }, `chart-point${best}`));
+      }
+      if (row.median !== null) {
+        const mx = x(row.median);
+        svg.appendChild(svgEl('line', { x1: mx, x2: mx, y1: barY - 4, y2: barY + barH + 4 }, 'chart-median'));
+      }
     });
 
     wrap.appendChild(svg);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        bars.forEach(({ bar, targetW }) => bar.setAttribute('width', String(targetW)));
-      });
-    });
+
+    // The legend names only the marks this chart draws.
+    const keys = [];
+    if (rows.some((row) => row.d.estimated)) keys.push(['range', 'Estimated range, low to high']);
+    if (rows.some((row) => row.point !== null)) keys.push(['point', rows.some((row) => row.d.estimated && row.point !== null) ? 'Central estimate' : 'Single figure']);
+    if (medians.length) {
+      const who = [...new Set(medians.map((row) => row.medianBy))];
+      keys.push(['median', who.length === 1
+        ? `${who[0]}'s measured median query`
+        : `${who.map((w) => `${w}'s`).join(' and ')} measured median queries`]);
+    }
+    clearChildren(legend);
+    for (const [kind, text] of keys) {
+      const item = el('span', 'chart-key');
+      const swatch = el('span', `chart-swatch chart-swatch-${kind}`);
+      swatch.setAttribute('aria-hidden', 'true');
+      item.append(swatch, document.createTextNode(text));
+      legend.appendChild(item);
+    }
+    legend.classList.toggle('hidden', !keys.length);
   }
 
   function initCompare() {

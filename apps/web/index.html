@@ -462,10 +462,13 @@
 
         <p class="visually-hidden" id="compare-live-summary" aria-live="polite"></p>
         <div class="compare-results" id="compare-results"></div>
+        <p class="compare-note hidden" id="compare-note">Every estimate here comes from published research and is probably an overestimate: it is built from 2025 models on 2025 hardware, and newer hardware likely costs less.</p>
 
         <div class="card chart-card">
-          <h3>Energy per query (Wh)</h3>
+          <h3>Energy per query</h3>
+          <p class="chart-sub">Watt-hours on a log scale: each step is ten times the last.</p>
           <div class="chart-wrap" id="compare-chart"></div>
+          <p class="chart-legend hidden" id="compare-chart-legend" aria-hidden="true"></p>
         </div>
       </div>
     </section>
