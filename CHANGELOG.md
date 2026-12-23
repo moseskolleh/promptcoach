@@ -5,6 +5,51 @@ the ones in [PLAN.md](PLAN.md).
 
 ## Unreleased
 
+### Site and extension: the UX audit, round two (2026-12-23)
+
+Two independent reviews of the live site (a first-time visitor's journey, and interaction on phones and desktops) found about 25 problems. Parallel agents implemented the fixes. Three checkers then re-examined every finding, in code, in a browser at four layouts, and in the numbers. A fixer closed what they found, and two final checkers confirmed it.
+
+- **One effort rule everywhere.**
+  - Applies to the web app, popup, in-page pill, CLI, MCP server and SDK.
+  - No pick is priced as the model's catalog default state; picking that default prices the same.
+  - Models that decide for themselves get an **Auto** segment.
+  - Every view prices a model only at an effort it offers. A model switch keeps the effort if the new model offers it.
+- **Honest tips.**
+  - A "lower the effort" tip, worded on the top of the range ("Instant caps this at 0.37 Wh instead of 10.8 Wh"), with one click and Undo.
+  - The output-budget tip uses the real visible/hidden split.
+  - No tip can raise the estimate.
+  - No model advice for a question the device answers itself, which reads 0 Wh.
+  - Tips under 1% fold into one "Tidy-ups" line.
+  - The MCP server and `--json` CLI return the same per-prompt savings.
+- **The coach says one thing at a time.**
+  - The most likely figure comes first, then the full range.
+  - An A–E strip marks the provider's measured median.
+  - The badge explains the grade bands.
+  - The measured verdict sits under the grade, e.g. "OpenAI's measured median: 0.33 Wh · this estimate's top is likely too high".
+  - Plain chips ("Estimate · from similar models", "Probably an overestimate") open a short explanation on tap or keyboard.
+- **Compare you can read across.**
+  - One everyday unit per column, so a bigger number always means a bigger footprint.
+  - Rows are led by "≈ N× the greenest", with YOUR MODEL and GREENEST tags.
+  - Floating ranges on a log axis.
+  - It follows the coach's model.
+  - A picker that stays within half a screen at 53 models.
+- **Model Explorer:** each model's range on one shared log axis wide enough for every model, the estimate caveat stated once, and compact rows that open on tap on phones.
+- **Site.**
+  - A hero that names energy, water and carbon and takes a prompt straight away.
+  - "Use it where you work": honest extension install steps, an MCP config, the CLI and SDK.
+  - Sample team data in Teams.
+  - Library before Models.
+  - Methodology folds on phones.
+  - The page shows at once while the estimates load.
+  - Reduced motion is respected.
+  - 44px touch targets, a native save `<dialog>`, a bottom grade bar on phones that steps aside while you edit.
+  - An offline page for the playground and an "Updated — Reload" toast.
+- **Extension popup:** the web's effort levels and words, controls that fit 392px, the top tip under the numbers, and Compare in one unit per column.
+- **Recap image and "Why this number?":**
+  - The recap image wraps text instead of cutting it mid-word.
+  - "Why this number?" uses the provider's effort words and a plain second range.
+  - It lists each source site once.
+
 ### Catalog refresh 2026-12-23: 53 current models, from 28
 
 Every fact comes from a page an agent opened. A second agent then re-opened each cited source and settled any disagreement between reports. The refresh log in `docs/CATALOG-REFRESH.md` §6 lists everything that was added, changed, left waiting or left out.
