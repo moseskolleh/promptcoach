@@ -10,9 +10,9 @@ prompts, without sending anything to a real AI model.
 | Page | Mimics | Composer DOM | Simulated model |
 |---|---|---|---|
 | `index.html` | — | landing page + instructions | — |
-| `chatgpt.html` ("NovaChat") | ChatGPT | `contenteditable` div, `data-testid="send-button"` | `gpt-6-sol` |
-| `claude.html` ("Clarion") | Claude | ProseMirror-like `contenteditable` | `claude-sonnet-5-5` |
-| `gemini.html` ("Lumina") | Gemini | plain `<textarea>` | `gemini-3.8-flash` |
+| `chatgpt.html` ("NovaChat") | ChatGPT | `contenteditable` div, `data-testid="send-button"` | `gpt-6.2-sol` (the extension's default, so no hint) |
+| `claude.html` ("Clarion") | Claude | ProseMirror-like `contenteditable` | `claude-sonnet-5-6` |
+| `gemini.html` ("Lumina") | Gemini | plain `<textarea>` | `gemini-helium` |
 | `meta.html` ("Orbit") | meta.ai | Lexical-like `contenteditable` | `muse-spark-1.3` |
 | `grok.html` ("Quasar") | Grok | plain `<textarea>`, `type="submit"` send | `grok-4.7` |
 
@@ -28,9 +28,9 @@ with the site's 2026 labels. Cycle it to see the pill re-estimate:
 
 | Page | Labels | What the extension reads |
 |---|---|---|
-| NovaChat | Instant · Medium · High · Extra High · Pro | GPT-6 Sol at that effort; Pro is GPT-6 Astra |
-| Clarion | Sonnet 5.5 · Opus 5.5 · Haiku 5.5 · Fable 5.2, and an effort switch (Low … Max) | the model, at the effort shown |
-| Lumina | Auto · 3.8 Flash · 3.5 Flash-Lite · 4 Argon | the model; Auto names none, so the page default |
+| NovaChat | Instant · Medium · High · Extra High · Pro | GPT-6.2 Sol at that effort; Pro is GPT-6.3 Astra |
+| Clarion | Sonnet 5.6 · Opus 5.6 · Haiku 5.5 · Fable 5.2, and an effort switch (Low … Max) | the model, at the effort shown |
+| Lumina | Auto · Helium · 3.5 Flash-Lite · 4 Argon | the model; Auto names none, so the page default (Gemini Helium) |
 | Orbit | Instant · Thinking · Contemplating | Muse Spark 1.3; Contemplating runs several agents (a floor) |
 | Quasar | Fast · Expert · Heavy | Grok 4.7 at rising effort; Heavy is a team of agents (a floor) |
 
@@ -40,7 +40,8 @@ models are not in the catalog yet, so neither has a page; the detection tests
 cover their labels (`packages/core/test/detection.test.js`).
 
 A `<meta name="ecoprompt-model">` hint remains as the fallback on hostnames
-the extension doesn't recognize (localhost, GitHub Pages); on real chat hosts
+the extension doesn't recognize (localhost, GitHub Pages); NovaChat has none,
+since its model is the extension's own default. On real chat hosts
 the hostname default always applies when no switcher is found, so pages can't
 spoof it.
 
