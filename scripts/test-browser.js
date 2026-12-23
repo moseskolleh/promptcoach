@@ -1394,12 +1394,11 @@ async function main() {
         await page.waitFor('document.querySelectorAll(".compare-table tbody tr").length >= 2');
         const readCompare = `(() => {
           const rows = [...document.querySelectorAll('.compare-table tbody tr')];
-          // Numbers out, plurals folded, the steps of one thing's ladder
-          // (seconds to days of an LED bulb, meters and km, drops to
-          // glasses of water) as one: what is left of a cell is its thing.
+          // Numbers out and plurals folded: what is left of a cell is its
+          // unit, scale included ("minutes of an LED bulb" and "hours of an
+          // LED bulb" differ), so a column must keep one.
           const unitOf = (t) => t.replace(/^(about|at least) /, '').replace(/ about (?=\\d)/, ' ').replace(/\\d[\\d.,]*(–\\d[\\d.,]*)?/g, '#')
-            .replace(/# (seconds?|minutes?|hours?|days?) of /, '# [time] of ').replace(/# (meters?|km)$/, '# [distance]')
-            .replace(/# (drops?|teaspoons?|glass(es)?) of (drinking )?water$/, '# [water]').replace(/(\\w)s\\b/g, '$1');
+            .replace(/(\\w)s\\b/g, '$1');
           return {
             coach: document.getElementById('model-select').value,
             ids: [...document.querySelectorAll('#compare-chips .chip[aria-pressed="true"]')].map((c) => c.dataset.modelId),

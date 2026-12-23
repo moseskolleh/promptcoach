@@ -635,19 +635,26 @@ export interface Converters {
    */
   forImpact(impact: Impact, times?: number): { energy: Relatable; water: Relatable; carbon: Relatable };
   /**
-   * forImpact for impacts shown side by side (Compare): one everyday thing per
-   * metric across the whole set, chosen from every figure the rows show, so
-   * the rows compare; a row counting 1,000 or more steps up to a larger unit
-   * of the same thing (seconds → minutes → hours of an LED bulb). A metric no
-   * unit fits shows its technical figure on every row (everyday: false). A
-   * null impact gives null.
+   * forImpact for impacts shown side by side (Compare): one everyday unit per
+   * metric across the whole set, so a bigger number always means a bigger
+   * footprint. The thing is chosen from every figure the rows show; the whole
+   * column then takes one step of its ladder (seconds → minutes → hours of an
+   * LED bulb, drops → teaspoons → glasses of water) at which every count is
+   * under 1,000 and every low end at least 0.1. A metric no unit fits shows
+   * its technical figure on every row (everyday: false). A null impact gives
+   * null. opts.unitFrom: other impacts to take the thing from instead (the
+   * coach keeps the thing it showed while only the effort changes).
    */
-  forImpacts(impacts: Array<Impact | null>): Array<{ energy: Relatable & { everyday: boolean }; water: Relatable & { everyday: boolean }; carbon: Relatable & { everyday: boolean } } | null>;
+  forImpacts(
+    impacts: Array<Impact | null>,
+    opts?: { unitFrom?: Array<Impact | null> }
+  ): Array<{ energy: Relatable & { everyday: boolean }; water: Relatable & { everyday: boolean }; carbon: Relatable & { everyday: boolean } } | null>;
   /**
    * An amount of one metric beside a forImpacts set (Compare's saving per 100
-   * queries): in the same everyday thing as the set's rows, a time or distance
-   * stepped up to a larger unit from 100 ("6.4 days of an LED bulb"), when it
-   * counts 1 to 999 of it; else in its own everyday unit. sameUnit says which.
+   * queries): in the column's everyday unit, a time or distance stepped up to
+   * a larger unit from 100 ("6.4 days of an LED bulb"), when it counts under
+   * 1,000 of it; else, or when the column reads technical, in its own
+   * everyday unit. sameUnit says which.
    */
   inSharedUnit(impacts: Array<Impact | null>, metric: 'energy' | 'water' | 'carbon', amount: number): Relatable & { sameUnit: boolean };
   /** "Your 142 queries this week used …"; with { team: true }, "Your team's 480 queries used …". */
