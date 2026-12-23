@@ -1025,6 +1025,12 @@ code {
 }
 
 /* The selected model's grade at a short query, under the model select. */
+.tips-empty {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
 .model-grade-note {
   display: flex;
   align-items: center;

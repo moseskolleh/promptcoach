@@ -820,11 +820,21 @@
     const desc = Core.describeImpact(lastImpact);
     const grade = document.createElement('span');
     grade.className = 'epc-card-grade';
-    grade.textContent = desc.gradeText;
-    grade.dataset.grade = desc.gradeLow || '';
-    grade.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow || '';
-    if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) grade.dataset.span = 'true';
-    grade.title = desc.gradeLabel;
+    if (lastInstant) {
+      // Answered on this device: the grade is 0 Wh's; the model's estimate
+      // folds under "If you asked … instead" below.
+      const zero = engine.gradeFor(0).grade;
+      grade.textContent = zero;
+      grade.dataset.grade = zero;
+      grade.dataset.gradeHigh = zero;
+      grade.title = `Eco-grade ${zero}: 0 Wh, answered on this device`;
+    } else {
+      grade.textContent = desc.gradeText;
+      grade.dataset.grade = desc.gradeLow || '';
+      grade.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow || '';
+      if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) grade.dataset.span = 'true';
+      grade.title = desc.gradeLabel;
+    }
     const title = document.createElement('span');
     title.className = 'epc-card-title';
     const effortNote = detectedEffort
@@ -843,7 +853,7 @@
       card.appendChild(renderInstantBlock(lastInstant));
     }
 
-    if (desc.estimated) {
+    if (desc.estimated && !lastInstant) {
       const est = document.createElement('p');
       est.className = 'epc-card-est';
       est.textContent = desc.chipText;
@@ -893,7 +903,20 @@
       metricRow('Water', c.water.primary, c.water.secondary),
       metricRow('Carbon', c.carbon.primary, c.carbon.secondary)
     );
-    card.appendChild(metricsWrap);
+    if (lastInstant) {
+      // What sending it anyway would cost, folded: one line, as on the web.
+      const ask = document.createElement('details');
+      ask.className = 'epc-ask';
+      const summary = document.createElement('summary');
+      const figure = !desc.estimated
+        ? desc.whText
+        : desc.floor ? `at least ${Core.formatWh(desc.lowWh)}` : `${desc.likelyText} (${desc.rangeText})`;
+      summary.textContent = `If you asked ${lastImpact.model.name} instead: ${figure}`;
+      ask.append(summary, metricsWrap);
+      card.appendChild(ask);
+    } else {
+      card.appendChild(metricsWrap);
+    }
 
     if (lastTurnEstimate && conversationState.turns >= 1) {
       const turnDesc = Core.describeConversationTurn(lastTurnEstimate);

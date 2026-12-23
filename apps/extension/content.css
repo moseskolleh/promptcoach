@@ -289,6 +289,18 @@
 }
 
 /* Metric Rows (Recessed Wells) */
+/* An answer from the local solver: the model's estimate, folded. */
+.epc-ask {
+  margin: 8px 0 0;
+}
+.epc-ask > summary {
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--epc-dim);
+  padding: 4px 0;
+}
+
 .epc-metrics {
   display: flex;
   flex-direction: column;

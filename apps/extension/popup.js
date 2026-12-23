@@ -261,6 +261,28 @@
     saveSession();
   }
 
+  /**
+   * With an answer from the local solver, the model's estimate is what the
+   * prompt would cost if sent anyway: one line ("If you asked Claude Sonnet
+   * 5.6 instead: most likely about 4.1 Wh (1.5–17.8 Wh)") over the metrics,
+   * folded until opened. Otherwise the metrics show as they are.
+   */
+  function syncAskFold(instant, impact, desc) {
+    const fold = $('popup-ask-fold');
+    const metrics = $('coach-metrics');
+    if (!instant) {
+      fold.classList.add('hidden');
+      metrics.classList.remove('hidden');
+      return;
+    }
+    const figure = !desc.estimated
+      ? desc.whText
+      : desc.floor ? `at least ${Core.formatWh(desc.lowWh)}` : `${desc.likelyText} (${desc.rangeText})`;
+    fold.textContent = `If you asked ${impact.model.name} instead: ${figure}`;
+    fold.classList.remove('hidden');
+    metrics.classList.toggle('hidden', fold.getAttribute('aria-expanded') !== 'true');
+  }
+
   let coachTimer = null;
   function onPromptInput() {
     state.prompt = $('prompt-input').value;
@@ -342,12 +364,23 @@
 
     const desc = Core.describeImpact(impact);
     const badge = $('grade-badge');
-    badge.textContent = desc.gradeText;
-    setGradeAttrs(badge, desc);
-    badge.classList.toggle('is-span', desc.gradeText.length > 1);
-    badge.title = desc.estimated ? desc.gradeLabel : `Eco-score ${impact.grade.score}/100`;
+    if (instant) {
+      // Answered on this device: the grade is 0 Wh's, and the model's
+      // estimate folds under "If you asked … instead", as on the web.
+      const zero = state.engine.gradeFor(0).grade;
+      badge.textContent = zero;
+      setGradeAttrs(badge, { gradeLow: zero, gradeHigh: zero });
+      badge.classList.remove('is-span');
+      badge.title = `Eco-grade ${zero}: 0 Wh, answered on this device`;
+    } else {
+      badge.textContent = desc.gradeText;
+      setGradeAttrs(badge, desc);
+      badge.classList.toggle('is-span', desc.gradeText.length > 1);
+      badge.title = desc.estimated ? desc.gradeLabel : `Eco-score ${impact.grade.score}/100`;
+    }
+    syncAskFold(instant, impact, desc);
     const estChip = $('chip-est');
-    estChip.classList.toggle('hidden', !desc.estimated);
+    estChip.classList.toggle('hidden', !desc.estimated || !!instant);
     estChip.textContent = desc.chipText || '';
     estChip.title = desc.estimated ? desc.noteReason : '';
     $('chip-tokens').textContent = `${analysis.tokens} in`;
@@ -1243,6 +1276,12 @@
     });
 
     $('model-select').addEventListener('change', onModelChange);
+    $('popup-ask-fold').addEventListener('click', () => {
+      const fold = $('popup-ask-fold');
+      const open = fold.getAttribute('aria-expanded') !== 'true';
+      fold.setAttribute('aria-expanded', String(open));
+      $('coach-metrics').classList.toggle('hidden', !open);
+    });
     $('effort-select').addEventListener('change', () => {
       setWantedEffort($('effort-select').value);
       onModelChange();

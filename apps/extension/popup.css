@@ -694,6 +694,33 @@ body {
 }
 
 /* Metrics */
+/* "If you asked <model> instead: …", over the folded model estimate. */
+.ask-fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.ask-fold::after {
+  content: "▾";
+  flex: 0 0 auto;
+}
+.ask-fold[aria-expanded="true"]::after {
+  content: "▴";
+}
+
 .metrics {
   display: flex;
   flex-direction: column;

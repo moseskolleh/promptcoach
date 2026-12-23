@@ -995,6 +995,14 @@
     });
     if (minor.length) items.push(tidyNode(minor));
     syncChildren($('tips-list'), items);
+    // No tips: one line says why, rather than a heading over nothing.
+    const empty = $('tips-empty');
+    empty.classList.toggle('hidden', items.length > 0);
+    if (!items.length) {
+      empty.textContent = state.instant
+        ? 'Nothing to shrink: this was answered on your device, at 0 Wh.'
+        : 'Nothing to shrink: this prompt is already lean for this model.';
+    }
   }
 
   /**

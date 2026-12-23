@@ -643,6 +643,18 @@ async function main() {
 
         await gemini.evalJs('document.querySelector(".epc-pill").click()');
         await gemini.waitFor('document.querySelector(".epc-instant") !== null');
+        // The card's grade is the 0 Wh answer's; the model's estimate folds
+        // under "If you asked … instead".
+        const answeredCard = await gemini.evalJs(`(() => ({
+          grade: document.querySelector('.epc-card-grade').textContent,
+          ask: document.querySelector('.epc-ask > summary') ? document.querySelector('.epc-ask > summary').textContent : null,
+          folded: document.querySelector('.epc-ask') ? !document.querySelector('.epc-ask').open : null,
+          metricsInFold: !!document.querySelector('.epc-ask .epc-metrics')
+        }))()`);
+        assert.strictEqual(answeredCard.grade, 'A');
+        assert.match(answeredCard.ask, /^If you asked .+ instead: /);
+        assert.strictEqual(answeredCard.folded, true);
+        assert.strictEqual(answeredCard.metricsInFold, true);
         const cleared = await gemini.evalJs(`(() => {
           document.querySelector('.epc-instant .epc-tip-btn').click();
           return document.querySelector('[data-demo-composer]').value;
@@ -823,6 +835,21 @@ async function main() {
         assert.strictEqual(instantView.metricsFolded, true);
         assert.strictEqual(instantView.metricsOpened, true);
         assert.strictEqual(instantView.expanded, 'true');
+        // An answer with no tips says why, under the tips heading.
+        await page.evalJs(`(() => {
+          const input = document.getElementById('prompt-input');
+          input.value = '12% of 250';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('!document.getElementById("tips-empty").classList.contains("hidden")');
+        assert.strictEqual(await page.evalJs('document.querySelectorAll("#tips-list .tip").length'), 0);
+        assert.match(await page.evalJs('document.getElementById("tips-empty").textContent'), /^Nothing to shrink: this was answered on your device/);
+        await page.evalJs(`(() => {
+          const input = document.getElementById('prompt-input');
+          input.value = 'How many km is 26.2 miles?';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('document.getElementById("tips-empty").classList.contains("hidden")');
         const whyDist = await page.evalJs('document.getElementById("why-distribution").textContent');
         assert.match(whyDist, /^Spread across simulated runs \(10th–90th percentile\): .*headline range/);
         assert.doesNotMatch(whyDist, /QMC/);
