@@ -1517,6 +1517,29 @@ async function main() {
         assert.deepStrictEqual(phone.after, { expanded: 'true', hidden: false, actions: 3 });
         assert.strictEqual(phone.rows, desk.total);
         assert.strictEqual(phone.more, 'Show fewer');
+        // Every bar fits the shared axis, none cut off at its high end, so a
+        // wider range draws as a wider bar (Kimi K3.1 Pro's 37× against
+        // Claude Opus 5.6's 2.3×); the note names the axis it draws.
+        const bars = await page.evalJs(`(() => {
+          const C = window.EcoPromptCore;
+          const { engine } = C.createBundledEngine();
+          const byName = new Map(engine.listModels().map((m) => [m.name, m.id]));
+          return {
+            scale: document.getElementById('explorer-scale').textContent,
+            rows: [...document.querySelectorAll('#explorer-grid .explorer-card')].map((c) => {
+              const f = c.querySelector('.explorer-range-fill');
+              const name = c.querySelector('.explorer-name').textContent;
+              const d = C.describeImpact(engine.estimateImpact({ modelId: byName.get(name), inputTokens: 100, outputTokens: 300 }));
+              return { name, ratio: d.highWh / d.lowWh, right: parseFloat(f.style.left) + parseFloat(f.style.width), width: parseFloat(f.style.width) };
+            })
+          };
+        })()`);
+        assert.strictEqual(bars.rows.length, desk.total);
+        for (const b of bars.rows) assert.ok(b.right < 100, `${b.name} ends at ${b.right}%`);
+        const barOf = (name) => bars.rows.find((b) => b.name === name);
+        assert.ok(barOf('Kimi K3.1 Pro').ratio > barOf('Claude Opus 5.6').ratio);
+        assert.ok(barOf('Kimi K3.1 Pro').width > barOf('Claude Opus 5.6').width, `${barOf('Kimi K3.1 Pro').width} vs ${barOf('Claude Opus 5.6').width}`);
+        assert.strictEqual(bars.scale, '0.01 Wh to 10 kWh');
         // Grouped by provider, with a heading per provider.
         const grouped = await page.evalJs(`(() => {
           const sort = document.getElementById('explorer-sort');

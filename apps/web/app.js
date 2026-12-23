@@ -2409,13 +2409,43 @@
   }
 
   /**
+   * The log axis every Explorer row shares: 0.01–100 Wh, as the measured
+   * card's, widened a decade at a time until it holds every current model's
+   * short-query range, so no bar is cut off at an end. Taken from the whole
+   * catalog, not the filtered rows, so a filter never moves the bars.
+   */
+  let explorerScaleMemo = null;
+  function explorerScale() {
+    if (explorerScaleMemo) return explorerScaleMemo;
+    const figures = [];
+    for (const m of state.engine.listModels()) {
+      const impact = shortQueryImpact(m.id);
+      if (!impact) continue;
+      const d = describeImpact(impact);
+      figures.push(d.lowWh, d.highWh, impact.energy.wh);
+    }
+    const shown = figures.filter((v) => Number.isFinite(v) && v > 0);
+    explorerScaleMemo = {
+      minLog: Math.min(MEASURED_SCALE.minLog, Math.floor(Math.log10(Math.min(...shown)))),
+      maxLog: Math.max(MEASURED_SCALE.maxLog, Math.ceil(Math.log10(Math.max(...shown))))
+    };
+    return explorerScaleMemo;
+  }
+
+  /** The Explorer note's words for its axis: "0.01 Wh to 10 kWh". */
+  function explorerScaleText() {
+    const { minLog, maxLog } = explorerScale();
+    return `${decadeLabel(minLog, true)} to ${decadeLabel(maxLog, true)}`;
+  }
+
+  /**
    * A short-query range drawn on one log axis that every Explorer row
-   * shares (0.01–100 Wh, as the measured card's), so ranges compare by eye:
-   * where a range sits and how wide it is. Its colours run between the
-   * grades it spans. Decorative: the figures are in the text beside it.
+   * shares (explorerScale), so ranges compare by eye: where a range sits
+   * and how wide it is. Its colours run between the grades it spans.
+   * Decorative: the figures are in the text beside it.
    */
   function explorerRangeBar(desc) {
-    const { minLog, maxLog } = MEASURED_SCALE;
+    const { minLog, maxLog } = explorerScale();
     const pos = (wh) => Math.min(100, Math.max(0, ((Math.log10(wh) - minLog) / (maxLog - minLog)) * 100));
     const bar = el('span', 'explorer-range');
     bar.setAttribute('aria-hidden', 'true');
@@ -2468,6 +2498,7 @@
     const capped = !state.explorerShowAll && !explorerFiltered() && models.length > first + 2;
     const shown = capped ? models.slice(0, first) : models;
     $('explorer-count').textContent = `Showing ${shown.length} of ${allModels.length} current models`;
+    $('explorer-scale').textContent = explorerScaleText();
     $('explorer-sorted').textContent = `Sorted by ${EXPLORER_SORT_WORDS[state.explorerSort] || EXPLORER_SORT_WORDS['short-asc']}`;
     $('explorer-no-match').classList.toggle('hidden', models.length > 0);
     const moreBtn = $('explorer-more-btn');
