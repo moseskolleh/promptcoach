@@ -805,6 +805,35 @@ async function main() {
         assert.match(measured.carbon, /OpenAI measured for its own fleet/);
         assert.strictEqual(measured.hiddenForClaude, true);
 
+        // One effort rule: a prompt saved with an explicit thinking level on a
+        // model with a thinking switch (GPT-6.2 Sol at High) shows the same
+        // grade in its library card as in the coach.
+        const saved = await page.evalJs(`(() => {
+          const sel = document.getElementById('model-select');
+          sel.value = 'gpt-6.2-sol';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          const input = document.getElementById('prompt-input');
+          input.value = 'Explain how a heat pump moves heat from cold air into a warm house.';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelector('#reasoning-control button[data-effort="high"]').click();
+          return true;
+        })()`);
+        assert.strictEqual(saved, true);
+        await page.waitFor('document.querySelector("#reasoning-control button[data-effort=\\"high\\"]").getAttribute("aria-checked") === "true"');
+        await new Promise((r) => setTimeout(r, 400));
+        const roundTrip = await page.evalJs(`(() => {
+          const coachGrade = document.getElementById('grade-badge').textContent.replace(/GRADE/i, '').trim();
+          document.getElementById('save-library-btn').click();
+          document.getElementById('save-title-input').value = 'Heat pump (high effort)';
+          document.getElementById('save-modal-confirm').click();
+          const cards = [...document.querySelectorAll('.library-item')];
+          const card = cards.find((c) => c.querySelector('.library-item-title').textContent === 'Heat pump (high effort)');
+          return { coachGrade, libraryGrade: card ? card.querySelector('.grade-pill').textContent : null };
+        })()`);
+        assert.ok(roundTrip.libraryGrade, 'saved prompt appears in the library');
+        assert.strictEqual(roundTrip.libraryGrade, roundTrip.coachGrade,
+          `library card grade ${roundTrip.libraryGrade} matches the coach's ${roundTrip.coachGrade}`);
+
         // Step 42: Load 3 team files -> per-member table stays hidden (<5 privacy threshold), then 5 -> visible!
         const rollupCheck = await page.evalJs(`(async () => {
           const mkFile = (idx) => {

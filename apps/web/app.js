@@ -507,11 +507,18 @@
   }
 
   /** The effort inputs every estimate uses: the user's pick, else each model's own default. */
-  function effortInputs() {
-    const e = state.reasoningEffort;
-    // Picking a thinking level on a model with a thinking switch means the
-    // switch is on, so the low end includes thinking.
+  /**
+   * The one effort rule: no pick means the model's own default; picking a
+   * thinking level on a model with a thinking switch means the switch is on,
+   * so the low end includes thinking. Used for the coach, Compare and saved
+   * prompts alike.
+   */
+  function effortFlags(e) {
     return { effort: e || undefined, thinkingOn: !!e && e !== 'none' };
+  }
+
+  function effortInputs() {
+    return effortFlags(state.reasoningEffort);
   }
 
   /** The level the coach's model is priced at: the user's pick or its default. */
@@ -1872,7 +1879,11 @@
     const inputs = libraryInputs(it);
     const analysis = typeof it.text === 'string' ? EcoPromptCore.analyzePrompt(it.text) : null;
     const impact = inputs.modelId && analysis
-      ? coachImpact(analysis, { ...inputs, outTokens: inputs.outTokens || analysis.outputEstimate.estimated })
+      ? coachImpact(analysis, {
+        ...inputs,
+        ...effortFlags(inputs.effort),
+        outTokens: inputs.outTokens || analysis.outputEstimate.estimated
+      })
       : null;
     return { inputs, impact };
   }
