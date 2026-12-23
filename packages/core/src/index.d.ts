@@ -635,12 +635,14 @@ export interface Converters {
    */
   forImpact(impact: Impact, times?: number): { energy: Relatable; water: Relatable; carbon: Relatable };
   /**
-   * forImpact for impacts shown side by side (Compare): one everyday unit per
+   * forImpact for impacts shown side by side (Compare): one everyday thing per
    * metric across the whole set, chosen from every figure the rows show, so
-   * the rows compare. A metric no unit fits shows its technical figure on
-   * every row. A null impact gives null.
+   * the rows compare; a row counting 1,000 or more steps up to a larger unit
+   * of the same thing (seconds → minutes → hours of an LED bulb). A metric no
+   * unit fits shows its technical figure on every row (everyday: false). A
+   * null impact gives null.
    */
-  forImpacts(impacts: Array<Impact | null>): Array<{ energy: Relatable; water: Relatable; carbon: Relatable } | null>;
+  forImpacts(impacts: Array<Impact | null>): Array<{ energy: Relatable & { everyday: boolean }; water: Relatable & { everyday: boolean }; carbon: Relatable & { everyday: boolean } } | null>;
   /**
    * An amount of one metric beside a forImpacts set (Compare's saving per 100
    * queries): in the same everyday thing as the set's rows, a time or distance

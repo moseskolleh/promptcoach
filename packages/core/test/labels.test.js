@@ -250,6 +250,7 @@ test('a set of impacts reads in one everyday thing per metric, so the rows compa
   // drops, teaspoons, glasses of water) as one: what is left is the thing.
   const unitOf = (text) => text
     .replace(/^(about|at least) /, '')
+    .replace(/ about (?=\d)/, ' ')
     .replace(/\d[\d.,]*(–\d[\d.,]*)?/g, '#')
     .replace(/# (seconds?|minutes?|hours?|days?) of /, '# [time] of ')
     .replace(/# (meters?|km)$/, '# [distance]')
@@ -316,6 +317,22 @@ test('a set of impacts reads in one everyday thing per metric, so the rows compa
   // Drops and emails count whole at both ends.
   for (const r of conv.forImpacts([at('small', 100, 300), at('adaptive', 100, 300)])) {
     if (/drops? of water$/.test(r.water.primary)) assert.doesNotMatch(r.water.primary, /\d\.\d/, r.water.primary);
+  }
+  // The thing can come from other impacts (the coach keeps the one it
+  // showed while only the effort changes); a row under one of it reads
+  // technical instead.
+  const plainOne = at('plain', 100, 300);
+  const thinksHard = at('always', 100, 300, { reasoningEffort: 'high' });
+  const kept = conv.forImpacts([thinksHard], { unitFrom: [plainOne] })[0];
+  const alone = conv.forImpacts([plainOne])[0];
+  for (const k of ['energy', 'water', 'carbon']) {
+    if (kept[k].everyday) assert.strictEqual(unitOf(kept[k].primary), unitOf(alone[k].primary), `${k}: ${kept[k].primary} vs ${alone[k].primary}`);
+    else assert.strictEqual(kept[k].primary, kept[k].secondary, k);
+  }
+  assert.ok(['energy', 'water', 'carbon'].some((k) => kept[k].everyday), 'at least one metric keeps its thing');
+  const under = conv.forImpacts([at('llama-3.2-1b', 10, 5)], { unitFrom: [thinksHard] })[0];
+  for (const k of ['energy', 'water', 'carbon']) {
+    if (!under[k].everyday) assert.ok(!/LED|drops|breathing/.test(under[k].primary) || under[k].primary === under[k].secondary, under[k].primary);
   }
   // Empty and missing entries.
   assert.deepStrictEqual(conv.forImpacts([]), []);

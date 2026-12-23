@@ -949,6 +949,12 @@ async function main() {
               const out = { tipsBefore: tips() };
               document.querySelector('#reasoning-control button[data-default="true"]').click();
               out.tipsAfter = tips();
+              // Only the effort changes: the energy card keeps its thing.
+              const thing = () => document.getElementById('energy-primary').textContent.replace(/^about /, '').replace(/^[\\d.,–]+ (seconds?|minutes?|hours?|days?) of /, '');
+              out.thingBefore = thing();
+              seg('high').click();
+              out.thingAfter = thing();
+              document.querySelector('#reasoning-control button[data-default="true"]').click();
               pick('claude-opus-5-6');
               setPrompt('Write a detailed 2000 word essay on the history of the Roman Empire, from its founding to its fall.');
               setTimeout(() => {
@@ -975,6 +981,7 @@ async function main() {
           });
         })()`);
         assert.strictEqual(effortSwitch.tipsAfter, effortSwitch.tipsBefore, 'tapping the default effort leaves the tips as they were');
+        assert.strictEqual(effortSwitch.thingAfter, effortSwitch.thingBefore, 'a new effort keeps the energy card in the same everyday thing');
         assert.ok(effortSwitch.hadSwitch, 'a model tip to click');
         assert.notStrictEqual(effortSwitch.model, 'claude-opus-5-6');
         assert.strictEqual(effortSwitch.checkedCount, 1, `one checked segment of ${effortSwitch.offered}`);
@@ -1390,7 +1397,7 @@ async function main() {
           // Numbers out, plurals folded, the steps of one thing's ladder
           // (seconds to days of an LED bulb, meters and km, drops to
           // glasses of water) as one: what is left of a cell is its thing.
-          const unitOf = (t) => t.replace(/^(about|at least) /, '').replace(/\\d[\\d.,]*(–\\d[\\d.,]*)?/g, '#')
+          const unitOf = (t) => t.replace(/^(about|at least) /, '').replace(/ about (?=\\d)/, ' ').replace(/\\d[\\d.,]*(–\\d[\\d.,]*)?/g, '#')
             .replace(/# (seconds?|minutes?|hours?|days?) of /, '# [time] of ').replace(/# (meters?|km)$/, '# [distance]')
             .replace(/# (drops?|teaspoons?|glass(es)?) of (drinking )?water$/, '# [water]').replace(/(\\w)s\\b/g, '$1');
           return {

@@ -275,24 +275,32 @@ function createConverters(equivalents) {
    * an LED bulb, drops → teaspoons → glasses of water). When no unit counts
    * every figure as at least one of the thing, or a row would still count
    * 1,000 or more, every row shows its technical figure instead (the "≈ N×"
-   * beside each row carries the comparison). The secondary (technical)
-   * text is forImpact's. A null impact gives null.
+   * beside each row carries the comparison); `everyday` says which. The
+   * secondary (technical) text is forImpact's. A null impact gives null.
+   * opts.unitFrom: other impacts to take the thing from, instead of the set
+   * itself (a row that would count under one of it reads technical).
    */
-  function forImpacts(impacts) {
+  function forImpacts(impacts, opts = {}) {
     const list = Array.isArray(impacts) ? impacts : [];
     const shown = list.map((impact) => (impact ? shownFigures(impact) : null));
     const singles = list.map((impact) => (impact ? forImpact(impact) : null));
     const out = list.map((impact) => (impact ? {} : null));
+    // The thing can come from other impacts (opts.unitFrom): the coach keeps
+    // the one it showed while only the effort or answer length changes. A
+    // row must then count at least one of it, as the pool's rows always do.
+    const from = Array.isArray(opts.unitFrom) ? opts.unitFrom.map((x) => (x ? shownFigures(x) : null)) : shown;
     for (const [key, convert] of Object.entries(METRICS)) {
-      const pick = sharedPick(shown, key, convert);
-      const labels = shown.map((s) => (s && pick ? inUnit(pick.item, s[key]) : null));
+      const pick = sharedPick(from, key, convert);
+      const fits = (s) => from === shown ||
+        s[key].values.every((v) => !(v > 0) || v / pick.item.perUnit >= Math.max(1, pick.item.min ?? 1));
+      const labels = shown.map((s) => (s && pick && fits(s) ? inUnit(pick.item, s[key]) : null));
       // One row that can't be read in the shared thing at a glance puts the
       // whole column on its technical figures, rather than mixing the two.
       const everyRow = shown.every((s, i) => !s || labels[i]);
       shown.forEach((s, i) => {
         if (!s) return;
         const secondary = singles[i][key].secondary;
-        out[i][key] = { primary: everyRow ? labels[i] : technical(s[key], secondary, convert), secondary };
+        out[i][key] = { primary: everyRow ? labels[i] : technical(s[key], secondary, convert), secondary, everyday: everyRow };
       });
     }
     return out;

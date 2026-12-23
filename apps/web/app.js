@@ -1009,6 +1009,25 @@
     }
   }
 
+  // The impact the coach's everyday things were last chosen for: the first
+  // for this prompt, model and grid. While only the effort or the answer
+  // length changes, the metric cards keep the thing they show where it
+  // still fits (core forImpacts, unitFrom), so a change reads as a new
+  // number, not a new thing to picture ("minutes of an LED bulb" stays,
+  // rather than turning into "seconds of a microwave").
+  let unitAnchor = null;
+
+  function coachRelatable(impact, text) {
+    const key = JSON.stringify([text, impact.model.id, state.regionKey]);
+    if (!unitAnchor || unitAnchor.key !== key) unitAnchor = { key, impact };
+    const single = state.conv.forImpact(impact);
+    if (unitAnchor.impact === impact) return single;
+    const shared = state.conv.forImpacts([impact], { unitFrom: [unitAnchor.impact] })[0];
+    const out = {};
+    for (const m of ['energy', 'water', 'carbon']) out[m] = shared[m].everyday ? shared[m] : single[m];
+    return out;
+  }
+
   /** What a query answered on this device costs: 0 Wh, as a grade description. */
   function zeroGrade() {
     const g = state.engine.gradeFor(0).grade;
@@ -1246,7 +1265,7 @@
       `${impact.model.name} · ${analysis.taskType} · ${impact.category} query`;
     renderEstimateChips(impact, instant ? { estimated: false } : desc);
 
-    const rel = state.conv.forImpact(impact);
+    const rel = coachRelatable(impact, text);
     $('energy-primary').textContent = rel.energy.primary;
     $('energy-secondary').textContent = rel.energy.secondary;
     $('energy-range').textContent = desc.estimated
@@ -1430,7 +1449,11 @@
     $('prompt-input').value = ex.text;
     state.outputTouched = false;
     updateCoach();
-    $('prompt-input').focus();
+    // On a phone the result is below the fold: focusing the prompt would
+    // open the keyboard and hide the grade bar, so nothing on screen would
+    // show what the example costs. Focus stays on the chip there, and the
+    // bar shows the grade with an arrow down to the result.
+    if (!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches)) $('prompt-input').focus();
   }
 
   function initExampleChips() {
