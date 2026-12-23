@@ -75,7 +75,9 @@ test('every estimate shows its range, its method and "Probably an overestimate"'
         conv.energyRange(impact.energy.range.lowWh, impact.energy.range.highWh).secondary, label);
       for (const dim of ['energy', 'water', 'carbon']) {
         if (d.rangeOnly) assert.ok(!/^about /.test(rel[dim].primary), `${label} ${dim}: ${rel[dim].primary}`);
-        else assert.ok(/^about /.test(rel[dim].primary), `${label} ${dim}: ${rel[dim].primary}`);
+        // "about" leads, or sits by the number where the unit opens with
+        // what you do: "driving a car about 2.1 meters".
+        else assert.ok(/^about |^[a-z][a-z ]* about \d/.test(rel[dim].primary), `${label} ${dim}: ${rel[dim].primary}`);
       }
     }
   }

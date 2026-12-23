@@ -3264,8 +3264,13 @@ function createConverters(equivalents) {
   water.candidates = waterCandidates;
   carbon.candidates = carbonCandidates;
 
-  // "about 4 minutes", but never "about under a second".
-  const about = (text) => (/^(under|less than) /.test(text) ? text : `about ${text}`);
+  // "about 4 minutes", "driving a car about 2.1 meters" (next to the number
+  // where the unit opens with what you do), but never "about under a second".
+  const about = (text) => {
+    if (/^(under|less than) /.test(text)) return text;
+    if (/^\d/.test(text) || !/\d/.test(text)) return `about ${text}`;
+    return text.replace(/\d/, (d) => `about ${d}`);
+  };
 
   const energyRange = (lowWh, highWh) => inRange(energy, lowWh, highWh);
   const waterRange = (lowMl, highMl) => inRange(water, lowMl, highMl);

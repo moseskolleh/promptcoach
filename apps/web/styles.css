@@ -1782,12 +1782,6 @@ button.grade-badge {
   background: var(--darker-bg);
 }
 
-.info-chip[data-kind="reasoning"] {
-  color: var(--text-primary);
-  border-color: var(--divider-strong);
-  background: var(--card-bg-2);
-}
-
 .info-chip[data-kind="likely-high"] {
   border-style: dashed;
   color: var(--text-dim);
@@ -2131,6 +2125,14 @@ button.info-chip[aria-expanded="true"] {
   gap: 10px;
   padding-top: 6px;
   border-top: 1px solid var(--divider);
+}
+
+/* The longest action may wrap on a narrow phone rather than push the page
+   sideways (it is wider than the card at 320–375px). */
+.coach-actions .btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
 }
 
 /* ============================ 3. Compare Models ============================ */

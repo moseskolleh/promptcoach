@@ -147,19 +147,6 @@
     node.setAttribute('aria-label', desc.gradeLabel);
   }
 
-  function estimateChips(desc) {
-    const chips = [];
-    if (!desc.estimated) return chips;
-    const method = el('span', 'info-chip', desc.methodChip);
-    method.dataset.kind = 'estimated';
-    chips.push(method);
-    const note = el('span', 'info-chip', desc.note);
-    note.dataset.kind = 'likely-high';
-    note.title = desc.noteReason;
-    chips.push(note);
-    return chips;
-  }
-
   /** A sentence's first letter in capitals: "most likely…" leads a line. */
   function capitalize(text) {
     return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
@@ -401,11 +388,12 @@
     const google = measured.find((m) => m.provider === 'Google');
     const everyday = (wh) => conv.energy(wh).primary;
 
+    // Measured figures read as their reports give them ("0.33 Wh").
     if (openai) {
       const med = openai.energyWh.median;
       facts.push({
         badge: 'MEASURED',
-        text: `A typical ChatGPT question: ${formatWh(med)} (OpenAI's measured median, ${openai.period}) ≈ ${everyday(med)}.`
+        text: `A typical ChatGPT question: ${med} Wh (OpenAI's measured median, ${openai.period}) ≈ ${everyday(med)}.`
       });
     }
 
@@ -432,15 +420,18 @@
       const med = google.energyWh.median;
       facts.push({
         badge: 'MEASURED',
-        text: `A typical Gemini prompt: ${formatWh(med)} (Google's measured median, ${google.period}) ≈ ${everyday(med)}.`
+        text: `A typical Gemini prompt: ${med} Wh (Google's measured median, ${google.period}) ≈ ${everyday(med)}.`
       });
     }
 
-    if (openai) {
-      const day = openai.energyWh.median * 25;
+    // A day of use adds up at the average, not the median: long,
+    // reasoning-heavy jobs pull the total up (the hero says so above).
+    if (openai && Number.isFinite(openai.energyWh.mean)) {
+      const mean = openai.energyWh.mean;
+      const day = mean * 25;
       facts.push({
         badge: '25 A DAY',
-        text: `25 typical ChatGPT questions a day: ${formatWh(day)} ≈ ${everyday(day)}.`
+        text: `25 ChatGPT questions a day at OpenAI's measured average (${mean} Wh): ${formatWh(day)} ≈ ${everyday(day)}.`
       });
     }
 
@@ -553,13 +544,15 @@
       if (!groups.has(m.provider)) groups.set(m.provider, []);
       groups.get(m.provider).push(m);
     }
-    // The grade a short query most likely gets, and how high it can go:
-    // "Grade D · up to E" says more than "Grade B–E", and fits the select.
+    // The grade a short query most likely gets, and the other end of its
+    // range: "Grade D · up to E" says more than "Grade B–E", and fits the
+    // select. Likeliest at the top end, the low end is said instead
+    // ("Grade E · from D"), so a range never reads as one grade.
     const gradeText = (desc) => {
       if (!desc) return 'Grade ?';
       if (desc.gradeSpan.length < 2 || desc.likelyWh === null) return `Grade ${desc.gradeText}`;
       const likely = state.engine.gradeFor(desc.likelyWh).grade;
-      return likely === desc.gradeHigh ? `Grade ${likely}` : `Grade ${likely} · up to ${desc.gradeHigh}`;
+      return likely === desc.gradeHigh ? `Grade ${likely} · from ${desc.gradeLow}` : `Grade ${likely} · up to ${desc.gradeHigh}`;
     };
     const option = (m) => {
       const impact = shortQueryImpact(m.id);
@@ -616,6 +609,8 @@
     state.compareEdited = true;
     state.compareIds = [state.modelId, successorId];
     renderCompareChips();
+    // A hand-picked pair: Compare no longer follows the coach, and says so.
+    syncCompareContextBar();
     renderCompare();
     scrollToEl($('compare'));
   }
@@ -1540,11 +1535,17 @@
     requestAnimationFrame(() => scrollToEl($('coach')));
   }
 
-  function applySharedLink() {
+  // The #share? link last opened. Coming Back to it (after the save toast's
+  // View, or a nav link) must not put its prompt back over the user's edits.
+  let openedShareHash = null;
+
+  function applySharedLink({ fromHashChange = false } = {}) {
     if (location.hash.startsWith('#share?')) {
+      if (fromHashChange && location.hash === openedShareHash) return false;
       const params = new URLSearchParams(location.hash.slice('#share?'.length));
       const p = params.get('p');
       if (!p) return false;
+      openedShareHash = location.hash;
       openInCoach(p, {
         modelId: params.get('m'),
         region: params.get('r'),
@@ -3404,7 +3405,7 @@
     registerServiceWorker();
     $('retry-load').addEventListener('click', boot);
     window.addEventListener('hashchange', () => {
-      if (state.engine) applySharedLink();
+      if (state.engine) applySharedLink({ fromHashChange: true });
     });
     boot();
   }

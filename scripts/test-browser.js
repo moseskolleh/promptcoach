@@ -918,7 +918,7 @@ async function main() {
         })()`);
         // The model list leads with the grade a short query most likely gets.
         const optionText = await page.evalJs(`[...document.querySelectorAll('#model-select option')].map((o) => o.textContent)`);
-        assert.ok(optionText.every((t) => / — Grade [^ ]+( · up to [A-E])?$/.test(t)), optionText.join(' | '));
+        assert.ok(optionText.every((t) => / — Grade [^ ]+( · (up to|from) [A-E])?$/.test(t)), optionText.join(' | '));
         assert.ok(optionText.some((t) => / · up to [A-E]$/.test(t)));
         assert.match(effortDefault.label, / · default/);
         assert.strictEqual(effortDefault.defaultChecked, true);
@@ -1142,6 +1142,57 @@ async function main() {
         assert.strictEqual(routes.actionHref, '#compare');
         assert.strictEqual(routes.afterCompare, '#compare');
         assert.strictEqual(routes.synced, 'Synced with Coach prompt');
+
+        const heatPrompt = await page.evalJs('document.getElementById("prompt-input").value');
+        // "Compare with <successor>" says Compare no longer follows the
+        // coach; Back to a shared link already opened doesn't put its
+        // prompt back over the user's edits.
+        const shareBack = await page.evalJs(`new Promise((resolve) => {
+          const input = document.getElementById('prompt-input');
+          const sel = document.getElementById('model-select');
+          const edited = 'My own edited prompt about tides and the moon';
+          location.hash = '#share?p=' + encodeURIComponent('Please explain photosynthesis') + '&m=claude-opus-5-5';
+          setTimeout(() => {
+            const out = { opened: input.value, model: sel.value };
+            const succ = document.getElementById('successor-compare-btn');
+            out.successorShown = !document.getElementById('successor-banner').classList.contains('hidden') && !succ.classList.contains('hidden');
+            if (out.successorShown) {
+              succ.click();
+              out.status = document.getElementById('compare-sync-status').textContent;
+              out.resetShown = !document.getElementById('compare-sync-reset').classList.contains('hidden');
+              document.getElementById('compare-sync-reset').click();
+            }
+            input.value = edited;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            location.hash = '#library';
+            setTimeout(() => {
+              history.back();
+              setTimeout(() => {
+                out.hash = location.hash;
+                out.kept = input.value === edited;
+                resolve(out);
+              }, 400);
+            }, 200);
+          }, 400);
+        })`);
+        assert.strictEqual(shareBack.opened, 'Please explain photosynthesis');
+        assert.strictEqual(shareBack.model, 'claude-opus-5-5');
+        assert.ok(shareBack.successorShown, 'an older model offers its successor');
+        assert.notStrictEqual(shareBack.status, 'Synced with Coach prompt');
+        assert.strictEqual(shareBack.resetShown, true);
+        assert.ok(shareBack.hash.startsWith('#share?'), shareBack.hash);
+        assert.strictEqual(shareBack.kept, true, 'Back to the opened link keeps the edited prompt');
+        // Back to the heat pump prompt at High, which the next checks use.
+        await page.evalJs(`(() => {
+          const sel = document.getElementById('model-select');
+          sel.value = window.EcoPromptCore.DEFAULT_MODEL_ID;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          const input = document.getElementById('prompt-input');
+          input.value = ${JSON.stringify(heatPrompt)};
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelector('#reasoning-control button[data-effort="high"]').click();
+        })()`);
+        await new Promise((r) => setTimeout(r, 400));
 
         // Hidden thinking is most of this estimate: the effort tip offers
         // Instant, worded on the top of the range; the right-size banner
