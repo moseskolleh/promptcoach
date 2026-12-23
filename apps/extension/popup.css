@@ -136,6 +136,19 @@ body {
   display: none !important;
 }
 
+/* Read by screen readers, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .ca-accent {
   color: var(--primary-green);
   font-style: italic;
@@ -936,6 +949,22 @@ body {
   padding: 7px 9px;
 }
 
+.compare-search {
+  width: 100%;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  padding: 7px 9px;
+}
+
+.compare-search:focus-visible {
+  outline: 2px solid var(--primary-green);
+  outline-offset: 1px;
+}
+
 .model-checklist {
   max-height: 158px;
   overflow-y: auto;
@@ -1017,42 +1046,103 @@ body {
 .compare-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11px;
+  table-layout: fixed;
+  font-size: 11.5px;
+  line-height: 1.35;
 }
 
-.compare-table th {
+.compare-table thead th {
   text-align: left;
-  padding: 7px 6px;
+  padding: 7px 8px;
   background: var(--darker-bg);
   color: var(--primary-green);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 400;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   border-bottom: 1px solid var(--border);
 }
 
-.compare-table td {
-  padding: 7px 6px;
-  border-bottom: 1px solid var(--divider);
+/* Each model: a heading row, then its three figures. */
+.cmp-model + .cmp-model .cmp-head th {
+  border-top: 1px solid var(--border);
+}
+
+.cmp-head th {
+  text-align: left;
+  font-weight: 400;
+  padding: 9px 8px 4px;
+}
+
+.cmp-name-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.cmp-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.cmp-yours {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.cmp-lead {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.cmp-lead[data-kind="greenest"] {
+  color: var(--primary-green);
+}
+
+.cmp-lead[data-kind="overlap"],
+.cmp-lead[data-kind="same"] {
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.cmp-figures td {
+  padding: 2px 8px 10px;
   vertical-align: top;
+  overflow-wrap: anywhere;
 }
 
-.compare-table tr:last-child td {
-  border-bottom: none;
-}
-
-.compare-table tr.is-best {
+.cmp-model.is-best {
   background: var(--primary-soft);
+}
+
+.cmp-model.is-best .cell-secondary {
+  color: var(--text-secondary);
 }
 
 .cell-secondary {
   display: block;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--text-dim);
   margin-top: 2px;
+}
+
+.compare-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-dim);
 }
 
 .grade-pill {

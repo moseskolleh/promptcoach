@@ -176,18 +176,23 @@
         <h2 class="section-title">Select models <span class="count-pill" id="compare-count">2 / 4</span></h2>
         <button type="button" class="text-btn" id="compare-reset-btn">Reset pair</button>
       </div>
+      <label class="visually-hidden" for="compare-search">Find a model to compare</label>
+      <input type="search" class="compare-search" id="compare-search" placeholder="Find a model or provider…" autocomplete="off">
       <div class="model-checklist card" id="model-checklist"></div>
 
       <div class="savings-banner hidden" id="savings-banner"></div>
 
       <div class="compare-table-wrap hidden" id="compare-table-wrap">
-        <table class="compare-table">
+        <!-- One group per model: a heading row (name, grade, how it stands
+             against the greenest), then its three figures in one unit per column. -->
+        <table class="compare-table" id="compare-table">
+          <caption class="visually-hidden">Each model against the greenest, then its energy, water and carbon per query</caption>
           <thead>
-            <tr><th>Model</th><th></th><th>Energy</th><th>Water</th><th>Carbon</th></tr>
+            <tr><th scope="col">Energy</th><th scope="col">Water</th><th scope="col">Carbon</th></tr>
           </thead>
-          <tbody id="compare-tbody"></tbody>
         </table>
       </div>
+      <p class="compare-note hidden" id="compare-note">Every estimate here comes from published research and is probably an overestimate: it is built from 2025 models on 2025 hardware.</p>
 
       <div class="empty-state" id="compare-empty">
         <p class="empty-title">Select at least 2 models</p>
