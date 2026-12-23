@@ -852,6 +852,10 @@ async function main() {
           pick(window.EcoPromptCore.DEFAULT_MODEL_ID);
           return out;
         })()`);
+        // The model list leads with the grade a short query most likely gets.
+        const optionText = await page.evalJs(`[...document.querySelectorAll('#model-select option')].map((o) => o.textContent)`);
+        assert.ok(optionText.every((t) => / — Grade [^ ]+( · up to [A-E])?$/.test(t)), optionText.join(' | '));
+        assert.ok(optionText.some((t) => / · up to [A-E]$/.test(t)));
         assert.match(effortDefault.label, / · default/);
         assert.strictEqual(effortDefault.defaultChecked, true);
         assert.strictEqual(effortDefault.after, effortDefault.before, 'tapping the default effort leaves the grade and range as they were');

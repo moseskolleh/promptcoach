@@ -455,6 +455,14 @@
       if (!groups.has(m.provider)) groups.set(m.provider, []);
       groups.get(m.provider).push(m);
     }
+    // The grade a short query most likely gets, and how high it can go:
+    // "Grade D · up to E" says more than "Grade B–E", and fits the select.
+    const gradeText = (desc) => {
+      if (!desc) return 'Grade ?';
+      if (desc.gradeSpan.length < 2 || desc.likelyWh === null) return `Grade ${desc.gradeText}`;
+      const likely = state.engine.gradeFor(desc.likelyWh).grade;
+      return likely === desc.gradeHigh ? `Grade ${likely}` : `Grade ${likely} · up to ${desc.gradeHigh}`;
+    };
     const option = (m) => {
       const impact = shortQueryImpact(m.id);
       const desc = impact ? describeImpact(impact) : null;
@@ -462,7 +470,7 @@
       opt.value = m.id;
       // Name and grade only: every current model reasons and is estimated,
       // so those words carried nothing and pushed the grade out of view.
-      opt.textContent = `${m.name} — Grade ${desc ? desc.gradeText : '?'}`;
+      opt.textContent = `${m.name} — ${gradeText(desc)}`;
       return opt;
     };
     for (const [provider, list] of groups) {
