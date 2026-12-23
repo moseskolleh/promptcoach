@@ -852,6 +852,70 @@
         }
       }
     },
+    "muse-glimmer-1.5-30b": {
+      "coefficients": {
+        "eIn": 0.000004832490341513462,
+        "eOut": 0.0002065040701708221,
+        "eFixed": 0.003561873711156881,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 29.8,
+          "totalB": 29.8,
+          "bits": 16,
+          "gpus": 1,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "muse-ember-1.1": {
+      "coefficients": {
+        "eIn": 0.0000185470085470085,
+        "eOut": 0.00037615384615384664,
+        "eFixed": 0.030299145299145035,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "tier",
+        "band": null,
+        "members": [
+          "gpt-4o-mini",
+          "gpt-4.1-nano",
+          "claude-4.5-haiku",
+          "gemini-2.5-flash",
+          "gemini-2.0-flash",
+          "mistral-small",
+          "llama-4-scout"
+        ],
+        "inputs": {
+          "tier": "small",
+          "members": [
+            "gpt-4o-mini",
+            "gpt-4.1-nano",
+            "claude-4.5-haiku",
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "mistral-small",
+            "llama-4-scout"
+          ]
+        }
+      }
+    },
     "grok-4.7": {
       "coefficients": {
         "eIn": 0.00012059829059829047,
@@ -1063,6 +1127,35 @@
         }
       }
     },
+    "glm-5.4": {
+      "coefficients": {
+        "eIn": 0.00009452956618108876,
+        "eOut": 0.0040394783617432595,
+        "eFixed": 0.06967471281112474,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 40,
+          "totalB": 744,
+          "bits": 8,
+          "gpus": 16,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
     "qwen4-35b-a3b": {
       "coefficients": {
         "eIn": 0.000007671124346358973,
@@ -1113,6 +1206,72 @@
           "totalB": 27,
           "bits": 16,
           "gpus": 1,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "qwen4-max": {
+      "coefficients": {
+        "eIn": 0.00012059829059829047,
+        "eOut": 0.0015484615384615398,
+        "eFixed": 0.102905982905979,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "tier",
+        "band": null,
+        "members": [
+          "gpt-5",
+          "gpt-4o",
+          "claude-4.5-sonnet",
+          "claude-3.7-sonnet",
+          "gemini-2.5-pro",
+          "mistral-large",
+          "deepseek-v3",
+          "grok-3"
+        ],
+        "inputs": {
+          "tier": "frontier",
+          "members": [
+            "gpt-5",
+            "gpt-4o",
+            "claude-4.5-sonnet",
+            "claude-3.7-sonnet",
+            "gemini-2.5-pro",
+            "mistral-large",
+            "deepseek-v3",
+            "grok-3"
+          ]
+        }
+      }
+    },
+    "qwen3.8-flash-next": {
+      "coefficients": {
+        "eIn": 0.000016014422437519643,
+        "eOut": 0.0006843352352665083,
+        "eFixed": 0.011803717389675658,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 6,
+          "totalB": 125,
+          "bits": 16,
+          "gpus": 4,
           "calibratedOn": [
             "llama-3.3-70b",
             "llama-3.2-1b"
@@ -1179,6 +1338,64 @@
         }
       }
     },
+    "mistral-5-flash": {
+      "coefficients": {
+        "eIn": 0.000018963657352273893,
+        "eOut": 0.0008103632189242907,
+        "eFixed": 0.013977503899013867,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 24.1,
+          "totalB": 422.1,
+          "bits": 4,
+          "gpus": 4,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "mistral-5-nano": {
+      "coefficients": {
+        "eIn": 0.0000038199833806236315,
+        "eOut": 0.00016323718421268964,
+        "eFixed": 0.002815587289148769,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 6.7,
+          "totalB": 95.2,
+          "bits": 4,
+          "gpus": 1,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
     "mistral-medium-3.5": {
       "coefficients": {
         "eIn": 0.000020480073098955234,
@@ -1229,6 +1446,35 @@
           "totalB": 550,
           "bits": 16,
           "gpus": 32,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "nemotron-3.5-super-vl": {
+      "coefficients": {
+        "eIn": 0.000015718571193851563,
+        "eOut": 0.0006716927917922345,
+        "eFixed": 0.011585654922342434,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 12,
+          "totalB": 120,
+          "bits": 16,
+          "gpus": 4,
           "calibratedOn": [
             "llama-3.3-70b",
             "llama-3.2-1b"
@@ -1536,6 +1782,528 @@
         "inputs": {
           "activeB": 30.7,
           "totalB": 30.7,
+          "bits": 16,
+          "gpus": 1,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "gemma-4-12b": {
+      "coefficients": {
+        "eIn": 0.0000037222141858661833,
+        "eOut": 0.00015905926863957467,
+        "eFixed": 0.002743524749969753,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 11.95,
+          "totalB": 11.95,
+          "bits": 16,
+          "gpus": 1,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "minimax-m3.1-flash": {
+      "coefficients": {
+        "eIn": 0.000019823406991395917,
+        "eOut": 0.0008471024128511615,
+        "eFixed": 0.014611197796228421,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 23,
+          "totalB": 428,
+          "bits": 4,
+          "gpus": 4,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "command-a-plus-05-2026": {
+      "coefficients": {
+        "eIn": 0.000036712206684178375,
+        "eOut": 0.001568801915672525,
+        "eFixed": 0.02705939063004511,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 25,
+          "totalB": 218,
+          "bits": 16,
+          "gpus": 8,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "hy4": {
+      "coefficients": {
+        "eIn": 0.00020519130223741822,
+        "eOut": 0.008768323593256815,
+        "eFixed": 0.15123993087353177,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 49,
+          "totalB": 770,
+          "bits": 16,
+          "gpus": 32,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "hy4-flash": {
+      "coefficients": {
+        "eIn": 0.00003440385877333861,
+        "eOut": 0.0014701605930269768,
+        "eFixed": 0.025357981385790096,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 11.3,
+          "totalB": 155.5,
+          "bits": 16,
+          "gpus": 8,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "ernie-5.5-flash-preview": {
+      "coefficients": {
+        "eIn": 0.000017806885756990834,
+        "eOut": 0.0007609315541298746,
+        "eFixed": 0.013124884639818136,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 14,
+          "totalB": 280,
+          "bits": 4,
+          "gpus": 4,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "mimo-v2.6-pro": {
+      "coefficients": {
+        "eIn": 0.00004816101475027998,
+        "eOut": 0.002058037340303313,
+        "eFixed": 0.035497940030633605,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 42,
+          "totalB": 1020,
+          "bits": 4,
+          "gpus": 8,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "mimo-v2.6-flash": {
+      "coefficients": {
+        "eIn": 0.00001803094367192473,
+        "eOut": 0.0007705060939877953,
+        "eFixed": 0.013290030546085943,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 15,
+          "totalB": 309,
+          "bits": 4,
+          "gpus": 4,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "amazon-ergo-1.0": {
+      "coefficients": {
+        "eIn": 0.0000977708639674733,
+        "eOut": 0.004177986902520695,
+        "eFixed": 0.07206376950021443,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 55,
+          "totalB": 1100,
+          "bits": 4,
+          "gpus": 16,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "hydra-1-flash": {
+      "coefficients": {
+        "eIn": 0.000033871787447614786,
+        "eOut": 0.0014474238907020336,
+        "eFixed": 0.02496580866869729,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 18,
+          "totalB": 321,
+          "bits": 8,
+          "gpus": 8,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "inkling-2-mini": {
+      "coefficients": {
+        "eIn": 0.000003594879102725039,
+        "eOut": 0.00015361793071939353,
+        "eFixed": 0.0026496701422839006,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 5.4,
+          "totalB": 26.4,
+          "bits": 4,
+          "gpus": 1,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "inkling-2-small": {
+      "coefficients": {
+        "eIn": 0.00003346601327096284,
+        "eOut": 0.001430084172849106,
+        "eFixed": 0.024666725531361882,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 17,
+          "totalB": 594,
+          "bits": 4,
+          "gpus": 8,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "longcat-2.5": {
+      "coefficients": {
+        "eIn": 0.00040679767783589405,
+        "eOut": 0.017383454548786897,
+        "eFixed": 0.2998375272467786,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 48,
+          "totalB": 1600,
+          "bits": 16,
+          "gpus": 64,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "ling-3.2-flash": {
+      "coefficients": {
+        "eIn": 0.00008108609128505485,
+        "eOut": 0.0034650059702680124,
+        "eFixed": 0.05976595843505616,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 25,
+          "totalB": 560,
+          "bits": 8,
+          "gpus": 16,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "ling-3.2-air": {
+      "coefficients": {
+        "eIn": 0.000007951196740026347,
+        "eOut": 0.00033977398266877396,
+        "eFixed": 0.005860572218270877,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 5.5,
+          "totalB": 124,
+          "bits": 8,
+          "gpus": 2,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "reflection-beam-1.0": {
+      "coefficients": {
+        "eIn": 0.00007212593600307053,
+        "eOut": 0.003082116734215683,
+        "eFixed": 0.05316171522061693,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 23.4,
+          "totalB": 501.3,
+          "bits": 16,
+          "gpus": 16,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "intellect-4": {
+      "coefficients": {
+        "eIn": 0.00003184291656435507,
+        "eOut": 0.0013607253014373964,
+        "eFixed": 0.02347039298202027,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 13,
+          "totalB": 284,
+          "bits": 8,
+          "gpus": 8,
+          "calibratedOn": [
+            "llama-3.3-70b",
+            "llama-3.2-1b"
+          ],
+          "ecologitsCommit": "d0b76e382442e63df688e9c37016f596223c8aff"
+        }
+      }
+    },
+    "arete-27b": {
+      "coefficients": {
+        "eIn": 0.000004690469379685283,
+        "eOut": 0.0002004351689222975,
+        "eFixed": 0.0034571946130894896,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "active-params",
+        "band": {
+          "low": 0.4803097346059862,
+          "high": 2.0819898660191276
+        },
+        "members": null,
+        "inputs": {
+          "activeB": 27,
+          "totalB": 27,
           "bits": 16,
           "gpus": 1,
           "calibratedOn": [

@@ -18,7 +18,7 @@ Verified by execution on 2026-12-08, not by reading the code.
 |---|---|
 | `npm test` | ✅ **194 engine, analyzer, property, corpus, contract, MCP & study-harness tests pass**, plus the catalog and app gates |
 | `npm run check` | ✅ **1,590 static checks**, now including the PWA cache-name gate and the UI-wording gate (no "telemetry", no blanket "peer-reviewed") |
-| `npm run check:catalog` | ✅ 56 entries, **28 current models**; schema, 90d/365d freshness and citation gates. Refreshed on 2026-12-08 (`docs/CATALOG-REFRESH.md` §6); the 90-day gate next fails on **2027-03-08** |
+| `npm run check:catalog` | ✅ 87 entries, **53 current models**; schema, 90d/365d freshness and citation gates. Refreshed on 2026-12-23 (`docs/CATALOG-REFRESH.md` §6); the 90-day gate next fails on **2027-03-23** |
 | `npm run test:browser` | ✅ 5 headless Chrome suites (Apply + Undo, send confirmation, receipts, instant answers, attachments, web app, themes) |
 | CI on Node 20 and 22 | ✅ runs on `main` pushes and PRs, browser E2E included |
 | GitHub Pages deploy | ✅ web app, demo playground and `/privacy.html` live. The offline cache now renews itself on every deploy (`scripts/sync-sw.js`) |

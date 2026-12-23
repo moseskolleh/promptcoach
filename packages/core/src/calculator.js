@@ -1368,7 +1368,8 @@ const HOST_DEFAULTS = {
   // own tools default to. An inference: no page states the app's default.
   'chat.mistral.ai': 'mistral-large-4',
   // "The official web and APP models have also been updated" to
-  // DeepSeek-V4.1-Flash-1017 (DeepSeek, 2026-10-17).
+  // DeepSeek-V4.1-Flash-1017 (DeepSeek, 2026-10-17), and since 2026-12-14 to
+  // its -1214 checkpoint, same parameters.
   'chat.deepseek.com': 'deepseek-v4.1-flash',
   'meta.ai': 'muse-spark-1.3',
   // Perplexity's default is its own Sonar model, which has no entry.
@@ -1493,7 +1494,7 @@ const MODEL_LABEL_PATTERNS = {
     // (Instant, Expert) give an effort, not a model: no page DeepSeek
     // publishes says which model each serves today, so the caller pairs
     // them with the site default.
-    { re: /\bv4\.1[\s-]*flash\b|\bflash[\s-]*1017\b/i, id: 'deepseek-v4.1-flash' },
+    { re: /\bv4\.1[\s-]*flash\b|\bflash[\s-]*(?:1017|1214)\b/i, id: 'deepseek-v4.1-flash' },
     { re: /\bv4[\s-]*pro\b/i, id: 'deepseek-v4-pro' },
     { re: /\br1\b/i, id: 'deepseek-r1', requiresActive: true },
     { re: /\bv3(?![\d.])/i, id: 'deepseek-v3' }
