@@ -5286,11 +5286,17 @@ function quickImpact(engine, modelId, inputs = {}) {
   return engine.estimateImpact(impactRequest({ ...inputs, ...QUICK_QUERY, modelId }));
 }
 
-/** describeImpact at the quick query for each model, by id; null when a model can't be priced. */
+/**
+ * describeImpact at the quick query for each model, by id; null when a model
+ * can't be priced. Each model is priced at the effort picking it would leave
+ * it on (effortFor of inputs.effort): the level where it offers it, else its
+ * own default. So a model list's grade is the one picking the model gives.
+ */
 function quickGrades(engine, models, inputs = {}) {
   const out = {};
   for (const m of models) {
-    const impact = quickImpact(engine, m.id, inputs);
+    const model = engine.getModel(m.id);
+    const impact = model ? quickImpact(engine, m.id, { ...inputs, ...switchedEffort(model, inputs.effort) }) : null;
     out[m.id] = impact ? describeImpact(impact) : null;
   }
   return out;
@@ -5419,8 +5425,12 @@ function greenerModel(engine, inputs, minPercent = SWITCH_MIN_PERCENT) {
   // Each model is priced at the effort a switch would leave it on
   // (effortFor): the level picked when it offers that level, else its own
   // default. So the saving claimed is the one the user gets. A pick of the
-  // current model's default carries nothing over, as no pick wouldn't.
-  const carried = effortFor(engine.getModel(inputs.modelId), inputs.effort);
+  // current model's default carries nothing over, as no pick wouldn't,
+  // unless the surface keeps a wanted level apart from the model's
+  // (inputs.carriedEffort: the popup keeps its saved level across models).
+  const carried = inputs.carriedEffort !== undefined
+    ? inputs.carriedEffort
+    : effortFor(engine.getModel(inputs.modelId), inputs.effort);
   const results = [];
   for (const id of ids) {
     const at = id === inputs.modelId ? inputs : { ...inputs, modelId: id, ...switchedEffort(engine.getModel(id), carried) };

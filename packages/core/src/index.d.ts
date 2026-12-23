@@ -809,6 +809,12 @@ export interface QueryInputs {
   region?: string | null;
   /** False leaves out the embodied uplift. */
   embodied?: boolean;
+  /**
+   * The level a model switch carries to the new model (greenerModel), when a
+   * surface keeps a wanted level apart from the model's own; by default
+   * effortFor(current model, effort). Null carries nothing (its default).
+   */
+  carriedEffort?: string | null;
 }
 /** The one effort rule: thinkingOn as said, else on for a picked thinking level and off for none, else unknown. */
 export function thinkingFor(effort: ReasoningEffort | string | null | undefined, thinkingOn?: boolean | null): boolean | undefined;

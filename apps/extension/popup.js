@@ -22,6 +22,9 @@
   }
 
   const DEFAULT_SETTINGS = globalThis.EcoPromptDefaults;
+  // Effort labels that read as a level ("High effort"); any other label is
+  // a provider's named mode and reads alone ("Instant", "Expert").
+  const EFFORT_WORDS = new Set(['Minimal', 'Light', 'Low', 'Medium', 'Standard', 'High', 'Extra high', 'Max']);
   const SettingsHelper = globalThis.EcoPromptSettings;
   const Days = globalThis.EcoPromptDays;
   const History = globalThis.EcoPromptHistory;
@@ -39,7 +42,12 @@
     rightSizeKind: null,
     inputTokens: 100,
     outputTokens: 300,
-    compareIds: []
+    compareIds: [],
+    // The effort level the user wants ('' for each model's default), kept
+    // apart from the select: the select shows what the current model makes
+    // of it (core effortFor), so a level one model offers only as its
+    // default, or not at all, still reaches the next model.
+    wantedEffort: ''
   };
 
   const $ = (id) => document.getElementById(id);
@@ -106,7 +114,7 @@
         eco_popup_state: {
           prompt: state.prompt,
           modelId: $('model-select').value,
-          effort: $('effort-select').value,
+          effort: state.wantedEffort,
           compareIds: state.compareIds
         }
       });
@@ -127,6 +135,9 @@
       thinkingOn: effort ? effort !== 'none' : undefined,
       region: state.settings.regionKey,
       embodied: state.settings.includeEmbodied,
+      // A model switch (a tip) carries the wanted level, so the switched
+      // model is priced as picking it leaves it (core greenerModel).
+      carriedEffort: state.wantedEffort || null,
       ...extra
     };
   }
@@ -154,8 +165,21 @@
   // Coach tab
   // --------------------------------------------------------------------------
 
+  // Each model's grade at the effort picking it would leave it on (core
+  // quickGrades: the wanted level where offered, else its default), so the
+  // list's label is the grade the coach then shows.
   function refreshQuickGrades() {
-    state.modelDescs = Core.quickGrades(state.engine, state.models, popupInputs());
+    state.modelDescs = Core.quickGrades(state.engine, state.models, popupInputs({ effort: state.wantedEffort || undefined }));
+  }
+
+  /** Keep a new wanted level; the model list's grades follow it. */
+  function setWantedEffort(level) {
+    state.wantedEffort = level || '';
+    const selected = $('model-select').value;
+    refreshQuickGrades();
+    populateModelSelect();
+    $('model-select').value = selected;
+    populateChecklist();
   }
 
   function populateModelSelect() {
@@ -191,14 +215,19 @@
    * level the model doesn't offer, or its default, reads as no pick.
    * Returns true when the choice changed.
    */
-  function syncEffortOptions(modelId, wanted = $('effort-select').value) {
+  function syncEffortOptions(modelId, wanted = state.wantedEffort) {
     const select = $('effort-select');
     const before = select.value;
     const model = state.engine.getModel(modelId);
     const options = model ? Core.effortOptions(model) : [];
     const decides = !!(model && model.thinking === 'optional' && !model.defaultEffort);
     const def = options.find((o) => o.isDefault);
-    const text = (o) => (o.level === 'none' ? (o.label === 'Off' ? 'Thinking off' : o.label) : `${o.label} effort`);
+    // "High effort", but a provider's named mode reads alone ("Instant",
+    // "Fast", "Expert", "Thinking"), as on the web's segments.
+    const text = (o) => {
+      if (o.level === 'none') return o.label === 'Off' ? 'Thinking off' : o.label;
+      return EFFORT_WORDS.has(o.label) ? `${o.label} effort` : o.label;
+    };
     select.textContent = '';
     const add = (value, label) => {
       const opt = document.createElement('option');
@@ -218,19 +247,14 @@
 
   function onModelChange() {
     const id = $('model-select').value;
-    const model = state.models.find((m) => m.id === id);
-    // A level the new model doesn't offer falls back to its default; the
-    // quick grades price every model at the choice, so they follow it.
-    if (syncEffortOptions(id)) {
-      refreshQuickGrades();
-      populateModelSelect();
-      $('model-select').value = id;
-      populateChecklist();
-    }
+    // The wanted level where the new model offers it, else its default.
+    // The quick grades already price every model that way.
+    syncEffortOptions(id);
     const desc = state.modelDescs[id];
     setGradeAttrs($('model-grade-dot'), desc);
     $('model-grade-dot').title = desc ? `${desc.gradeLabel} for a typical short query` : '';
-    $('effort-select').classList.toggle('hidden', !(model && model.isReasoning));
+    // A model with one effort (or none) has nothing to choose.
+    $('effort-select').classList.toggle('hidden', Core.effortOptions(state.engine.getModel(id)).length < 2);
     renderCoach();
     saveSession();
   }
@@ -651,9 +675,10 @@
       modelIds: state.compareIds,
       inputTokens: state.inputTokens,
       outputTokens: state.outputTokens,
-      optionsFor: Core.compareOptionsFor(popupInputs(
-        state.analysis ? { taskMultiplier: state.analysis.energyMultiplier } : {}
-      ))
+      optionsFor: Core.compareOptionsFor(popupInputs({
+        effort: state.wantedEffort || undefined,
+        ...(state.analysis ? { taskMultiplier: state.analysis.energyMultiplier } : {})
+      }))
     });
 
     const { best, worst } = comparison;
@@ -1155,7 +1180,8 @@
     const modelSelect = $('model-select');
     const wanted = state.engine.migrateModelId(session.modelId || settings.defaultModel).modelId;
     const startModel = state.models.some((m) => m.id === wanted) ? wanted : state.models[0].id;
-    syncEffortOptions(startModel, typeof session.effort === 'string' ? session.effort : (settings.reasoningEffort || ''));
+    state.wantedEffort = typeof session.effort === 'string' ? session.effort : (settings.reasoningEffort || '');
+    syncEffortOptions(startModel);
     refreshQuickGrades();
 
     populateModelSelect();
@@ -1216,11 +1242,7 @@
 
     $('model-select').addEventListener('change', onModelChange);
     $('effort-select').addEventListener('change', () => {
-      const selected = $('model-select').value;
-      refreshQuickGrades();
-      populateModelSelect();
-      $('model-select').value = selected;
-      populateChecklist();
+      setWantedEffort($('effort-select').value);
       onModelChange();
     });
     $('trim-btn').addEventListener('click', onTrimClick);

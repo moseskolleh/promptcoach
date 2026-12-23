@@ -246,16 +246,21 @@ test("Compare prices each model at the effort it offers, as the coach's model ti
   );
 });
 
-test('quick grades are each model at the quick query, with the surface inputs', () => {
+test('quick grades are each model at the quick query, at the effort picking it would leave it on', () => {
   const models = engine.listModels();
-  const grades = core.quickGrades(engine, models, { effort: 'low' });
-  assert.deepStrictEqual(Object.keys(grades), models.map((m) => m.id));
-  for (const m of models) {
-    // A picked thinking level switches thinking on (the one effort rule).
-    const impact = engine.estimateImpact({
-      modelId: m.id, inputTokens: 100, outputTokens: 300, options: { reasoningEffort: 'low', thinkingOn: true }
-    });
-    assert.deepStrictEqual(grades[m.id], core.describeImpact(impact), m.id);
+  for (const level of ['none', 'low', 'xhigh', 'max']) {
+    const grades = core.quickGrades(engine, models, { effort: level });
+    assert.deepStrictEqual(Object.keys(grades), models.map((m) => m.id));
+    for (const m of models) {
+      // The level where the model offers it (a picked thinking level
+      // switches thinking on), else the model's own default: what the
+      // popup leaves the model on when it is picked.
+      const kept = core.effortFor(engine.getModel(m.id), level);
+      const impact = engine.estimateImpact(kept
+        ? { modelId: m.id, inputTokens: 100, outputTokens: 300, options: { reasoningEffort: kept, thinkingOn: kept !== 'none' } }
+        : { modelId: m.id, inputTokens: 100, outputTokens: 300 });
+      assert.deepStrictEqual(grades[m.id], core.describeImpact(impact), `${m.id} ${level}`);
+    }
   }
   assert.strictEqual(core.quickGrades(engine, [{ id: 'no-such-model' }])['no-such-model'], null);
 });
