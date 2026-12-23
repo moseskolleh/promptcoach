@@ -46,6 +46,15 @@
 /* ============================ Design Tokens ============================ */
 
 :root {
+  /* Eco-grade hues: core's GRADE_COLORS (scripts/check-apps.js keeps them
+     equal), the colours of the eco-labels and the toolbar badge. Dark ink on
+     every hue passes WCAG AA (features-stage4.test.js). */
+  --grade-a: #10B981;
+  --grade-b: #84CC16;
+  --grade-c: #F59E0B;
+  --grade-d: #F97316;
+  --grade-e: #EF4444;
+  --grade-ink: #0B1120;
   color-scheme: dark;
 
   /* Brand & interactive accents (moseskolleh.github.io dark) */
@@ -1355,62 +1364,28 @@ input[type="range"]::-moz-range-thumb {
   font-size: 0.74rem;
 }
 
-.grade-badge[data-grade="A"],
-.grade-pill[data-grade="A"],
-.sticky-grade[data-grade="A"],
-.grade-badge[data-grade="B"],
-.grade-pill[data-grade="B"],
-.sticky-grade[data-grade="B"] {
-  background: var(--primary-soft);
-  color: var(--primary-green);
-  border-color: var(--border-strong);
+/* Each grade in its hue; a range ("D–E") blends its two ends. */
+[data-grade="A"] { --g-from: var(--grade-a); --g-to: var(--grade-a); }
+[data-grade="B"] { --g-from: var(--grade-b); --g-to: var(--grade-b); }
+[data-grade="C"] { --g-from: var(--grade-c); --g-to: var(--grade-c); }
+[data-grade="D"] { --g-from: var(--grade-d); --g-to: var(--grade-d); }
+[data-grade="E"] { --g-from: var(--grade-e); --g-to: var(--grade-e); }
+[data-grade-high="A"] { --g-to: var(--grade-a); }
+[data-grade-high="B"] { --g-to: var(--grade-b); }
+[data-grade-high="C"] { --g-to: var(--grade-c); }
+[data-grade-high="D"] { --g-to: var(--grade-d); }
+[data-grade-high="E"] { --g-to: var(--grade-e); }
+
+.grade-badge[data-grade],
+.grade-pill[data-grade],
+.sticky-grade[data-grade] {
+  background: linear-gradient(135deg, var(--g-from), var(--g-to));
+  color: var(--grade-ink);
+  border-color: transparent;
 }
 
-.grade-badge[data-grade="A"] .grade-caption,
-.grade-badge[data-grade="B"] .grade-caption {
-  color: var(--primary-green);
-}
-
-.grade-badge[data-grade="C"],
-.grade-pill[data-grade="C"],
-.sticky-grade[data-grade="C"] {
-  background: var(--card-bg-2);
-  color: var(--text-primary);
-  border-color: var(--divider-strong);
-}
-
-.grade-badge[data-grade="D"],
-.grade-pill[data-grade="D"],
-.sticky-grade[data-grade="D"],
-.grade-badge[data-grade="E"],
-.grade-pill[data-grade="E"],
-.sticky-grade[data-grade="E"] {
-  background: var(--text-primary);
-  color: var(--darker-bg);
-  border-color: var(--text-primary);
-}
-
-.grade-badge[data-grade="D"] .grade-caption,
-.grade-badge[data-grade="E"] .grade-caption {
-  color: var(--darker-bg);
-}
-
-.grade-badge[data-span="true"],
-.grade-pill[data-span="true"],
-.sticky-grade[data-span="true"] {
-  background: var(--darker-bg);
-  color: var(--text-primary);
-  border-color: var(--divider-strong);
-}
-
-.grade-badge[data-span="true"][data-grade="A"],
-.grade-pill[data-span="true"][data-grade="A"],
-.sticky-grade[data-span="true"][data-grade="A"] {
-  border-color: var(--border-strong);
-}
-
-.grade-badge[data-span="true"] .grade-caption {
-  color: var(--text-dim);
+.grade-badge[data-grade] .grade-caption {
+  color: var(--grade-ink);
 }
 
 .grade-meta {
@@ -1954,18 +1929,12 @@ input[type="range"]::-moz-range-thumb {
   background: var(--text-dim);
 }
 
-.chip-grade-dot[data-grade="A"],
-.chip-grade-dot[data-grade="B"] {
-  background: var(--primary-green);
-}
-
-.chip-grade-dot[data-grade="D"],
-.chip-grade-dot[data-grade="E"] {
-  background: var(--text-secondary);
+.chip-grade-dot[data-grade] {
+  background: var(--g-from);
 }
 
 .chip[aria-pressed="true"] .chip-grade-dot {
-  background: var(--primary-on);
+  box-shadow: 0 0 0 1.5px var(--primary-on);
 }
 
 .savings-banner {
@@ -2969,11 +2938,7 @@ input[type="range"]::-moz-range-thumb {
   background: var(--text-secondary);
 }
 
-.team-bar-fill[data-grade="A"] { background: var(--primary-green); }
-.team-bar-fill[data-grade="B"] { background: var(--primary-mid); }
-.team-bar-fill[data-grade="C"] { background: var(--text-secondary); }
-.team-bar-fill[data-grade="D"] { background: var(--text-dim); }
-.team-bar-fill[data-grade="E"] { background: var(--text-primary); }
+.team-bar-fill[data-grade] { background: var(--g-from); }
 
 .team-grade-val {
   font-family: var(--font-mono);

@@ -11,10 +11,12 @@
     el.style.background = '';
     if (!desc) {
       delete el.dataset.grade;
+      delete el.dataset.gradeHigh;
       delete el.dataset.span;
       return;
     }
     el.dataset.grade = desc.gradeLow || '';
+    el.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow || '';
     if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) el.dataset.span = 'true';
     else delete el.dataset.span;
   }
