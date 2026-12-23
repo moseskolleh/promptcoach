@@ -632,6 +632,13 @@ export interface Converters {
    * secondary otherwise. `times` repeats the same query.
    */
   forImpact(impact: Impact, times?: number): { energy: Relatable; water: Relatable; carbon: Relatable };
+  /**
+   * forImpact for impacts shown side by side (Compare): one everyday unit per
+   * metric across the whole set, chosen from every figure the rows show, so
+   * the rows compare. A metric no unit fits shows its technical figure on
+   * every row. A null impact gives null.
+   */
+  forImpacts(impacts: Array<Impact | null>): Array<{ energy: Relatable; water: Relatable; carbon: Relatable } | null>;
   forTotals(totals: Totals, periodLabel?: string): { energy: Relatable; water: Relatable; carbon: Relatable; sentence: string };
   factors: Record<string, number>;
 }

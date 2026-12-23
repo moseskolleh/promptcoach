@@ -241,3 +241,57 @@ test('day totals add up to what their rows add up to', () => {
   assert.deepStrictEqual(aggregateImpacts([ref, est]), engine.aggregate([ref, est]));
   assert.deepStrictEqual(aggregateImpacts([]), { queries: 0, energyWh: 0, waterMl: 0, carbonG: 0 });
 });
+
+test('a set of impacts reads in one everyday unit per metric, so the rows compare', () => {
+  // Numbers out, plurals folded: what is left is the unit.
+  const unitOf = (text) => text
+    .replace(/^(about|at least) /, '')
+    .replace(/\d[\d.,]*(–\d[\d.,]*)?/g, '#')
+    .replace(/(glass|flush)es\b/g, '$1')
+    .replace(/(\w)s\b/g, '$1');
+  const sets = [
+    // Estimates that think, a plain estimate, a floor and two benchmarked models.
+    [at('small', 100, 300), at('adaptive', 100, 300), at('always', 100, 300), at('gpt-4o', 100, 300), at('plain', 100, 300)],
+    [at('always', 150, 400, { multiAgent: true }), at('small', 150, 400), at('gpt-4o-mini', 150, 400)],
+    [at('gpt-4o', 1000, 1000), at('gpt-4o-mini', 1000, 1000)]
+  ];
+  for (const impacts of sets) {
+    const rows = conv.forImpacts(impacts);
+    assert.strictEqual(rows.length, impacts.length);
+    for (const key of ['energy', 'water', 'carbon']) {
+      const units = new Set(rows.map((r) => unitOf(r[key].primary)));
+      assert.strictEqual(units.size, 1, `${key}: ${rows.map((r) => r[key].primary).join(' / ')}`);
+      // Every row keeps the technical figure forImpact gives it.
+      impacts.forEach((impact, i) => {
+        assert.strictEqual(rows[i][key].secondary, conv.forImpact(impact)[key].secondary, `${key} ${i}`);
+      });
+    }
+    // Each row says what kind of figure it is, as forImpact does.
+    impacts.forEach((impact, i) => {
+      const d = describeImpact(impact);
+      const primary = rows[i].energy.primary;
+      if (d.floor) assert.match(primary, /^at least /);
+      else if (d.estimated && !d.rangeOnly) assert.match(primary, /^about /);
+      else if (d.rangeOnly) assert.match(primary, /\d–\d/);
+    });
+  }
+  // The rows' numbers are the impacts' own, in the shared unit: the tops
+  // stand in the same ratio as the impacts' tops.
+  const pair = [at('always', 100, 300), at('open-thinks', 100, 300)];
+  const tops = conv.forImpacts(pair).map((r) => Number(/–([\d.,]+)/.exec(r.energy.primary)[1].replace(/,/g, '')));
+  const ratio = (tops[0] / tops[1]) / (pair[0].energy.range.highWh / pair[1].energy.range.highWh);
+  assert.ok(Math.abs(ratio - 1) < 0.05, `ratio ${ratio}`);
+  // Too wide for any unit to count both ends: every row falls back to its
+  // technical figure rather than mixing units.
+  const huge = at('open-thinks', 100, 300, { reasoningEffort: 'max' });
+  const tiny = at('llama-3.2-1b', 10, 5);
+  const wide = conv.forImpacts([huge, tiny]);
+  const fellBack = ['energy', 'water', 'carbon'].filter((k) => wide.every((r) => r[k].primary === r[k].secondary));
+  for (const k of ['energy', 'water', 'carbon']) {
+    if (!fellBack.includes(k)) assert.strictEqual(new Set(wide.map((r) => unitOf(r[k].primary))).size, 1, k);
+  }
+  assert.ok(fellBack.length > 0, 'a span this wide leaves at least one metric technical');
+  // Empty and missing entries.
+  assert.deepStrictEqual(conv.forImpacts([]), []);
+  assert.deepStrictEqual(conv.forImpacts([null, at('gpt-4o')])[0], null);
+});

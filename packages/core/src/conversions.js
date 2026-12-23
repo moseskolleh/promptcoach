@@ -53,6 +53,12 @@ function pickEquivalent(value, items) {
  * "43–1080 seconds"; of the units that fit, the centre nearest ~3 wins.
  */
 function pickRangeLabel(low, high, items) {
+  const pick = pickRangeItem(low, high, items);
+  return pick ? pick.label : null;
+}
+
+/** pickRangeLabel's choice with its unit: { item, label }, or null. */
+function pickRangeItem(low, high, items) {
   // First, a unit that suits both ends. A range too wide for any unit's
   // comfortable span still reads in one unit, the largest whose low end
   // counts at least one: "12–6,014 seconds of an LED bulb" can be compared
@@ -70,9 +76,9 @@ function pickRangeLabel(low, high, items) {
       const distance = withinMax
         ? Math.abs(Math.log10(Math.sqrt(nLow * nHigh)) - Math.log10(3))
         : Math.log10(nHigh);
-      if (!best || distance < best.distance) best = { label, distance };
+      if (!best || distance < best.distance) best = { item, label, distance };
     }
-    if (best) return best.label;
+    if (best) return { item: best.item, label: best.label };
   }
   return null;
 }
@@ -247,6 +253,77 @@ function createConverters(equivalents) {
   }
 
   /**
+   * forImpact for a set of impacts shown side by side (Compare): one
+   * everyday unit per metric across the whole set, so the rows can be read
+   * against each other. Every figure a row shows (a range's two ends, an
+   * estimate's "about" point, a floor's least, a measured model's number) is
+   * pooled per metric, and one unit is chosen for the pool the way a single
+   * range picks its unit. When no unit counts every figure as at least one
+   * of the thing, every row shows its technical figure instead. The
+   * secondary (technical) text is forImpact's. A null impact gives null.
+   */
+  function forImpacts(impacts) {
+    const list = Array.isArray(impacts) ? impacts : [];
+    const shown = list.map((impact) => (impact ? shownFigures(impact) : null));
+    const singles = list.map((impact) => (impact ? forImpact(impact) : null));
+    const out = list.map((impact) => (impact ? {} : null));
+    for (const [key, convert] of [['energy', energy], ['water', water], ['carbon', carbon]]) {
+      const pool = [];
+      for (const s of shown) {
+        if (!s) continue;
+        for (const v of s[key].values) if (v > 0) pool.push(v);
+      }
+      const pick = pool.length ? pickRangeItem(Math.min(...pool), Math.max(...pool), convert.candidates()) : null;
+      shown.forEach((s, i) => {
+        if (!s) return;
+        const secondary = singles[i][key].secondary;
+        const f = s[key];
+        out[i][key] = { primary: pick ? inUnit(pick.item, f) : technical(f, secondary, convert), secondary };
+      });
+    }
+    return out;
+  }
+
+  // What forImpact shows for one metric of an impact: the kind of figure
+  // and its numbers.
+  function shownFigures(impact) {
+    const range = impact.energy.range;
+    const dims = {
+      energy: [impact.energy.wh, range && range.lowWh, range && range.highWh],
+      water: [impact.water.ml, range && impact.water.range.lowMl, range && impact.water.range.highMl],
+      carbon: [impact.carbon.gCO2e, range && impact.carbon.range.lowG, range && impact.carbon.range.highG]
+    };
+    const out = {};
+    for (const [key, [point, low, high]] of Object.entries(dims)) {
+      if (!range) out[key] = { kind: 'point', values: [point] };
+      else if (high === null) out[key] = { kind: 'floor', values: [low] };
+      else if (range.rangeOnly) out[key] = { kind: 'range', values: [low, high] };
+      else out[key] = { kind: 'about', values: [point] };
+    }
+    return out;
+  }
+
+  // A shown figure in the chosen unit: "1.5–141 seconds of a microwave",
+  // "about 3 seconds of a microwave", "at least 2 seconds of a microwave".
+  function inUnit(item, f) {
+    const n = f.values.map((v) => v / item.perUnit);
+    if (f.kind === 'range') {
+      const label = n[0] === n[1] ? item.label(n[1]) : rangeLabel(item, n[0], n[1]);
+      if (label) return label;
+      return `between ${item.label(n[0])} and ${item.label(n[1])}`;
+    }
+    const text = item.label(n[0]);
+    if (f.kind === 'floor') return `at least ${text}`;
+    if (f.kind === 'about') return about(text);
+    return text;
+  }
+
+  // No everyday unit fits the set: the technical figure, worded as the row's kind.
+  function technical(f, secondary, convert) {
+    return f.kind === 'about' ? `about ${convert(f.values[0]).secondary}` : secondary;
+  }
+
+  /**
    * Narrative summary for aggregated totals (dashboard / weekly recap), e.g.
    * "Your 142 queries this week used the energy of boiling 3.1 kettles…"
    */
@@ -269,7 +346,7 @@ function createConverters(equivalents) {
     };
   }
 
-  return { energy, water, carbon, energyRange, waterRange, carbonRange, forImpact, forTotals, factors: f };
+  return { energy, water, carbon, energyRange, waterRange, carbonRange, forImpact, forImpacts, forTotals, factors: f };
 }
 
 const ConversionsModule = { createConverters };

@@ -175,6 +175,10 @@ test('the bundle carries the presentation layer, and its figures work without re
   assert.strictEqual(Core.gradeColor('E'), core.GRADE_COLORS.E);
   assert.strictEqual(conv.energy(16.66).secondary, '16.7 Wh');
   assert.strictEqual(conv.energyRange(0.52, null).secondary, '≥ 0.520 Wh');
+  // Compare's one-unit labelling ships on the bundled converters too.
+  const { engine: bundled } = Core.createBundledEngine();
+  const pair = ['gpt-4o', 'gpt-4o-mini'].map((id) => bundled.estimateImpact({ modelId: id, inputTokens: 100, outputTokens: 300 }));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(conv.forImpacts(pair))), converters.forImpacts(pair.map((p) => engine.estimateImpact({ modelId: p.model.id, inputTokens: 100, outputTokens: 300 }))));
   const tip = Core.tipAction({ kind: 'polite_words' }, null);
   assert.strictEqual(tip.apply(PROMPT), core.generateOptimizedPrompt(PROMPT));
 });
