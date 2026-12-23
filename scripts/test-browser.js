@@ -942,28 +942,62 @@ async function main() {
           `library card grade ${roundTrip.libraryGrade} matches the coach's ${roundTrip.coachGrade}`);
 
         // Hidden thinking is most of this estimate: the effort tip offers
-        // Instant, worded on the top of the range like the banner, and one
-        // click sets the effort everywhere.
+        // Instant, worded on the top of the range; the right-size banner
+        // doesn't repeat it; one click sets the effort everywhere, and the
+        // toast's Undo puts the previous effort back.
         const effortTip = await page.evalJs(`(() => {
           const tip = document.querySelector('#tips-list .tip[data-kind="effort"]');
           if (!tip) return null;
           const desc = tip.querySelector('.tip-desc').textContent;
-          const banner = document.getElementById('web-rightsize-text').textContent;
+          const bannerHidden = document.getElementById('web-rightsize').classList.contains('hidden');
           const label = tip.querySelector('.tip-action').textContent;
           const budgetEl = document.querySelector('#tips-list .tip[data-kind="output_budget"] .tip-desc');
           const budget = budgetEl ? budgetEl.textContent : null;
           tip.querySelector('.tip-action').click();
+          const checked = document.querySelector('#reasoning-control [aria-checked="true"]').dataset.effort;
+          const toast = document.getElementById('toast');
+          const toastText = toast.firstChild.textContent;
+          const undo = toast.querySelector('.toast-action');
+          const undoLabel = undo ? undo.textContent : null;
+          if (undo) undo.click();
           return {
-            desc, banner, label, budget,
-            checked: document.querySelector('#reasoning-control [aria-checked="true"]').dataset.effort
+            desc, bannerHidden, label, budget, checked, toastText, undoLabel,
+            afterUndo: document.querySelector('#reasoning-control [aria-checked="true"]').dataset.effort
           };
         })()`);
         assert.ok(effortTip, 'an effort tip is shown');
         assert.strictEqual(effortTip.label, 'Use Instant');
         assert.match(effortTip.desc, /Instant \(no thinking\) caps this at [\d.]+ Wh instead of [\d.]+ Wh\.$/);
-        assert.ok(effortTip.banner.endsWith(effortTip.desc.replace(/^Hidden thinking is about \d+% of this estimate\. /, '')), effortTip.banner);
+        assert.strictEqual(effortTip.bannerHidden, true, 'the right-size banner does not repeat the effort tip');
         if (effortTip.budget) assert.doesNotMatch(effortTip.budget, /dominate/);
         assert.strictEqual(effortTip.checked, 'none');
+        assert.match(effortTip.toastText, /^Effort set to Instant/);
+        assert.strictEqual(effortTip.undoLabel, 'Undo');
+        assert.strictEqual(effortTip.afterUndo, 'high');
+
+        // Tips that save under 1% fold into one "Tidy-ups" line, which keeps
+        // their one-click actions.
+        await page.evalJs(`(() => {
+          const input = document.getElementById('prompt-input');
+          input.value = 'Can you help me plan a 5 day trip to Lisbon? I like food, history and walking.';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('!!document.querySelector("#tips-list .tip[data-kind=\\"tidy\\"]")');
+        const tidy = await page.evalJs(`(() => {
+          const line = document.querySelector('#tips-list .tip[data-kind="tidy"]');
+          return {
+            last: line === document.querySelector('#tips-list').lastElementChild,
+            title: line.querySelector('.tip-title').textContent,
+            desc: line.querySelector('.tip-desc').textContent,
+            buttons: [...line.querySelectorAll('.tip-action')].map((b) => b.textContent),
+            politeAlone: !!document.querySelector('#tips-list .tip[data-kind="polite_words"]')
+          };
+        })()`);
+        assert.strictEqual(tidy.last, true);
+        assert.strictEqual(tidy.title, 'Tidy-upsunder 1% each');
+        assert.match(tidy.desc, /^Tidier, not greener: .*Trim courtesy phrases/);
+        assert.ok(tidy.buttons.some((b) => /Trim it for me/.test(b)), tidy.buttons.join(', '));
+        assert.strictEqual(tidy.politeAlone, false);
 
         // Step 42: Load 3 team files -> per-member table stays hidden (<5 privacy threshold), then 5 -> visible!
         const rollupCheck = await page.evalJs(`(async () => {

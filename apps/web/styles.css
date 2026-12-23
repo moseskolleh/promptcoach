@@ -1962,6 +1962,17 @@ button.info-chip[aria-expanded="true"] {
   text-align: left;
 }
 
+/* Tips that save under 1%, folded into one line. */
+.tip-tidy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tip-tidy-actions .tip-action {
+  margin-top: 0;
+}
+
 .coach-actions {
   display: flex;
   flex-wrap: wrap;

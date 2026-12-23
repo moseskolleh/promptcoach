@@ -679,25 +679,60 @@
     });
   }
 
-  function switchModelAction(model, toast) {
-    state.modelId = model.id;
-    $('model-select').value = model.id;
+  function selectModel(modelId, effort) {
+    state.modelId = modelId;
+    state.reasoningEffort = effort;
+    $('model-select').value = modelId;
     syncReasoningControl();
     syncSuccessorBanner();
     updateCoach();
-    showToast(toast);
   }
 
-  /** Pick a reasoning effort from a tip or the right-size banner, everywhere it is priced. */
-  function setEffortAction(level, toast) {
-    if (!level) return;
-    const before = state.impact;
+  /** Switch model from a tip or the right-size banner, with Undo. */
+  function switchModelAction(model, toast) {
+    const prev = { modelId: state.modelId, effort: state.reasoningEffort };
+    const prevName = state.engine.getModel(prev.modelId).name;
+    // A model's own default effort, as when it is picked from the list.
+    selectModel(model.id, null);
+    showToast(toast, {
+      label: 'Undo',
+      onClick: () => {
+        selectModel(prev.modelId, prev.effort);
+        showToast(`Back to ${prevName}`);
+      }
+    });
+  }
+
+  function applyEffort(level) {
     state.reasoningEffort = level;
     syncReasoningControl();
     updateCoach();
     syncCompareContextBar();
     renderCompare();
-    showToast(toast + EcoPromptCore.changeNote(before, state.impact));
+  }
+
+  /** The effort the coach prices, in the provider's word: "Medium", or "the default (Instant)". */
+  function effortName(level) {
+    const choices = effortChoices(state.engine.getModel(state.modelId));
+    const picked = level && choices.find((o) => o.level === level);
+    if (picked) return picked.label;
+    const def = choices.find((o) => o.isDefault);
+    return def ? `the default (${def.label})` : 'the default';
+  }
+
+  /** Pick a reasoning effort from a tip or the right-size banner, everywhere it is priced, with Undo. */
+  function setEffortAction(level, toast) {
+    if (!level) return;
+    const before = state.impact;
+    const prev = state.reasoningEffort;
+    applyEffort(level);
+    showToast(toast + EcoPromptCore.changeNote(before, state.impact), {
+      label: 'Undo',
+      onClick: () => {
+        applyEffort(prev);
+        showToast(`Effort back to ${effortName(prev)}`);
+      }
+    });
   }
 
   // The coach's tips (core coachTips): each with its action, the saving it
@@ -748,9 +783,46 @@
     return node;
   }
 
+  // Tips that save under 1% (core marks them minor) fold into one line.
+  const tidy = { node: null, buttons: new Map() };
+
+  function tidyNode(rows) {
+    if (!tidy.node) {
+      tidy.node = tipNode();
+      tidy.node.item.classList.add('tip-tidy');
+      tidy.node.item.dataset.kind = 'tidy';
+      tidy.node.item.dataset.priority = 'low';
+      tidy.node.title.textContent = 'Tidy-ups';
+      tidy.node.priority.textContent = 'under 1% each';
+      tidy.node.actions = el('div', 'tip-tidy-actions');
+    }
+    const node = tidy.node;
+    setText(node.desc, `Tidier, not greener: ${rows.map((r) => r.tip.title).join(' · ')}.`);
+    const buttons = [];
+    for (const row of rows) {
+      const action = tipButton(row.action);
+      if (!action) continue;
+      if (!tidy.buttons.has(row.tip.kind)) {
+        const btn = el('button', 'btn btn-ghost btn-sm tip-action');
+        btn.type = 'button';
+        btn.addEventListener('click', () => btn.onAction && btn.onAction());
+        tidy.buttons.set(row.tip.kind, btn);
+      }
+      const btn = tidy.buttons.get(row.tip.kind);
+      setText(btn, action.label);
+      btn.onAction = action.onClick;
+      buttons.push(btn);
+    }
+    syncChildren(node.actions, buttons);
+    syncChildren(node.body, [node.head, node.desc, ...(buttons.length ? [node.actions] : [])]);
+    return node.item;
+  }
+
   function renderTips(analysis) {
     const seen = {};
-    const items = rankedTips(analysis).map((row) => {
+    const rows = rankedTips(analysis);
+    const minor = rows.filter((row) => row.minor);
+    const items = rows.filter((row) => !row.minor).map((row) => {
       const tip = row.tip;
       seen[tip.kind] = (seen[tip.kind] || 0) + 1;
       const key = `${tip.kind}#${seen[tip.kind]}`;
@@ -768,7 +840,44 @@
       syncChildren(node.body, [node.head, node.desc, ...(row.impact ? [node.impact] : []), ...(action ? [node.btn] : [])]);
       return node.item;
     });
+    if (minor.length) items.push(tidyNode(minor));
     syncChildren($('tips-list'), items);
+  }
+
+  /**
+   * The right-size banner (core rightSizeSuggestion), kept in agreement
+   * with the tips: it shows only advice the tips don't already give, and
+   * none for a query that needs no model at all (answered on this device,
+   * or a tip pointing to a calculator, a maps or weather app, or the clock).
+   */
+  let rightSizeAction = null;
+
+  function renderRightSize(analysis, rows, answeredHere) {
+    const rsEl = $('web-rightsize');
+    const noModel = answeredHere || rows.some((r) => r.tip.kind === 'special_query');
+    const rs = !noModel && EcoPromptCore.rightSizeSuggestion
+      ? EcoPromptCore.rightSizeSuggestion({
+          engine: state.engine,
+          ...coachInputs(analysis),
+          taskTypeRaw: analysis.taskTypeRaw
+        })
+      : null;
+    const shown = rs && (rs.kind === 'effort' || rs.kind === 'model') && !rows.some((r) => r.tip.kind === rs.kind);
+    rsEl.classList.toggle('hidden', !shown);
+    if (!shown) {
+      $('web-rightsize-text').textContent = '';
+      rightSizeAction = null;
+      return;
+    }
+    $('web-rightsize-text').textContent = `💡 ${rs.headline}`;
+    const btn = $('web-rightsize-btn');
+    if (rs.kind === 'effort') {
+      btn.textContent = rs.actionLabel || `Use ${rs.targetLabel}`;
+      rightSizeAction = () => setEffortAction(rs.targetEffort, `Effort set to ${rs.targetLabel}`);
+    } else {
+      btn.textContent = `Switch to ${rs.model.name}`;
+      rightSizeAction = () => switchModelAction(rs.model, `🔁 Switched to ${rs.model.name} — ${savingPhrase(rs.claim)} on this prompt`);
+    }
   }
 
   /**
@@ -1011,25 +1120,7 @@
 
     setSegmentWidths(impact);
 
-    const rs = EcoPromptCore.rightSizeSuggestion
-      ? EcoPromptCore.rightSizeSuggestion({
-          engine: state.engine,
-          ...coachInputs(analysis),
-          taskTypeRaw: analysis.taskTypeRaw
-        })
-      : null;
-    const rsEl = $('web-rightsize');
-    if (rs && rs.kind === 'effort') {
-      rsEl.classList.remove('hidden');
-      $('web-rightsize-text').textContent = `💡 ${rs.headline}`;
-      const btn = $('web-rightsize-btn');
-      btn.textContent = rs.actionLabel || `Use ${rs.targetLabel}`;
-      btn.dataset.effort = rs.targetEffort;
-      btn.dataset.label = rs.targetLabel;
-    } else {
-      rsEl.classList.add('hidden');
-      $('web-rightsize-text').textContent = '';
-    }
+    renderRightSize(analysis, rankedTips(analysis), !!instant);
 
     const why = EcoPromptCore.explainImpact ? EcoPromptCore.explainImpact(impact, state.engine) : null;
     if (why) {
@@ -1274,9 +1365,8 @@
       renderCompare();
     });
 
-    $('web-rightsize-btn').addEventListener('click', (e) => {
-      const btn = e.currentTarget;
-      setEffortAction(btn.dataset.effort, `Effort set to ${btn.dataset.label || btn.textContent.replace(/^Use /, '')}`);
+    $('web-rightsize-btn').addEventListener('click', () => {
+      if (rightSizeAction) rightSizeAction();
     });
 
     $('reasoning-control').addEventListener('click', (e) => {
