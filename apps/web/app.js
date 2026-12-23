@@ -433,8 +433,9 @@
       const desc = impact ? describeImpact(impact) : null;
       const opt = document.createElement('option');
       opt.value = m.id;
-      opt.textContent = `${m.name} · Grade ${desc ? desc.gradeText : '?'}` +
-        `${m.isReasoning ? ' · reasoning' : ''}${desc && desc.estimated ? ' · estimated' : ''}`;
+      // Name and grade only: every current model reasons and is estimated,
+      // so those words carried nothing and pushed the grade out of view.
+      opt.textContent = `${m.name} — Grade ${desc ? desc.gradeText : '?'}`;
       return opt;
     };
     for (const [provider, list] of groups) {
@@ -579,18 +580,38 @@
     );
   }
 
+  /**
+   * Replace the prompt through the browser's editing commands where it has
+   * them, so Ctrl+Z / Cmd+Z undoes a one-click edit; a plain value write
+   * would wipe the textarea's undo history. Focus returns where it was.
+   */
+  function replacePromptText(newText) {
+    const ta = $('prompt-input');
+    const prev = document.activeElement;
+    ta.focus({ preventScroll: true });
+    ta.select();
+    let done = false;
+    try {
+      done = typeof document.execCommand === 'function' && document.execCommand('insertText', false, newText);
+    } catch (_e) {
+      done = false;
+    }
+    if (!done || ta.value !== newText) ta.value = newText;
+    if (prev && prev !== ta && typeof prev.focus === 'function') prev.focus({ preventScroll: true });
+  }
+
   function applyPromptChange(newText, toastPrefix) {
     const prevText = $('prompt-input').value;
     const before = state.impact;
 
-    $('prompt-input').value = newText;
+    replacePromptText(newText);
     state.outputTouched = false;
     updateCoach();
 
     showToast(toastPrefix + EcoPromptCore.changeNote(before, state.impact), {
       label: 'Undo',
       onClick: () => {
-        $('prompt-input').value = prevText;
+        replacePromptText(prevText);
         state.outputTouched = false;
         updateCoach();
         showToast('Original prompt restored');
@@ -867,15 +888,16 @@
 
   function initStickyPill() {
     $('sticky-pill').addEventListener('click', () => {
-      $('coach').scrollIntoView({ behavior: 'smooth' });
-      $('prompt-input').focus({ preventScroll: true });
+      $('coach-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     if (!('IntersectionObserver' in window)) return;
+    // The pill appears whenever the footprint itself is off screen — on a
+    // phone that includes typing in the prompt, with the results below.
     const observer = new IntersectionObserver((entries) => {
       state.coachInView = entries[0].isIntersecting;
       updateStickyPill();
     }, { rootMargin: '-64px 0px 0px 0px' });
-    observer.observe($('coach'));
+    observer.observe($('coach-results'));
   }
 
   function loadExamplePrompt(index) {
@@ -1196,14 +1218,22 @@
       const larges = modelsByShortQuery((m) => m.sizeClass === 'Large').slice(-2);
       ids = [...new Set([...smalls, ...larges].map((m) => m.id))].slice(0, 4);
     } else if (preset === 'thinking') {
-      const nonAlways = modelsByShortQuery((m) => m.thinking !== 'always').slice(0, 2);
-      const thinkers = modelsByShortQuery((m) => m.thinking === 'always' || m.isReasoning).slice(-2);
-      ids = [...new Set([...nonAlways, ...thinkers].map((m) => m.id))].slice(0, 4);
-    } else if (preset === 'measured') {
-      const measured = modelsByShortQuery((m) => m.dataSource === 'measured').slice(0, 4);
-      ids = measured.map((m) => m.id);
+      // Two models with a thinking switch against two that always think.
+      const switchable = modelsByShortQuery((m) => m.thinking === 'optional').slice(0, 2);
+      const always = modelsByShortQuery((m) => m.thinking === 'always').slice(0, 2);
+      ids = [...switchable, ...always].map((m) => m.id);
+    } else if (preset === 'open') {
+      const open = new Set((state.modelsRaw.models || []).filter((m) => m.open_weight).map((m) => m.model_id));
+      ids = modelsByShortQuery((m) => open.has(m.id)).slice(0, 4).map((m) => m.id);
     }
-    if (ids.length < 2) ids = defaultCompareIds();
+    if (ids.length < 2) {
+      ids = defaultCompareIds();
+      preset = 'default';
+      showToast('Not enough models for that preset — showing the balanced trio');
+    }
+    $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.comparePreset === preset));
+    });
     state.compareIds = ids;
     renderCompareChips();
     syncCompareChipStates();
@@ -1225,6 +1255,8 @@
       }
       state.compareIds.push(modelId);
     }
+    // A hand-picked set is no longer the preset.
+    $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
     syncCompareChipStates();
     renderCompare();
     return true;
@@ -1232,6 +1264,9 @@
 
   function syncCompareChipStates() {
     $('compare-selection-count').textContent = `${state.compareIds.length} / 4 selected`;
+    $('compare-picker-names').textContent = state.compareIds
+      .map((id) => (state.engine.getModel(id) || { name: id }).name)
+      .join(' · ');
     $('compare-chips').querySelectorAll('.chip').forEach((chip) => {
       chip.setAttribute('aria-pressed', String(state.compareIds.includes(chip.dataset.modelId)));
     });
@@ -1435,17 +1470,30 @@
   }
 
   const chartBarWidths = new Map();
+  let chartResults = [];
+  let chartDrawnWidth = 0;
+
+  // The chart is drawn at its container's real width, one SVG unit per CSS
+  // pixel, so its text renders at the size the stylesheet gives it. A fixed
+  // 620-unit viewBox shrank labels to ~6.5px on a phone and blew them up to
+  // ~22px on a wide screen.
+  window.addEventListener('resize', debounce(() => {
+    const wrap = $('compare-chart');
+    if (chartResults.length && wrap && Math.round(wrap.clientWidth) !== chartDrawnWidth) renderCompareChart(chartResults);
+  }, 150));
 
   function renderCompareChart(results) {
     const wrap = $('compare-chart');
     clearChildren(wrap);
+    chartResults = results;
     if (!results.length) return;
 
     const NS = 'http://www.w3.org/2000/svg';
     const rowH = 54;
     const labelH = 19;
     const barH = 16;
-    const width = 620;
+    const width = Math.max(280, Math.round(wrap.clientWidth || 620));
+    chartDrawnWidth = Math.round(wrap.clientWidth || 620);
     const height = results.length * rowH + 6;
     const descs = results.map(describeImpact);
     const reserve = descs.some((d) => d.estimated) ? 130 : 95;
@@ -1456,6 +1504,8 @@
 
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('width', String(width));
+    svg.setAttribute('height', String(height));
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label',
       'Bar chart of energy per query: ' +
@@ -1523,6 +1573,7 @@
   }
 
   function initCompare() {
+    $('compare-picker').open = !(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
     renderCompareChips();
     syncCompareSliders();
     syncCompareContextBar();
@@ -1579,16 +1630,50 @@
     const q = state.explorerSearch.trim().toLowerCase();
     if (q && !`${meta.name} ${meta.provider} ${meta.host}`.toLowerCase().includes(q)) return false;
     if (state.explorerProvider && meta.provider !== state.explorerProvider) return false;
-    if (state.explorerKind === 'reasoning' && !meta.isReasoning) return false;
-    if (state.explorerKind === 'standard' && meta.isReasoning) return false;
-    if (state.explorerSource) {
-      const short = shortQueryImpact(meta.id);
-      const isEst = Boolean(short && describeImpact(short).estimated);
-      if (state.explorerSource === 'estimated' && !isEst) return false;
-      if (state.explorerSource === 'measured' && (isEst || meta.dataSource !== 'measured')) return false;
-      if (state.explorerSource === 'anchored' && meta.dataSource !== 'anchored' && !providerAnchor(meta.id)) return false;
-    }
+    if (state.explorerKind && explorerKindOf(meta) !== state.explorerKind) return false;
+    if (state.explorerSource && !explorerSourcesOf(meta).includes(state.explorerSource)) return false;
     return true;
+  }
+
+  // Filters built from the catalog, with counts, so no option matches
+  // nothing: every current model thinks and every one is estimated, so the
+  // old Standard/Reasoning and Measured/Anchored options were empty.
+  const EXPLORER_KINDS = [
+    ['always', 'Always thinks'],
+    ['adaptive', 'Thinks when needed'],
+    ['optional', 'Thinking switch'],
+    ['none', 'No thinking']
+  ];
+  const EXPLORER_SOURCES = [
+    ['tier', 'Tier estimate (closed)'],
+    ['active-params', 'Parameter estimate (open weights)'],
+    ['measured-context', 'Provider measured its fleet'],
+    ['benchmarked', 'Benchmarked']
+  ];
+
+  function explorerKindOf(meta) {
+    return meta.isReasoning ? meta.thinking : 'none';
+  }
+
+  function explorerSourcesOf(meta) {
+    const record = state.engine.getModel(meta.id);
+    const out = [];
+    if (record && record.estimate) out.push(record.estimate.method);
+    else out.push('benchmarked');
+    if (EcoPromptCore.providerMeasurementFor(meta)) out.push('measured-context');
+    return out;
+  }
+
+  function fillExplorerFilter(select, entries, valuesOf) {
+    const models = state.engine.listModels();
+    for (const [value, label] of entries) {
+      const n = models.filter((m) => valuesOf(m).includes(value)).length;
+      if (!n) continue;
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = `${label} (${n})`;
+      select.appendChild(opt);
+    }
   }
 
   function initExplorerToolbar() {
@@ -1600,6 +1685,8 @@
       opt.textContent = p;
       providerSelect.appendChild(opt);
     }
+    fillExplorerFilter($('explorer-kind'), EXPLORER_KINDS, (m) => [explorerKindOf(m)]);
+    fillExplorerFilter($('explorer-source'), EXPLORER_SOURCES, explorerSourcesOf);
     $('explorer-search').addEventListener('input', debounce((e) => {
       state.explorerSearch = e.target.value;
       renderExplorer();
@@ -1834,9 +1921,13 @@
       span.title = "Re-estimated with today's model catalog";
       meta.appendChild(span);
     }
-    if (inputs.region !== 'default') meta.appendChild(el('span', null, `grid: ${inputs.region}`));
-    if (impact && impact.model.isReasoning && inputs.effort !== 'standard') {
-      meta.appendChild(el('span', null, `${inputs.effort} effort`));
+    if (inputs.region !== 'default') {
+      const region = state.engine.listRegions().find((r) => r.key === inputs.region);
+      meta.appendChild(el('span', null, `grid: ${region ? region.name : inputs.region}`));
+    }
+    if (impact && impact.model.isReasoning && inputs.effort) {
+      const opt = EcoPromptCore.effortOptions(state.engine.getModel(impact.model.id)).find((o) => o.level === inputs.effort);
+      meta.appendChild(el('span', null, `${opt ? opt.label : inputs.effort} effort`));
     }
     if (impact) {
       meta.appendChild(el('span', null, `${impact.tokens.input} in / ${impact.tokens.output} out tok`));
@@ -1864,9 +1955,17 @@
     const delBtn = el('button', 'icon-btn danger', 'Delete');
     delBtn.type = 'button';
     delBtn.addEventListener('click', () => {
-      writeLibrary(readLibrary().filter((x) => x.id !== it.id));
+      const before = readLibrary();
+      writeLibrary(before.filter((x) => x.id !== it.id));
       renderLibrary();
-      showToast('Prompt deleted');
+      showToast('Prompt deleted', {
+        label: 'Undo',
+        onClick: () => {
+          writeLibrary(before);
+          renderLibrary();
+          showToast('Prompt restored');
+        }
+      });
     });
     actions.append(openBtn, copyBtn, delBtn);
     card.appendChild(actions);
@@ -2247,8 +2346,28 @@
       toast.appendChild(btn);
     }
     toast.classList.add('show');
+    toastDuration = action ? 8000 : 3000;
+    armToastTimer();
+  }
+
+  let toastDuration = 3000;
+
+  function armToastTimer() {
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove('show'), action ? 6500 : 3000);
+    toastTimer = setTimeout(() => $('toast').classList.remove('show'), toastDuration);
+  }
+
+  /** A toast with an action stays while the pointer or focus is on it. */
+  function initToastHold() {
+    const toast = $('toast');
+    const hold = () => clearTimeout(toastTimer);
+    const release = () => {
+      if (toast.classList.contains('show') && !toast.matches(':hover') && !toast.contains(document.activeElement)) armToastTimer();
+    };
+    toast.addEventListener('mouseenter', hold);
+    toast.addEventListener('focusin', hold);
+    toast.addEventListener('mouseleave', release);
+    toast.addEventListener('focusout', () => setTimeout(release, 0));
   }
 
   function openSaveModal() {
@@ -2309,16 +2428,28 @@
   function initNav() {
     const burger = $('nav-burger');
     const links = $('nav-links');
-    burger.addEventListener('click', () => {
-      const open = links.classList.toggle('open');
+    const setMenu = (open, { focusBurger = false } = {}) => {
+      links.classList.toggle('open', open);
       burger.setAttribute('aria-expanded', String(open));
       burger.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
-    });
-    links.addEventListener('click', (e) => {
-      if (e.target.closest('a')) {
-        links.classList.remove('open');
-        burger.setAttribute('aria-expanded', 'false');
+      if (open) {
+        // The links come before the burger in the page, so Tab from the
+        // burger would skip them: move focus into the menu.
+        const first = links.querySelector('a, button');
+        if (first) first.focus();
+      } else if (focusBurger) {
+        burger.focus();
       }
+    };
+    burger.addEventListener('click', () => setMenu(!links.classList.contains('open')));
+    links.addEventListener('click', (e) => {
+      if (e.target.closest('a')) setMenu(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && links.classList.contains('open')) setMenu(false, { focusBurger: true });
+    });
+    document.addEventListener('click', (e) => {
+      if (links.classList.contains('open') && !links.contains(e.target) && !burger.contains(e.target)) setMenu(false);
     });
 
     if (!('IntersectionObserver' in window)) return;
@@ -2386,6 +2517,7 @@
 
   function init() {
     initNav();
+    initToastHold();
     initModal();
     registerServiceWorker();
     $('retry-load').addEventListener('click', boot);

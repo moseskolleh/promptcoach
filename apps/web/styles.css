@@ -999,9 +999,8 @@ input[type="range"]::-moz-range-thumb {
   background: var(--primary-soft);
 }
 
-.slider-tick span {
-  font-size: 0.66rem;
-  opacity: 0.85;
+.slider-tick .tick-value {
+  font-size: 0.68rem;
 }
 
 .slider-tick[aria-pressed="true"] {
@@ -1847,6 +1846,50 @@ input[type="range"]::-moz-range-thumb {
   gap: 10px;
 }
 
+.compare-picker > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--darker-bg);
+  font-size: 0.86rem;
+  color: var(--text-primary);
+}
+
+.compare-picker > summary::-webkit-details-marker {
+  display: none;
+}
+
+.compare-picker-action {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--primary-green);
+}
+
+.compare-picker[open] .compare-picker-action::after {
+  content: " ▴";
+}
+
+.compare-picker:not([open]) .compare-picker-action::after {
+  content: " ▾";
+}
+
+/* Wide screens show the full picker; its one-line summary is redundant there. */
+@media (min-width: 761px) {
+  .compare-picker[open] > summary {
+    display: none;
+  }
+}
+
 .compare-provider-row {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
@@ -2024,6 +2067,10 @@ input[type="range"]::-moz-range-thumb {
   color: var(--text-dim);
 }
 
+:root[data-theme="light"] .best-tag {
+  color: #0f5a0f;
+}
+
 .best-tag {
   font-family: var(--font-mono);
   font-size: 0.64rem;
@@ -2100,8 +2147,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .chart-wrap svg {
-  width: 100%;
-  height: auto;
+  max-width: 100%;
   display: block;
 }
 
@@ -2120,12 +2166,12 @@ input[type="range"]::-moz-range-thumb {
 
 .chart-span {
   fill: var(--text-dim);
-  opacity: 0.24;
+  opacity: 0.45;
 }
 
 .chart-span.is-best {
   fill: var(--primary-green);
-  opacity: 0.22;
+  opacity: 0.4;
 }
 
 .chart-bar {
@@ -2643,6 +2689,9 @@ input[type="range"]::-moz-range-thumb {
   position: fixed;
   left: 50%;
   bottom: 24px;
+  /* An explicit width: shrink-to-fit from left:50% would cap it at half the screen. */
+  width: max-content;
+  max-width: calc(100vw - 32px);
   transform: translate(-50%, 20px);
   opacity: 0;
   pointer-events: none;
@@ -2778,6 +2827,11 @@ input[type="range"]::-moz-range-thumb {
   .sticky-pill {
     right: 12px;
     bottom: 12px;
+  }
+  /* Above the sticky pill, and allowed to wrap into a card shape. */
+  .toast {
+    bottom: 72px;
+    border-radius: var(--radius-lg);
   }
 }
 

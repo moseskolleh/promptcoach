@@ -5258,6 +5258,12 @@ function explainImpact(impact, engine = null) {
     ? `Input clamped at ${formatCount(impact.energy.clamped.atTokens)} tokens (requested ${formatCount(impact.energy.clamped.requestedTokens)}; linear fit supported to ${formatCount(impact.energy.clamped.fittedMaxTokens)}): shown as a lower bound.`
     : null;
 
+  // Each link names where it goes ("platform.claude.com — released,
+  // thinking (fetched, checked …)"), not only what it vouches for.
+  const hostOf = (url) => {
+    const m = /^https?:\/\/(?:www\.)?([^/]+)/i.exec(String(url || ''));
+    return m ? m[1] : '';
+  };
   let sources = [];
   if (record && Array.isArray(record.sources) && record.sources.length) {
     sources = record.sources.map((s) => ({
@@ -5265,8 +5271,26 @@ function explainImpact(impact, engine = null) {
       url: s.url,
       status: s.status,
       checkedOn: s.checked_on,
-      label: `${s.fact || 'model'} (${s.status}${s.checked_on ? `, checked ${s.checked_on}` : ''})`
+      label: `${hostOf(s.url) ? `${hostOf(s.url)} — ` : ''}${s.fact || 'model'} (${s.status}${s.checked_on ? `, checked ${s.checked_on}` : ''})`
     }));
+    // The estimator's own basis, after the model's facts.
+    if (impact.estimate && impact.estimate.method === 'tier') {
+      sources.push({
+        fact: 'estimator',
+        url: 'https://arxiv.org/abs/2505.09598',
+        status: 'cited',
+        checkedOn: '',
+        label: 'arxiv.org — the tier estimator\'s reference benchmarks (Jegham et al. 2025, v6)'
+      });
+    } else if (impact.estimate && impact.estimate.method === 'active-params') {
+      sources.push({
+        fact: 'estimator',
+        url: `https://github.com/genai-impact/ecologits/tree/${impact.estimate.inputs.ecologitsCommit}`,
+        status: 'cited',
+        checkedOn: '',
+        label: `github.com — EcoLogits, the active-parameter energy model (commit ${String(impact.estimate.inputs.ecologitsCommit).slice(0, 7)})`
+      });
+    }
   } else if (record && record.performanceSource) {
     sources = [{
       fact: record.performanceSource,
@@ -5306,7 +5330,7 @@ function explainImpact(impact, engine = null) {
         url: s.url,
         status: s.status,
         checkedOn: s.checked_on,
-        label: `${measured.measurement.shortName} measured, ${measured.measurement.period} (${s.status}${s.checked_on ? `, checked ${s.checked_on}` : ''})`
+        label: `${hostOf(s.url) ? `${hostOf(s.url)} — ` : ''}${measured.measurement.shortName} measured, ${measured.measurement.period} (${s.status}${s.checked_on ? `, checked ${s.checked_on}` : ''})`
       });
     }
   }
