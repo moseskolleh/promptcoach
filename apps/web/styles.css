@@ -2350,7 +2350,7 @@ input[type="range"]::-moz-range-thumb {
 
 .explorer-provider {
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--text-dim);
   margin-top: 3px;
 }
@@ -2373,7 +2373,7 @@ input[type="range"]::-moz-range-thumb {
 
 .stat-label {
   font-family: var(--font-mono);
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-dim);
@@ -2402,6 +2402,164 @@ input[type="range"]::-moz-range-thumb {
   margin-top: 16px;
   font-size: 0.82rem;
   color: var(--text-dim);
+}
+
+/* The estimate caveat, said once for every card. */
+.explorer-caveat {
+  margin: 0 0 14px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  max-width: 72ch;
+}
+
+.explorer-sorted {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.explorer-group {
+  grid-column: 1 / -1;
+  margin: 10px 0 -4px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary-green);
+}
+
+.explorer-group:first-child {
+  margin-top: 0;
+}
+
+.explorer-group-count {
+  color: var(--text-dim);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.explorer-more-btn {
+  display: flex;
+  margin: 18px auto 0;
+}
+
+/* Phone rows: grade, name and short-query range on one line; tap to open. */
+.explorer-grid.is-compact {
+  grid-template-columns: 1fr;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card-bg);
+  overflow: hidden;
+}
+
+.explorer-grid.is-compact .explorer-group {
+  margin: 0;
+  padding: 12px 14px 6px;
+  border-top: 1px solid var(--border);
+}
+
+.explorer-grid.is-compact .explorer-group:first-child {
+  border-top: none;
+}
+
+.explorer-card.is-compact {
+  border: none;
+  border-radius: 0;
+  border-top: 1px solid var(--divider);
+  padding: 0;
+  gap: 0;
+  background: transparent;
+}
+
+.explorer-card.is-compact:first-child,
+.explorer-group + .explorer-card.is-compact {
+  border-top: none;
+}
+
+.explorer-card.is-compact:hover {
+  transform: none;
+}
+
+.explorer-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 14px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.explorer-row:focus-visible {
+  outline: 2px solid var(--primary-green);
+  outline-offset: -2px;
+}
+
+.explorer-row .grade-pill {
+  min-width: 36px;
+  justify-content: center;
+}
+
+.explorer-row-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.explorer-row .explorer-name {
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.explorer-row .explorer-provider {
+  margin-top: 1px;
+}
+
+.explorer-row-range {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--primary-green);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.explorer-row-chevron::before {
+  content: "▾";
+  display: inline-block;
+  color: var(--text-dim);
+  transition: transform 0.2s ease;
+}
+
+.explorer-row[aria-expanded="true"] .explorer-row-chevron::before {
+  transform: rotate(180deg);
+}
+
+.explorer-more {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 14px 14px;
+}
+
+.explorer-more > .explorer-provider {
+  margin: 0;
+}
+
+/* Thumb-sized actions wherever the pointer is a finger. */
+@media (pointer: coarse) {
+  .explorer-actions .icon-btn,
+  .explorer-more-btn {
+    min-height: 44px;
+  }
 }
 
 /* ============================ 5. Prompt Library ============================ */

@@ -488,7 +488,7 @@
             <span class="section-num">03</span>
             <h2 id="models-title">Model <span class="ca-accent">Explorer</span></h2>
           </div>
-          <p class="section-sub">Every current model in the catalog graded at a standard short query (100 in / 300 out tokens). Jump any model straight into Coach, Compare, or copy its static eco-label badge.</p>
+          <p class="section-sub">Every current model in the catalog, graded at a standard short query (100 in / 300 out tokens). Send any model to Coach or Compare, or copy its eco-label badge.</p>
         </header>
 
         <div class="explorer-toolbar">
@@ -512,22 +512,26 @@
             <label class="visually-hidden" for="explorer-sort">Sort models</label>
             <select id="explorer-sort">
               <option value="short-asc">Sort: Lowest energy</option>
-              <option value="long-asc">Sort: Long query Wh</option>
+              <option value="long-asc">Sort: Lowest energy, long query</option>
+              <option value="provider">Sort: By provider</option>
               <option value="name-asc">Sort: Name A–Z</option>
             </select>
           </div>
         </div>
 
+        <p class="explorer-caveat">Every figure here is an estimate from published research, shown as a range and
+          probably an overestimate: no 2026 model has published its own measurements, so each is priced from 2025 models
+          on 2025 hardware, by <strong>tier</strong> for a closed model and by <strong>active parameters</strong> for open
+          weights.</p>
+
         <div class="explorer-status-row">
           <span class="mono-label" id="explorer-count"></span>
+          <span class="explorer-sorted" id="explorer-sorted"></span>
         </div>
 
         <div class="explorer-grid" id="explorer-grid"></div>
         <p class="explorer-note hidden" id="explorer-no-match">No models match those filters.</p>
-        <p class="explorer-note">No 2026 model has published per-model benchmarks, so every figure here is an
-          estimate shown as a range: <strong>tier</strong> estimates price a closed model from measured reference models of
-          its class; <strong>parameter</strong> estimates price open weights from their active parameters and weight
-          precision. Where a provider has measured its own fleet, the coach shows that beside the estimate.</p>
+        <button type="button" class="btn btn-secondary explorer-more-btn hidden" id="explorer-more-btn" aria-controls="explorer-grid" aria-expanded="false">Show all models</button>
       </div>
     </section>
 

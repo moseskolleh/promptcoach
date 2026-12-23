@@ -170,6 +170,7 @@
     explorerKind: '',
     explorerSource: '',
     explorerSort: 'short-asc',
+    explorerShowAll: false,
 
     teamFiles: [],
 
@@ -1837,12 +1838,21 @@
 
   function initExplorerToolbar() {
     const providerSelect = $('explorer-provider');
-    const providers = [...new Set(state.engine.listModels().map((m) => m.provider))].sort();
+    const listed = state.engine.listModels();
+    const providers = [...new Set(listed.map((m) => m.provider))].sort();
     for (const p of providers) {
       const opt = document.createElement('option');
       opt.value = p;
-      opt.textContent = p;
+      opt.textContent = `${p} (${listed.filter((m) => m.provider === p).length})`;
       providerSelect.appendChild(opt);
+    }
+    $('explorer-more-btn').addEventListener('click', () => {
+      state.explorerShowAll = !state.explorerShowAll;
+      renderExplorer();
+    });
+    if (window.matchMedia) {
+      const mq = window.matchMedia(EXPLORER_COMPACT);
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', renderExplorer);
     }
     fillExplorerFilter($('explorer-kind'), EXPLORER_KINDS, (m) => [explorerKindOf(m)]);
     fillExplorerFilter($('explorer-source'), EXPLORER_SOURCES, explorerSourcesOf);
@@ -1868,9 +1878,31 @@
     });
   }
 
+  // At phone width the explorer is a list of one-line rows that open on tap;
+  // it shows the first few models until the user asks for all of them.
+  const EXPLORER_COMPACT = '(max-width: 760px)';
+  const EXPLORER_FIRST = { compact: 8, grid: 12 };
+  const EXPLORER_SORT_WORDS = {
+    'short-asc': 'energy at a short query, lowest first',
+    'long-asc': 'energy at a long query (10,000 in / 1,500 out), lowest first',
+    'name-asc': 'name, A to Z',
+    provider: 'provider, then lowest energy'
+  };
+  const explorerOpen = new Set();
+
+  function explorerCompact() {
+    return !!(window.matchMedia && window.matchMedia(EXPLORER_COMPACT).matches);
+  }
+
+  function explorerFiltered() {
+    return !!(state.explorerSearch.trim() || state.explorerProvider || state.explorerKind || state.explorerSource);
+  }
+
   function renderExplorer() {
     const grid = $('explorer-grid');
     clearChildren(grid);
+    const compact = explorerCompact();
+    grid.classList.toggle('is-compact', compact);
 
     const allModels = state.engine.listModels();
     const models = allModels
@@ -1882,31 +1914,86 @@
       }))
       .filter((x) => x.short);
 
+    const byShort = (a, b) => a.short.energy.wh - b.short.energy.wh;
     if (state.explorerSort === 'long-asc') {
       models.sort((a, b) => (a.long ? a.long.energy.wh : Infinity) - (b.long ? b.long.energy.wh : Infinity));
     } else if (state.explorerSort === 'name-asc') {
       models.sort((a, b) => a.meta.name.localeCompare(b.meta.name));
+    } else if (state.explorerSort === 'provider') {
+      models.sort((a, b) => a.meta.provider.localeCompare(b.meta.provider) || byShort(a, b));
     } else {
-      models.sort((a, b) => a.short.energy.wh - b.short.energy.wh);
+      models.sort(byShort);
     }
 
-    $('explorer-count').textContent = `Showing ${models.length} of ${allModels.length} current models`;
+    // The first few, unless the user filtered or asked for all.
+    const first = EXPLORER_FIRST[compact ? 'compact' : 'grid'];
+    const capped = !state.explorerShowAll && !explorerFiltered() && models.length > first + 2;
+    const shown = capped ? models.slice(0, first) : models;
+    $('explorer-count').textContent = `Showing ${shown.length} of ${allModels.length} current models`;
+    $('explorer-sorted').textContent = `Sorted by ${EXPLORER_SORT_WORDS[state.explorerSort] || EXPLORER_SORT_WORDS['short-asc']}`;
     $('explorer-no-match').classList.toggle('hidden', models.length > 0);
+    const moreBtn = $('explorer-more-btn');
+    const canFold = state.explorerShowAll && !explorerFiltered() && models.length > first + 2;
+    moreBtn.classList.toggle('hidden', !capped && !canFold);
+    moreBtn.textContent = capped ? `Show all ${models.length} models` : 'Show fewer';
+    moreBtn.setAttribute('aria-expanded', String(!capped));
 
-    for (const { meta, short, long } of models) {
-      const card = el('article', 'explorer-card');
-
-      const head = el('div', 'explorer-head');
-      const names = el('div');
-      names.appendChild(el('div', 'explorer-name', meta.name));
-      names.appendChild(el('div', 'explorer-provider', `${meta.provider} · ${meta.host} · ${meta.sizeClass}`));
-      head.appendChild(names);
+    let group = null;
+    for (const { meta, short, long } of shown) {
+      if (state.explorerSort === 'provider' && meta.provider !== group) {
+        group = meta.provider;
+        const n = models.filter((x) => x.meta.provider === group).length;
+        const heading = el('h3', 'explorer-group', group);
+        heading.appendChild(el('span', 'explorer-group-count', ` · ${n} ${n === 1 ? 'model' : 'models'}`));
+        grid.appendChild(heading);
+      }
+      const card = el('article', compact ? 'explorer-card is-compact' : 'explorer-card');
       const desc = describeImpact(short);
+      const whOf = (impact) => (impact.energy.range ? describeImpact(impact).rangeText : formatWh(impact.energy.wh));
+      const kind = (EXPLORER_KINDS.find(([k]) => k === explorerKindOf(meta)) || [null, null])[1];
+      const metaLine = [meta.host, meta.sizeClass, kind].filter(Boolean).join(' · ');
       const pill = el('span', 'grade-pill');
       paintGrade(pill, desc);
       pill.setAttribute('aria-label', `${desc.gradeLabel} at a short query`);
-      head.appendChild(pill);
-      card.appendChild(head);
+
+      // On a phone, one row (grade, name, short-query range) that opens to
+      // the rest; elsewhere, the whole card.
+      let body = card;
+      if (compact) {
+        const moreId = `explorer-more-${meta.id.replace(/[^a-z0-9-]/gi, '-')}`;
+        const open = explorerOpen.has(meta.id);
+        const row = el('button', 'explorer-row');
+        row.type = 'button';
+        row.setAttribute('aria-expanded', String(open));
+        row.setAttribute('aria-controls', moreId);
+        const main = el('span', 'explorer-row-main');
+        main.appendChild(el('span', 'explorer-name', meta.name));
+        if (state.explorerSort !== 'provider') main.appendChild(el('span', 'explorer-provider', meta.provider));
+        row.append(pill, main, el('span', 'explorer-row-range', whOf(short)));
+        const chevron = el('span', 'explorer-row-chevron');
+        chevron.setAttribute('aria-hidden', 'true');
+        row.appendChild(chevron);
+        card.appendChild(row);
+        body = el('div', 'explorer-more');
+        body.id = moreId;
+        body.hidden = !open;
+        body.appendChild(el('p', 'explorer-provider', metaLine));
+        row.addEventListener('click', () => {
+          const next = row.getAttribute('aria-expanded') !== 'true';
+          row.setAttribute('aria-expanded', String(next));
+          body.hidden = !next;
+          if (next) explorerOpen.add(meta.id);
+          else explorerOpen.delete(meta.id);
+        });
+      } else {
+        const head = el('div', 'explorer-head');
+        const names = el('div');
+        names.appendChild(el('div', 'explorer-name', meta.name));
+        names.appendChild(el('div', 'explorer-provider', `${meta.provider} · ${metaLine}`));
+        head.appendChild(names);
+        head.appendChild(pill);
+        card.appendChild(head);
+      }
 
       const stats = el('div', 'explorer-stats');
       const mkStat = (label, value) => {
@@ -1915,32 +2002,21 @@
         s.appendChild(el('span', 'stat-value', value));
         return s;
       };
-      const whOf = (impact) => (impact.energy.range ? describeImpact(impact).rangeText : formatWh(impact.energy.wh));
       stats.appendChild(mkStat('Short query', whOf(short)));
       if (long) stats.appendChild(mkStat('Long query', whOf(long)));
-      card.appendChild(stats);
+      body.appendChild(stats);
 
-      const chips = el('div', 'explorer-chips');
-      if (desc.estimated) {
-        for (const chip of estimateChips(desc)) chips.appendChild(chip);
-      } else {
-        const src = el('span', 'info-chip', meta.dataSource);
-        src.dataset.kind = meta.dataSource;
-        chips.appendChild(src);
-      }
-      if (meta.isReasoning) {
-        const rc = el('span', 'info-chip', 'reasoning');
-        rc.dataset.kind = 'reasoning';
-        chips.appendChild(rc);
-      }
+      // The estimate caveat is said once, in the section note; a card
+      // keeps only what is its own: a figure its provider reported.
       const anchor = providerAnchor(meta.id);
       if (anchor && typeof anchor.energy_wh === 'number') {
+        const chips = el('div', 'explorer-chips');
         const ac = el('span', 'info-chip', `${meta.provider}-reported: ${anchor.energy_wh} Wh`);
         ac.dataset.kind = 'anchor';
         if (anchor.label) ac.title = anchor.label;
         chips.appendChild(ac);
+        body.appendChild(chips);
       }
-      card.appendChild(chips);
 
       const actions = el('div', 'explorer-actions');
       const coachBtn = el('button', 'icon-btn', 'Coach');
@@ -1985,7 +2061,8 @@
       });
 
       actions.append(coachBtn, cmpBtn, badgeBtn);
-      card.appendChild(actions);
+      body.appendChild(actions);
+      if (body !== card) card.appendChild(body);
       grid.appendChild(card);
     }
   }

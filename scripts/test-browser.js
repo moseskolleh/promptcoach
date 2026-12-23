@@ -922,7 +922,7 @@ async function main() {
       }
     });
 
-    await run('Web Compare: follows the coach model, one unit per metric, multipliers, folded picker, log-scale chart', async () => {
+    await run('Web Compare and Model Explorer: follows the coach model, one unit per metric, multipliers, folded picker, log-scale chart, phone rows', async () => {
       const page = await browser.newPage(`http://127.0.0.1:${port}/index.html?text=Summarize+the+key+findings+of+the+attached+report+in+5+bullet+points.`);
       try {
         await page.viewport(1280, 900);
@@ -1015,6 +1015,48 @@ async function main() {
         const synced = await page.evalJs(readCompare);
         assert.ok(synced.ids.includes('gpt-6.2-sol'));
         assert.strictEqual(synced.yours.length, 1);
+
+        // Model Explorer on a desktop: the first cards, what they're sorted
+        // by, the estimate caveat once rather than on every card.
+        const desk = await page.evalJs(`(() => ({
+          cards: document.querySelectorAll('#explorer-grid .explorer-card').length,
+          more: document.getElementById('explorer-more-btn').textContent,
+          sorted: document.getElementById('explorer-sorted').textContent,
+          perCardCaveat: document.querySelectorAll('#explorer-grid .info-chip[data-kind="likely-high"], #explorer-grid .info-chip[data-kind="estimated"]').length,
+          caveat: document.querySelector('#models .explorer-caveat').textContent,
+          total: window.EcoPromptCore.createBundledEngine().engine.listModels().length
+        }))()`);
+        assert.strictEqual(desk.cards, Math.min(desk.total, 12));
+        assert.strictEqual(desk.more, `Show all ${desk.total} models`);
+        assert.strictEqual(desk.sorted, 'Sorted by energy at a short query, lowest first');
+        assert.strictEqual(desk.perCardCaveat, 0);
+        assert.match(desk.caveat, /estimate[\s\S]*probably an overestimate/);
+
+        // On a phone: one-line rows that open on tap, the first 8, then all.
+        await page.viewport(390, 844, true);
+        await page.waitFor('document.querySelectorAll("#explorer-grid .explorer-row").length === 8');
+        const phone = await page.evalJs(`(() => {
+          const row = document.querySelector('#explorer-grid .explorer-row');
+          const more = document.getElementById(row.getAttribute('aria-controls'));
+          const before = { expanded: row.getAttribute('aria-expanded'), hidden: more.hidden };
+          row.click();
+          const after = { expanded: row.getAttribute('aria-expanded'), hidden: more.hidden, actions: more.querySelectorAll('.explorer-actions button').length };
+          document.getElementById('explorer-more-btn').click();
+          return { before, after, rows: document.querySelectorAll('#explorer-grid .explorer-row').length, more: document.getElementById('explorer-more-btn').textContent };
+        })()`);
+        assert.deepStrictEqual(phone.before, { expanded: 'false', hidden: true });
+        assert.deepStrictEqual(phone.after, { expanded: 'true', hidden: false, actions: 3 });
+        assert.strictEqual(phone.rows, desk.total);
+        assert.strictEqual(phone.more, 'Show fewer');
+        // Grouped by provider, with a heading per provider.
+        const grouped = await page.evalJs(`(() => {
+          const sort = document.getElementById('explorer-sort');
+          sort.value = 'provider';
+          sort.dispatchEvent(new Event('change', { bubbles: true }));
+          const providers = new Set(window.EcoPromptCore.createBundledEngine().engine.listModels().map((m) => m.provider));
+          return { headings: document.querySelectorAll('#explorer-grid .explorer-group').length, providers: providers.size };
+        })()`);
+        assert.strictEqual(grouped.headings, grouped.providers);
       } finally {
         await page.close();
       }
