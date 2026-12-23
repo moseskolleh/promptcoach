@@ -833,7 +833,21 @@ export interface ImpactExplanation {
   measuredLine: string | null;
   measured: MeasuredContext | null;
   noteReason: string | null;
-  sources: Array<{ fact: string; url: string; status: string; checkedOn: string; label: string }>;
+  /**
+   * The links behind the figure, one entry per host with every fact it vouches for:
+   * "platform.claude.com — name, thinking, effort; released (fetched, checked 2026-12-08)".
+   * url is the host's first link; links keeps each one.
+   */
+  sources: Array<{
+    host: string;
+    fact: string;
+    facts: string[];
+    url: string;
+    status: string;
+    checkedOn: string;
+    label: string;
+    links: Array<{ fact: string; url: string; status: string; checkedOn: string }>;
+  }>;
 }
 /** A model's reasoning-effort choices in its provider's words, cheapest first. */
 export interface EffortOption { level: string; label: string; isDefault: boolean }

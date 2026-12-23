@@ -735,7 +735,7 @@ async function main() {
       }
     });
 
-    await run('Web app: Coach + PWA Share Target + A11y + QMC Distribution + PNG Recap + SVG Eco-Labels + Team Rollup', async () => {
+    await run('Web app: Coach + PWA Share Target + A11y + Simulated-run spread + PNG Recap + SVG Eco-Labels + Team Rollup', async () => {
       // Step 38: PWA Share Target GET query params pre-fill Coach!
       const page = await browser.newPage(`http://127.0.0.1:${port}/index.html?text=How+many+km+is+26.2+miles%3F`);
       try {
@@ -745,7 +745,8 @@ async function main() {
         const instantAns = await page.evalJs('document.getElementById("instant-answer").textContent');
         assert.match(instantAns, /42\.16 km/);
         const whyDist = await page.evalJs('document.getElementById("why-distribution").textContent');
-        assert.match(whyDist, /QMC distribution \(P10–P90\):/);
+        assert.match(whyDist, /^Spread across simulated runs \(10th–90th percentile\): .*headline range/);
+        assert.doesNotMatch(whyDist, /QMC/);
 
         // Step 44 + Step 46: Skip link, carousel pause toggle, arrow-key radiogroup, and <canvas> PNG recap card!
         const a11yAndPng = await page.evalJs(`(() => {

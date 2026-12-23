@@ -508,6 +508,15 @@ function greenerModel(engine, inputs, minPercent = SWITCH_MIN_PERCENT) {
   return greener.find((g) => g.model.provider === current.model.provider) || greener[0];
 }
 
+// Each effort level's name for a model with no provider vocabulary.
+const GENERIC_EFFORT_LABELS = Object.freeze({ none: 'Off', low: 'Low', standard: 'Standard', high: 'High', xhigh: 'Extra high', max: 'Max' });
+
+/** An effort level as the model's provider names it ("Medium" for OpenAI's standard), else its generic name. */
+function effortLabel(model, level) {
+  const option = model ? effortOptions(model).find((o) => o.level === level) : null;
+  return option ? option.label : (GENERIC_EFFORT_LABELS[level] || String(level));
+}
+
 /**
  * The reasoning-effort choices a model offers, in its provider's own words,
  * cheapest first: [{ level, label, isDefault }]. level is an EFFORT_LEVELS
@@ -523,7 +532,7 @@ function effortOptions(model) {
   const C = presentCalculator();
   const levels = C.EFFORT_LEVELS;
   const defaultLevel = model.defaultEffort || 'standard';
-  const generic = { none: 'Off', low: 'Low', standard: 'Standard', high: 'High', xhigh: 'Extra high', max: 'Max' };
+  const generic = GENERIC_EFFORT_LABELS;
   const byLevel = new Map();
   const vocab = model.effortVocab && C.EFFORT_VOCABULARIES[model.effortVocab];
   if (vocab) {
@@ -888,6 +897,58 @@ function describeConversationTurn(turnEst, turnNumber) {
   };
 }
 
+/** A link's host for display: "platform.claude.com", without "www.". */
+function hostOf(url) {
+  const m = /^https?:\/\/(?:www\.)?([^/]+)/i.exec(String(url || ''));
+  return m ? m[1] : '';
+}
+
+/**
+ * Source links grouped so each host appears once, with every fact it
+ * vouches for: "platform.claude.com — name, thinking, effort, tier,
+ * pricing, released (fetched, checked 2026-12-08)". url is the host's
+ * first link; links keeps each one. A status of "cited" (the estimators'
+ * papers) isn't shown; mixed statuses and check dates are.
+ */
+function sourcesByHost(links) {
+  const groups = new Map();
+  for (const link of links) {
+    const host = hostOf(link.url);
+    const key = host || link.url || link.facts.join(', ');
+    if (!groups.has(key)) groups.set(key, { host, links: [] });
+    groups.get(key).links.push(link);
+  }
+  const unique = (xs) => [...new Set(xs.filter(Boolean))];
+  return [...groups.values()].map(({ host, links: items }) => {
+    const facts = unique(items.flatMap((l) => l.facts));
+    // Each link's facts not already named, one link's set per clause:
+    // "name, released, tier; OpenAI measured, July 2026".
+    const named = new Set();
+    const clauses = items.map((l) => {
+      const fresh = unique(l.facts).filter((x) => !named.has(x));
+      fresh.forEach((x) => named.add(x));
+      return fresh.join(', ');
+    }).filter(Boolean);
+    const statuses = unique(items.map((l) => l.status));
+    const dates = unique(items.map((l) => l.checkedOn)).sort();
+    const shownStatuses = statuses.filter((st) => st !== 'cited');
+    const checked = dates.length
+      ? `checked ${dates.length > 1 ? `${dates[0]} to ${dates[dates.length - 1]}` : dates[0]}`
+      : '';
+    const paren = [shownStatuses.join(' and '), checked].filter(Boolean).join(', ');
+    return {
+      host,
+      fact: facts.join(', '),
+      facts,
+      url: items[0].url,
+      status: statuses.join(' and '),
+      checkedOn: dates.length ? dates[dates.length - 1] : '',
+      label: `${host ? `${host} — ` : ''}${clauses.join('; ')}${paren ? ` (${paren})` : ''}`,
+      links: items.map((l) => ({ fact: l.facts.join(', '), url: l.url, status: l.status, checkedOn: l.checkedOn }))
+    };
+  });
+}
+
 /**
  * Structured "Why this number?" provenance chain for any Impact (PLAN.md Step 29):
  * estimator / benchmark origin -> coefficients & hidden thinking -> serving host
@@ -918,13 +979,21 @@ function explainImpact(impact, engine = null) {
     methodLine = `Fitted linear model (${figure(impact.energy.perTokenOutMwh)} mWh per output token).`;
   }
 
+  // The effort in the provider's own word, as the effort control shows it:
+  // "Medium", never the internal "standard".
   let thinkingLine = null;
+  const effortName = f.reasoningEffort ? effortLabel(record, f.reasoningEffort) : null;
   if (impact.estimate && impact.estimate.thinkingTokens && impact.estimate.thinkingTokens.highTokens > 0) {
     const t = impact.estimate.thinkingTokens;
     const span = t.lowTokens > 0 ? `${formatCount(t.lowTokens)}–${formatCount(t.highTokens)}` : `0–${formatCount(t.highTokens)}`;
-    thinkingLine = `Reasoning (${impact.model.thinking}, effort ${f.reasoningEffort || 'standard'}): adds ${span} hidden chain-of-thought tokens priced at decode cost.`;
-  } else if (impact.model.isReasoning && f.reasoningEffort) {
-    thinkingLine = `Reasoning effort "${f.reasoningEffort}" scales fixed + decode energy.`;
+    const mode = {
+      optional: t.lowTokens > 0 ? 'thinking switched on' : 'thinking may be off, so the low end is 0',
+      always: 'this model always thinks',
+      adaptive: 'the model decides how much to think, so possibly none'
+    }[impact.model.thinking];
+    thinkingLine = `Reasoning effort ${effortName || GENERIC_EFFORT_LABELS.standard}: adds ${span} hidden thinking tokens, priced like output tokens${mode ? ` (${mode})` : ''}.`;
+  } else if (impact.model.isReasoning && effortName) {
+    thinkingLine = `Reasoning effort ${effortName} scales the fixed and output energy.`;
   }
 
   const proxyProvider = f.hostProxyOf && engine && engine.grids && engine.grids.providers
@@ -942,63 +1011,61 @@ function explainImpact(impact, engine = null) {
     ? `Input clamped at ${formatCount(impact.energy.clamped.atTokens)} tokens (requested ${formatCount(impact.energy.clamped.requestedTokens)}; linear fit supported to ${formatCount(impact.energy.clamped.fittedMaxTokens)}): shown as a lower bound.`
     : null;
 
-  // Each link names where it goes ("platform.claude.com — released,
-  // thinking (fetched, checked …)"), not only what it vouches for.
-  const hostOf = (url) => {
-    const m = /^https?:\/\/(?:www\.)?([^/]+)/i.exec(String(url || ''));
-    return m ? m[1] : '';
-  };
-  let sources = [];
+  // Every link behind the figure, as { facts, url, status, checkedOn }:
+  // the model's own sources, the estimator's basis, then what the provider
+  // measured. Grouped by host below.
+  const links = [];
   if (record && Array.isArray(record.sources) && record.sources.length) {
-    sources = record.sources.map((s) => ({
-      fact: s.fact || 'model',
-      url: s.url,
-      status: s.status,
-      checkedOn: s.checked_on,
-      label: `${hostOf(s.url) ? `${hostOf(s.url)} — ` : ''}${s.fact || 'model'} (${s.status}${s.checked_on ? `, checked ${s.checked_on}` : ''})`
-    }));
+    for (const s of record.sources) {
+      links.push({ facts: String(s.fact || 'model').split(/\s*,\s*/), url: s.url, status: s.status, checkedOn: s.checked_on || '' });
+    }
     // The estimator's own basis, after the model's facts.
     if (impact.estimate && impact.estimate.method === 'tier') {
-      sources.push({
-        fact: 'estimator',
+      links.push({
+        facts: ['the tier estimator\'s reference benchmarks (Jegham et al. 2025, v6)'],
         url: 'https://arxiv.org/abs/2505.09598',
         status: 'cited',
-        checkedOn: '',
-        label: 'arxiv.org — the tier estimator\'s reference benchmarks (Jegham et al. 2025, v6)'
+        checkedOn: ''
       });
     } else if (impact.estimate && impact.estimate.method === 'active-params') {
-      sources.push({
-        fact: 'estimator',
+      links.push({
+        facts: [`EcoLogits, the active-parameter energy model (commit ${String(impact.estimate.inputs.ecologitsCommit).slice(0, 7)})`],
         url: `https://github.com/genai-impact/ecologits/tree/${impact.estimate.inputs.ecologitsCommit}`,
         status: 'cited',
-        checkedOn: '',
-        label: `github.com — EcoLogits, the active-parameter energy model (commit ${String(impact.estimate.inputs.ecologitsCommit).slice(0, 7)})`
+        checkedOn: ''
       });
     }
   } else if (record && record.performanceSource) {
-    sources = [{
-      fact: record.performanceSource,
+    links.push({
+      facts: [`benchmark source: ${record.performanceSource}`],
       url: 'https://arxiv.org/abs/2505.09598',
       status: 'fetched',
-      checkedOn: '',
-      label: `Benchmark source: ${record.performanceSource}`
-    }];
+      checkedOn: ''
+    });
   }
 
+  // The spread of the engine's simulated runs, for the same query the
+  // headline prices (effort, thinking switch, task and floor included).
   let distributionLine = null;
   if (engine && typeof engine.estimateDistribution === 'function' && impact.tokens) {
+    const floor = !!(impact.energy.range && impact.energy.range.floor);
     const dist = engine.estimateDistribution({
       modelId: impact.model.id,
       inputTokens: impact.tokens.input,
       outputTokens: impact.tokens.output,
       options: {
-        reasoningEffort: f.reasoningEffort,
+        reasoningEffort: f.reasoningEffort || undefined,
+        thinkingOn: typeof f.thinkingOn === 'boolean' ? f.thinkingOn : undefined,
+        taskMultiplier: f.taskMultiplier,
+        multiAgent: floor,
         includeEmbodied: f.embodiedFactor > 1
       }
     });
     if (dist) {
       distributionLine =
-        `QMC distribution (P10–P90): ${formatWhRange(dist.energy.p10Wh, dist.energy.p90Wh)} (median ${formatWh(dist.energy.p50Wh)}, grade ${dist.gradeSpan}). ` +
+        `Spread across simulated runs (10th–90th percentile): ${formatWhRange(dist.energy.p10Wh, dist.energy.p90Wh)} ` +
+        `(median ${formatWh(dist.energy.p50Wh)}, grade ${dist.gradeSpan}). ` +
+        'The runs also vary answer length, server load and data-center overheads, so their spread can reach past the headline range. ' +
         dist.attribution.summary;
     }
   }
@@ -1009,15 +1076,15 @@ function explainImpact(impact, engine = null) {
   const measuredLine = measured ? measured.line : null;
   if (measured) {
     for (const s of measured.measurement.sources) {
-      sources.push({
-        fact: 'provider measurement',
+      links.push({
+        facts: [`${measured.measurement.shortName} measured, ${measured.measurement.period}`],
         url: s.url,
         status: s.status,
-        checkedOn: s.checked_on,
-        label: `${hostOf(s.url) ? `${hostOf(s.url)} — ` : ''}${measured.measurement.shortName} measured, ${measured.measurement.period} (${s.status}${s.checked_on ? `, checked ${s.checked_on}` : ''})`
+        checkedOn: s.checked_on || ''
       });
     }
   }
+  const sources = sourcesByHost(links);
 
   return {
     figureText: desc.whText,

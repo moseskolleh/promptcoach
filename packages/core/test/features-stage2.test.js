@@ -187,6 +187,43 @@ test('Step 29: explainImpact covers active_params, tier, reference, proxy host, 
   assert.ok(whyClamped.sources.length >= 1);
 });
 
+test('the "Why this number?" lines use the provider\'s words, explain the second range, and name each host once', () => {
+  const { engine } = core.createDefaultEngine();
+  // The effort the coach shows ("Medium" in ChatGPT's words), never the internal key.
+  const sol = engine.estimateImpact({ modelId: 'gpt-6.2-sol', inputTokens: 40, outputTokens: 300 });
+  const why = core.explainImpact(sol, engine);
+  assert.match(why.thinkingLine, /^Reasoning effort Medium: adds 0–[\d,]+ hidden thinking tokens, priced like output tokens \(thinking may be off, so the low end is 0\)\.$/);
+  assert.doesNotMatch(why.thinkingLine, /standard|chain-of-thought|decode/);
+  const solHigh = core.explainImpact(engine.estimateImpact({ modelId: 'gpt-6.2-sol', inputTokens: 40, outputTokens: 300, options: { reasoningEffort: 'xhigh', thinkingOn: true } }), engine);
+  assert.match(solHigh.thinkingLine, /^Reasoning effort Extra high: adds [1-9][\d,]*–[\d,]+ hidden thinking tokens, priced like output tokens \(thinking switched on\)\.$/);
+  const opus = core.explainImpact(engine.estimateImpact({ modelId: 'claude-opus-5-5', inputTokens: 40, outputTokens: 300 }), engine);
+  assert.match(opus.thinkingLine, /^Reasoning effort Medium: .*\(this model always thinks\)\.$/);
+  // The simulated runs' spread, in plain words, saying why it can differ.
+  assert.match(why.distributionLine, /^Spread across simulated runs \(10th–90th percentile\): [\d.]+–[\d.]+ Wh \(median [\d.]+ Wh, grade [A-E](–[A-E])?\)\. The runs also vary answer length, server load and data-center overheads, so their spread can reach past the headline range\. /);
+  assert.doesNotMatch(why.distributionLine, /QMC|P10|P90/);
+  // The runs price the query the headline prices: thinking state and task included.
+  for (const [modelId, options] of [['deepseek-v4.1-flash', {}], ['gpt-6.2-sol', { reasoningEffort: 'high', thinkingOn: true, taskMultiplier: 2 }]]) {
+    const impact = engine.estimateImpact({ modelId, inputTokens: 40, outputTokens: 300, options });
+    const dist = engine.estimateDistribution({ modelId, inputTokens: 40, outputTokens: 300, options });
+    assert.ok(core.explainImpact(impact, engine).distributionLine.includes(`median ${core.formatWh(dist.energy.p50Wh)}`), modelId);
+  }
+  // Sources: each host once, every link kept, the model's facts first.
+  for (const id of ['gpt-6.2-sol', 'claude-sonnet-5-5', 'kimi-k3.1-pro', 'deepseek-v4.1-flash']) {
+    const w = core.explainImpact(engine.estimateImpact({ modelId: id, inputTokens: 40, outputTokens: 300 }), engine);
+    const hosts = w.sources.map((s) => s.host);
+    assert.strictEqual(new Set(hosts).size, hosts.length, `${id}: ${hosts.join(', ')}`);
+    const urls = w.sources.flatMap((s) => s.links.map((l) => l.url));
+    for (const src of engine.getModel(id).sources) assert.ok(urls.includes(src.url), `${id} keeps ${src.url}`);
+    for (const s of w.sources) {
+      assert.ok(s.label.startsWith(`${s.host} — `), s.label);
+      assert.strictEqual(s.url, s.links[0].url);
+      for (const fact of s.facts) assert.ok(s.label.includes(fact), `${s.label} names ${fact}`);
+    }
+  }
+  const openai = why.sources.find((s) => s.host === 'openai.com');
+  assert.match(openai.label, /; OpenAI measured, July 2026 \(fetched, checked \d{4}-\d{2}-\d{2}( to \d{4}-\d{2}-\d{2})?\)$/);
+});
+
 test('Step 35: ESM wrapper exports match CJS entry and CLI runCli covers text + JSON modes', async () => {
   const esm = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'index.mjs')).href);
   for (const key of Object.keys(core)) {
