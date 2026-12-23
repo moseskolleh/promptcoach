@@ -796,10 +796,67 @@ export interface ImpactExplanation {
   thinkingLine: string | null;
   infraLine: string;
   clampLine: string | null;
+  distributionLine: string | null;
+  /** The provider's own fleet measurement beside this estimate (measured.js), or null. */
+  measuredLine: string | null;
+  measured: MeasuredContext | null;
   noteReason: string | null;
   sources: Array<{ fact: string; url: string; status: string; checkedOn: string; label: string }>;
 }
+/** A model's reasoning-effort choices in its provider's words, cheapest first. */
+export interface EffortOption { level: string; label: string; isDefault: boolean }
+export function effortOptions(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined): EffortOption[];
+/** The coach's tips with actions, savings on this prompt and priorities, largest saving first. */
+export interface CoachTipRow {
+  tip: { kind: string; title: string; description: string; impact: string | null; priority: string; savingsPercent: number };
+  action: unknown;
+  savingPercent: number;
+  computed: boolean;
+  impact: string | null;
+  priority: 'high' | 'medium' | 'low';
+}
+export function coachTips(analysis: unknown, ctx: Record<string, unknown> & { engine: ImpactEngine; outputPinned?: boolean }, text: string): CoachTipRow[];
+export const TIP_PRIORITY_BANDS: ReadonlyArray<{ priority: 'high' | 'medium' | 'low'; minPercent: number }>;
 export function explainImpact(impact: Impact | null | undefined, engine?: ImpactEngine | null): ImpactExplanation | null;
+
+// ---------------------------------------------------------------- measured.js
+// Per-query figures the providers measured on their own fleets, and where an
+// estimate sits against them. Context only: never an input to the estimate.
+export interface MeasuredStats { median: number; p90?: number; mean?: number }
+export interface ProviderMeasurement {
+  id: string;
+  provider: string;
+  appliesTo: RegExp;
+  title: string;
+  shortName: string;
+  period: string;
+  published: string;
+  kind: 'measured';
+  scope: string;
+  boundary: string;
+  energyWh: MeasuredStats;
+  itEnergyWh?: MeasuredStats;
+  waterOnsiteMl?: MeasuredStats;
+  waterGridMl?: MeasuredStats;
+  waterGridNoHydroMl?: MeasuredStats;
+  carbonG?: MeasuredStats;
+  trend?: string;
+  pretrainingNote?: string;
+  sources: ReadonlyArray<{ url: string; status: 'fetched' | 'search-only'; checked_on: string; note?: string }>;
+}
+export interface MeasuredContext {
+  measurement: Omit<ProviderMeasurement, 'appliesTo'>;
+  position: 'below-median' | 'typical' | 'upper-tail' | 'above-p90' | 'above-median';
+  lowWh: number;
+  highWh: number | null;
+  highOverP90: number | null;
+  headline: string;
+  comparison: string;
+  line: string;
+}
+export const PROVIDER_MEASUREMENTS: ReadonlyArray<ProviderMeasurement>;
+export function providerMeasurementFor(model: { id?: string; model_id?: string; provider: string } | null | undefined): ProviderMeasurement | null;
+export function measuredContext(impact: Impact | null | undefined): MeasuredContext | null;
 
 // ----------------------------------------------------------------- instant.js
 // Instant 0 Wh offline answers (PLAN.md Step 25).

@@ -120,6 +120,12 @@ export const {
   undoActionSaving,
   summarizeSavingsLedger,
   evaluateWeeklyGoal,
+  effortOptions,
+  coachTips,
+  TIP_PRIORITY_BANDS,
+  PROVIDER_MEASUREMENTS,
+  providerMeasurementFor,
+  measuredContext,
   data,
   createDefaultEngine
 } = core;

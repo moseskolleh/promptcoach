@@ -68,8 +68,9 @@
           <select id="model-select" class="select" aria-label="Model"></select>
         </div>
         <select id="effort-select" class="select select-effort hidden" aria-label="Reasoning effort">
+          <option value="" selected>Model's default effort</option>
           <option value="low">Low effort</option>
-          <option value="standard" selected>Standard effort</option>
+          <option value="standard">Standard effort</option>
           <option value="high">High effort</option>
         </select>
       </div>
@@ -146,6 +147,7 @@
           <p class="why-line" id="why-infra"></p>
           <p class="why-line hidden" id="why-clamp"></p>
           <p class="why-line hidden" id="why-distribution"></p>
+          <p class="why-line hidden" id="why-measured"></p>
           <ul class="why-sources" id="why-sources"></ul>
         </details>
 

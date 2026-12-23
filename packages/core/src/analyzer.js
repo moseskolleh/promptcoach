@@ -785,13 +785,13 @@ function estimateOutputTokens(taskType, inputTokens, budget = null) {
 
 const MODEL_RECOMMENDATIONS = {
   IMAGE_GENERATION: 'Use a dedicated image model and reuse good prompts — regeneration is the hidden cost.',
-  TEXT_SUMMARIZATION: 'A small model (Gemini 3.5 Flash-Lite, GPT-6 Luna, Claude Haiku 5.5) summarizes just as well for ~70% less energy.',
+  TEXT_SUMMARIZATION: 'A small model (Gemini 3.5 Flash-Lite, GPT-6 Luna, Claude Haiku 5.5) summarizes just as well.',
   CODE_GENERATION: 'Mid-size models handle routine code; save frontier or reasoning models for hard problems.',
   TRANSLATION: 'Small models translate excellently — no need for a frontier model.',
   AGENTIC_TASK: 'Scope the task tightly; every extra agent step multiplies the footprint.',
   CREATIVE_WRITING: 'Draft with a small model, then polish the best version with a larger one.',
   DATA_ANALYSIS: 'Try a standard model before a reasoning model — reasoning can cost 5–10× more energy.',
-  QUESTION_ANSWERING: 'Small, fast models answer factual questions well for ~70% less energy.',
+  QUESTION_ANSWERING: 'Small, fast models answer factual questions well.',
   GENERAL: 'Start with a small efficient model; escalate only when the answer falls short.'
 };
 
@@ -897,8 +897,10 @@ function getOptimizationTips(politeWords, taskType, tokens, originalText = '', o
     priority: 'high',
     title: 'Right-size the model',
     description: MODEL_RECOMMENDATIONS[taskType.type] || MODEL_RECOMMENDATIONS.GENERAL,
-    impact: 'Often 50–70% energy reduction',
-    savingsPercent: 60
+    // The saving depends on which models are compared: coachTips fills it
+    // in from the switch it offers, and drops the tip when there is none.
+    impact: null,
+    savingsPercent: 0
   });
 
   return tips;

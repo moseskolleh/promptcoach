@@ -307,8 +307,9 @@
       host: location.hostname,
       modelId,
       modelSource,
-      // An effort read off the page beats the saved setting.
-      effort: detectedEffort || settings.reasoningEffort,
+      // An effort read off the page beats the saved setting; neither means
+      // the model's own default.
+      effort: detectedEffort || settings.reasoningEffort || undefined,
       taskType: analysis.taskTypeRaw,
       inTokens: analysis.tokens + attachTokens,
       outTokensEst: outEst.estimated,
@@ -680,7 +681,7 @@
     const summary = document.createElement('summary');
     summary.textContent = 'Why this number?';
     details.appendChild(summary);
-    for (const line of [why.modelLine, why.methodLine, why.thinkingLine, why.infraLine, why.clampLine, why.distributionLine]) {
+    for (const line of [why.modelLine, why.methodLine, why.thinkingLine, why.infraLine, why.clampLine, why.distributionLine, why.measuredLine]) {
       if (!line) continue;
       const p = document.createElement('p');
       p.className = 'epc-why-line';
@@ -810,6 +811,7 @@
     grade.className = 'epc-card-grade';
     grade.textContent = desc.gradeText;
     grade.dataset.grade = desc.gradeLow || '';
+    grade.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow || '';
     if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) grade.dataset.span = 'true';
     grade.title = desc.gradeLabel;
     const title = document.createElement('span');
@@ -894,7 +896,7 @@
       outTokens: lastInputs ? lastInputs.outTokensEst : lastAnalysis.outputEstimate.estimated,
       taskTypeRaw: lastAnalysis.taskTypeRaw,
       taskMultiplier: lastAnalysis.energyMultiplier,
-      effort: detectedEffort || settings.reasoningEffort,
+      effort: detectedEffort || settings.reasoningEffort || undefined,
       thinkingOn: !!detectedEffort && detectedEffort !== 'none',
       multiAgent: detectedMultiAgent,
       floorOnly: detectedFloorOnly,
@@ -920,10 +922,13 @@
       card.appendChild(trim);
     }
 
-    for (const tip of lastAnalysis.tips.slice(0, 3)) {
+    // The three largest savings on this prompt (core coachTips), as the
+    // popup and the web coach rank them.
+    for (const row of Core.coachTips(lastAnalysis, tipCtx, getDraftText(inputEl)).slice(0, 3)) {
+      const tip = row.tip;
       const tipEl = document.createElement('div');
       tipEl.className = 'epc-tip';
-      tipEl.setAttribute('data-priority', tip.priority || 'low');
+      tipEl.setAttribute('data-priority', row.priority);
       const t = document.createElement('span');
       t.className = 'epc-tip-title';
       t.textContent = tip.title;
@@ -931,7 +936,7 @@
       d.className = 'epc-tip-desc';
       d.textContent = tip.description;
       tipEl.append(t, d);
-      const action = Core.tipAction(tip, tipCtx);
+      const action = row.action;
       if (action && action.kind === 'text') {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1014,10 +1019,12 @@
     el.style.background = '';
     if (!desc) {
       delete el.dataset.grade;
+      delete el.dataset.gradeHigh;
       delete el.dataset.span;
       return;
     }
     el.dataset.grade = desc.gradeLow || '';
+    el.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow || '';
     if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) el.dataset.span = 'true';
     else delete el.dataset.span;
   }

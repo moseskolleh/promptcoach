@@ -46,6 +46,15 @@
 /* ============================ Design Tokens ============================ */
 
 :root {
+  /* Eco-grade hues: core's GRADE_COLORS (scripts/check-apps.js keeps them
+     equal), the colours of the eco-labels and the toolbar badge. Dark ink on
+     every hue passes WCAG AA (features-stage4.test.js). */
+  --grade-a: #10B981;
+  --grade-b: #84CC16;
+  --grade-c: #F59E0B;
+  --grade-d: #F97316;
+  --grade-e: #EF4444;
+  --grade-ink: #0B1120;
   color-scheme: dark;
 
   /* Brand & interactive accents (moseskolleh.github.io dark) */
@@ -968,14 +977,21 @@ input[type="range"]::-moz-range-thumb {
   cursor: pointer;
 }
 
+/* Presets sit at their own place on the log-scale track (placeOutputTicks). */
 .slider-scale {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
+  position: relative;
+  height: 2.4rem;
   margin-top: 2px;
 }
 
 .slider-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.25;
   background: none;
   border: none;
   padding: 2px 6px;
@@ -990,6 +1006,15 @@ input[type="range"]::-moz-range-thumb {
 .slider-tick:hover {
   color: var(--primary-green);
   background: var(--primary-soft);
+}
+
+.slider-tick .tick-value {
+  font-size: 0.68rem;
+}
+
+.slider-tick[aria-pressed="true"] {
+  color: var(--primary-green);
+  font-weight: 600;
 }
 
 /* Segmented Control (IBM Plex Mono, matching moseskolleh.github.io .anatomy-scale) */
@@ -1339,62 +1364,28 @@ input[type="range"]::-moz-range-thumb {
   font-size: 0.74rem;
 }
 
-.grade-badge[data-grade="A"],
-.grade-pill[data-grade="A"],
-.sticky-grade[data-grade="A"],
-.grade-badge[data-grade="B"],
-.grade-pill[data-grade="B"],
-.sticky-grade[data-grade="B"] {
-  background: var(--primary-soft);
-  color: var(--primary-green);
-  border-color: var(--border-strong);
+/* Each grade in its hue; a range ("D–E") blends its two ends. */
+[data-grade="A"] { --g-from: var(--grade-a); --g-to: var(--grade-a); }
+[data-grade="B"] { --g-from: var(--grade-b); --g-to: var(--grade-b); }
+[data-grade="C"] { --g-from: var(--grade-c); --g-to: var(--grade-c); }
+[data-grade="D"] { --g-from: var(--grade-d); --g-to: var(--grade-d); }
+[data-grade="E"] { --g-from: var(--grade-e); --g-to: var(--grade-e); }
+[data-grade-high="A"] { --g-to: var(--grade-a); }
+[data-grade-high="B"] { --g-to: var(--grade-b); }
+[data-grade-high="C"] { --g-to: var(--grade-c); }
+[data-grade-high="D"] { --g-to: var(--grade-d); }
+[data-grade-high="E"] { --g-to: var(--grade-e); }
+
+.grade-badge[data-grade],
+.grade-pill[data-grade],
+.sticky-grade[data-grade] {
+  background: linear-gradient(135deg, var(--g-from), var(--g-to));
+  color: var(--grade-ink);
+  border-color: transparent;
 }
 
-.grade-badge[data-grade="A"] .grade-caption,
-.grade-badge[data-grade="B"] .grade-caption {
-  color: var(--primary-green);
-}
-
-.grade-badge[data-grade="C"],
-.grade-pill[data-grade="C"],
-.sticky-grade[data-grade="C"] {
-  background: var(--card-bg-2);
-  color: var(--text-primary);
-  border-color: var(--divider-strong);
-}
-
-.grade-badge[data-grade="D"],
-.grade-pill[data-grade="D"],
-.sticky-grade[data-grade="D"],
-.grade-badge[data-grade="E"],
-.grade-pill[data-grade="E"],
-.sticky-grade[data-grade="E"] {
-  background: var(--text-primary);
-  color: var(--darker-bg);
-  border-color: var(--text-primary);
-}
-
-.grade-badge[data-grade="D"] .grade-caption,
-.grade-badge[data-grade="E"] .grade-caption {
-  color: var(--darker-bg);
-}
-
-.grade-badge[data-span="true"],
-.grade-pill[data-span="true"],
-.sticky-grade[data-span="true"] {
-  background: var(--darker-bg);
-  color: var(--text-primary);
-  border-color: var(--divider-strong);
-}
-
-.grade-badge[data-span="true"][data-grade="A"],
-.grade-pill[data-span="true"][data-grade="A"],
-.sticky-grade[data-span="true"][data-grade="A"] {
-  border-color: var(--border-strong);
-}
-
-.grade-badge[data-span="true"] .grade-caption {
-  color: var(--text-dim);
+.grade-badge[data-grade] .grade-caption {
+  color: var(--grade-ink);
 }
 
 .grade-meta {
@@ -1571,6 +1562,12 @@ input[type="range"]::-moz-range-thumb {
 .seg-fixed { background: var(--text-dim); }
 .seg-input { background: var(--primary-mid); }
 .seg-output { background: var(--primary-green); }
+/* Hidden thinking: hatched, because it is the least certain part. */
+.seg-thinking,
+.dot-thinking {
+  background: repeating-linear-gradient(135deg, var(--primary-green) 0 3px, transparent 3px 6px);
+  box-shadow: inset 0 0 0 1px var(--primary-green);
+}
 
 .breakdown-legend {
   list-style: none;
@@ -1824,6 +1821,50 @@ input[type="range"]::-moz-range-thumb {
   gap: 10px;
 }
 
+.compare-picker > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--darker-bg);
+  font-size: 0.86rem;
+  color: var(--text-primary);
+}
+
+.compare-picker > summary::-webkit-details-marker {
+  display: none;
+}
+
+.compare-picker-action {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--primary-green);
+}
+
+.compare-picker[open] .compare-picker-action::after {
+  content: " ▴";
+}
+
+.compare-picker:not([open]) .compare-picker-action::after {
+  content: " ▾";
+}
+
+/* Wide screens show the full picker; its one-line summary is redundant there. */
+@media (min-width: 761px) {
+  .compare-picker[open] > summary {
+    display: none;
+  }
+}
+
 .compare-provider-row {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
@@ -1888,18 +1929,12 @@ input[type="range"]::-moz-range-thumb {
   background: var(--text-dim);
 }
 
-.chip-grade-dot[data-grade="A"],
-.chip-grade-dot[data-grade="B"] {
-  background: var(--primary-green);
-}
-
-.chip-grade-dot[data-grade="D"],
-.chip-grade-dot[data-grade="E"] {
-  background: var(--text-secondary);
+.chip-grade-dot[data-grade] {
+  background: var(--g-from);
 }
 
 .chip[aria-pressed="true"] .chip-grade-dot {
-  background: var(--primary-on);
+  box-shadow: 0 0 0 1.5px var(--primary-on);
 }
 
 .savings-banner {
@@ -2001,6 +2036,10 @@ input[type="range"]::-moz-range-thumb {
   color: var(--text-dim);
 }
 
+:root[data-theme="light"] .best-tag {
+  color: #0f5a0f;
+}
+
 .best-tag {
   font-family: var(--font-mono);
   font-size: 0.64rem;
@@ -2077,8 +2116,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .chart-wrap svg {
-  width: 100%;
-  height: auto;
+  max-width: 100%;
   display: block;
 }
 
@@ -2097,12 +2135,12 @@ input[type="range"]::-moz-range-thumb {
 
 .chart-span {
   fill: var(--text-dim);
-  opacity: 0.24;
+  opacity: 0.45;
 }
 
 .chart-span.is-best {
   fill: var(--primary-green);
-  opacity: 0.22;
+  opacity: 0.4;
 }
 
 .chart-bar {
@@ -2620,6 +2658,9 @@ input[type="range"]::-moz-range-thumb {
   position: fixed;
   left: 50%;
   bottom: 24px;
+  /* An explicit width: shrink-to-fit from left:50% would cap it at half the screen. */
+  width: max-content;
+  max-width: calc(100vw - 32px);
   transform: translate(-50%, 20px);
   opacity: 0;
   pointer-events: none;
@@ -2756,6 +2797,11 @@ input[type="range"]::-moz-range-thumb {
     right: 12px;
     bottom: 12px;
   }
+  /* Above the sticky pill, and allowed to wrap into a card shape. */
+  .toast {
+    bottom: 72px;
+    border-radius: var(--radius-lg);
+  }
 }
 
 /* ============================ Team & Personal Rollup + Stage 3/4 Polish ============================ */
@@ -2792,6 +2838,15 @@ input[type="range"]::-moz-range-thumb {
   background: var(--primary-soft);
   font-size: 0.88rem;
   color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.rightsize-banner p {
+  flex: 1 1 240px;
 }
 
 .team-dropzone {
@@ -2883,11 +2938,7 @@ input[type="range"]::-moz-range-thumb {
   background: var(--text-secondary);
 }
 
-.team-bar-fill[data-grade="A"] { background: var(--primary-green); }
-.team-bar-fill[data-grade="B"] { background: var(--primary-mid); }
-.team-bar-fill[data-grade="C"] { background: var(--text-secondary); }
-.team-bar-fill[data-grade="D"] { background: var(--text-dim); }
-.team-bar-fill[data-grade="E"] { background: var(--text-primary); }
+.team-bar-fill[data-grade] { background: var(--g-from); }
 
 .team-grade-val {
   font-family: var(--font-mono);
@@ -2945,4 +2996,165 @@ input[type="range"]::-moz-range-thumb {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* -------------------------------------------------------------------------
+   What the provider measured (core measured.js): the provider's own fleet
+   median and 90th percentile, and this estimate's range, on one log scale.
+   ------------------------------------------------------------------------- */
+.measured-card {
+  display: grid;
+  gap: 10px;
+}
+
+.measured-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.measured-head h3 {
+  font-family: var(--font-body);
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.measured-headline,
+.measured-comparison {
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+
+.measured-comparison {
+  color: var(--text-secondary);
+}
+
+.measured-scale {
+  padding: 22px 0 2px;
+}
+
+.measured-track {
+  position: relative;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--divider-strong);
+}
+
+.measured-band {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--primary-mid);
+  border: 1px solid var(--primary-green);
+}
+
+.measured-band.open-ended {
+  border-right-style: dashed;
+}
+
+.measured-tick {
+  position: absolute;
+  top: -6px;
+  width: 2px;
+  height: 22px;
+  margin-left: -1px;
+  background: var(--text-primary);
+}
+
+.measured-tick-label {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding-bottom: 2px;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+/* The 90th-percentile label sits under the track, so it can't collide with
+   the median's on a narrow screen. */
+.measured-tick-p90 .measured-tick-label {
+  bottom: auto;
+  top: 100%;
+  padding: 2px 0 0;
+}
+
+.measured-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 20px;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--text-dim);
+}
+
+.measured-fine {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.measured-fine a {
+  color: var(--primary-green);
+  white-space: nowrap;
+}
+
+.table-note {
+  font-size: 0.76rem;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+
+.measured-table th[scope="row"] {
+  font-family: var(--font-body);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-primary);
+  vertical-align: top;
+}
+
+.measured-table td {
+  font-size: 0.84rem;
+  line-height: 1.5;
+  vertical-align: top;
+}
+
+.measured-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 0.74rem;
+  color: var(--text-dim);
+}
+
+.measured-key {
+  display: inline-block;
+  flex: none;
+}
+
+.measured-key-band {
+  width: 18px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--primary-mid);
+  border: 1px solid var(--primary-green);
+}
+
+.measured-key-tick {
+  width: 2px;
+  height: 12px;
+  margin-left: 10px;
+  background: var(--text-primary);
 }

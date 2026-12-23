@@ -71,7 +71,9 @@
   }
 
   const TOKEN_SCALES = {
-    'output-slider': [5, 20000],
+    // 10–10,000 spreads the presets (80, 300, 1,200) to 30%, 49% and 69% of
+    // the track and still reaches a 5,000-word essay.
+    'output-slider': [10, 10000],
     'compare-input-slider': [10, 100000],
     'compare-output-slider': [5, 20000]
   };
@@ -81,6 +83,23 @@
     const tokens = Math.round(lo * Math.pow(hi / lo, Number(position) / 1000));
     $(id).setAttribute('aria-valuetext', `${tokens} tokens`);
     return tokens;
+  }
+
+  /** The answer-length readout and the preset that matches it, if any. */
+  function showOutputTokens(tokens) {
+    $('output-slider-value').textContent = EcoPromptCore.formatCount(tokens);
+    $('output-ticks').querySelectorAll('button[data-tokens]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.tokens) === tokens));
+    });
+  }
+
+  /** Each preset sits where its value is on the slider's log scale. */
+  function placeOutputTicks() {
+    const [lo, hi] = TOKEN_SCALES['output-slider'];
+    $('output-ticks').querySelectorAll('button[data-tokens]').forEach((b) => {
+      const pct = (100 * Math.log(Number(b.dataset.tokens) / lo)) / Math.log(hi / lo);
+      b.style.left = `${pct}%`;
+    });
   }
 
   function setTokenSlider(id, tokens) {
@@ -94,6 +113,7 @@
   function paintGrade(node, desc, textNode = node) {
     textNode.textContent = desc.gradeText;
     node.dataset.grade = desc.gradeLow;
+    node.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow;
     node.classList.toggle('is-span', desc.gradeText.length > 1);
     if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) {
       node.dataset.span = 'true';
@@ -125,7 +145,9 @@
 
     modelId: EcoPromptCore.DEFAULT_MODEL_ID,
     regionKey: 'default',
-    reasoningEffort: 'standard',
+    // null = price each model at its own default effort (the rule every
+    // view uses); a level key once the user picks one.
+    reasoningEffort: null,
     outputTokens: 300,
     outputTouched: false,
     analysis: null,
@@ -228,6 +250,64 @@
       if (!ids.includes(m.id)) ids.push(m.id);
     }
     return ids;
+  }
+
+  // ---------------------------------------------------------------------------
+  // What the provider measured (core measured.js): the provider's own fleet
+  // figures beside the estimate, on one log scale.
+  // ---------------------------------------------------------------------------
+  const MEASURED_SCALE = { minLog: -2, maxLog: 2 }; // 0.01 Wh … 100 Wh
+
+  function scalePct(wh) {
+    const lg = Math.log10(Math.max(wh, 10 ** MEASURED_SCALE.minLog));
+    const pct = ((lg - MEASURED_SCALE.minLog) / (MEASURED_SCALE.maxLog - MEASURED_SCALE.minLog)) * 100;
+    return Math.min(100, Math.max(0, pct));
+  }
+
+  /** Whose measured factors price this estimate's water and carbon, if a provider's own. */
+  function hostMeasuredBy(impact) {
+    const record = state.engine.getModel(impact.model.id);
+    return record && record.hostKey === 'openai_fleet' ? 'OpenAI' : null;
+  }
+
+  function renderMeasured(impact) {
+    const card = $('measured-card');
+    const ctx = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(impact) : null;
+    if (!ctx) {
+      card.classList.add('hidden');
+      return;
+    }
+    const m = ctx.measurement;
+    card.classList.remove('hidden');
+    $('measured-period').textContent = `${m.shortName} · ${m.period}`;
+    $('measured-legend-who').textContent = m.shortName;
+    $('measured-headline').textContent = ctx.headline;
+    $('measured-comparison').textContent = ctx.comparison;
+    $('measured-scope').textContent = `Fleet-wide: ${m.scope} ${m.boundary.split('. ').slice(-2).join('. ')}`;
+    const link = $('measured-link');
+    const src = m.sources.find((s) => s.status === 'fetched') || m.sources[0];
+    link.href = src.url;
+
+    const band = $('measured-band');
+    const lowPct = scalePct(ctx.lowWh);
+    const highPct = ctx.highWh === null ? 100 : scalePct(ctx.highWh);
+    band.style.left = `${lowPct}%`;
+    band.style.width = `${Math.max(1.5, highPct - lowPct)}%`;
+    band.classList.toggle('open-ended', ctx.highWh === null);
+    $('measured-tick-median').style.left = `${scalePct(m.energyWh.median)}%`;
+    const p90 = $('measured-tick-p90');
+    if (Number.isFinite(m.energyWh.p90)) {
+      p90.style.left = `${scalePct(m.energyWh.p90)}%`;
+      p90.classList.remove('hidden');
+    } else {
+      p90.classList.add('hidden');
+    }
+    const estText = ctx.highWh === null
+      ? `at least ${EcoPromptCore.formatWh(ctx.lowWh)}`
+      : EcoPromptCore.formatWhRange(ctx.lowWh, ctx.highWh);
+    $('measured-scale').setAttribute('aria-label',
+      `This estimate, ${estText}, against ${m.shortName}'s measured median of ${m.energyWh.median} Wh` +
+      (Number.isFinite(m.energyWh.p90) ? ` and 90th percentile of ${m.energyWh.p90} Wh` : '') + '.');
   }
 
   function buildDemoFacts() {
@@ -354,8 +434,9 @@
       const desc = impact ? describeImpact(impact) : null;
       const opt = document.createElement('option');
       opt.value = m.id;
-      opt.textContent = `${m.name} · Grade ${desc ? desc.gradeText : '?'}` +
-        `${m.isReasoning ? ' · reasoning' : ''}${desc && desc.estimated ? ' · estimated' : ''}`;
+      // Name and grade only: every current model reasons and is estimated,
+      // so those words carried nothing and pushed the grade out of view.
+      opt.textContent = `${m.name} — Grade ${desc ? desc.gradeText : '?'}`;
       return opt;
     };
     for (const [provider, list] of groups) {
@@ -425,20 +506,59 @@
     select.value = state.regionKey;
   }
 
+  /** The effort inputs every estimate uses: the user's pick, else each model's own default. */
+  /**
+   * The one effort rule: no pick means the model's own default; picking a
+   * thinking level on a model with a thinking switch means the switch is on,
+   * so the low end includes thinking. Used for the coach, Compare and saved
+   * prompts alike.
+   */
+  function effortFlags(e) {
+    return { effort: e || undefined, thinkingOn: !!e && e !== 'none' };
+  }
+
+  function effortInputs() {
+    return effortFlags(state.reasoningEffort);
+  }
+
+  /** The level the coach's model is priced at: the user's pick or its default. */
+  function activeEffortLevel() {
+    const model = state.engine.getModel(state.modelId);
+    return state.reasoningEffort || (model && model.defaultEffort) || 'standard';
+  }
+
   function syncReasoningControl() {
     const model = state.engine.getModel(state.modelId);
+    const options = EcoPromptCore.effortOptions(model);
     const field = $('reasoning-field');
-    field.classList.toggle('hidden', !(model && model.isReasoning));
-    $('reasoning-control').querySelectorAll('button').forEach((btn) => {
-      const checked = btn.dataset.effort === state.reasoningEffort;
+    field.classList.toggle('hidden', options.length < 2);
+    const control = $('reasoning-control');
+    const active = activeEffortLevel();
+    clearChildren(control);
+    for (const o of options) {
+      const btn = el('button', '', o.label);
+      btn.type = 'button';
+      btn.setAttribute('role', 'radio');
+      btn.dataset.effort = o.level;
+      if (o.isDefault) btn.title = `${o.label} is ${model.name}'s default`;
+      const checked = o.level === active;
       btn.setAttribute('aria-checked', String(checked));
       btn.tabIndex = checked ? 0 : -1;
-    });
+      control.appendChild(btn);
+    }
+    const def = options.find((o) => o.isDefault);
+    $('reasoning-default-note').textContent = def ? `default: ${def.label}` : '';
   }
 
   function setSegmentWidths(impact) {
     const { fixedWh, inputWh, outputWh } = impact.energy.breakdown;
-    const total = Math.max(1e-9, fixedWh + inputWh + outputWh);
+    const visible = fixedWh + inputWh + outputWh;
+    // Hidden thinking: what the engine's central figure adds beyond the
+    // visible answer. For a thinking model it is usually most of the energy,
+    // and the least certain part of the estimate.
+    const thinking = impact.estimate && impact.estimate.rangeOnly ? impact.estimate.thinkingTokens : null;
+    const thinkingWh = thinking ? Math.max(0, impact.energy.wh - visible) : 0;
+    const total = Math.max(1e-9, visible + thinkingWh);
     const pct = (x) => `${Math.max(0, (x / total) * 100)}%`;
     const label = impact.estimate
       ? (x) => `${Math.round(Math.max(0, (x / total) * 100))}%`
@@ -446,32 +566,60 @@
     $('bar-fixed').style.width = pct(fixedWh);
     $('bar-input').style.width = pct(inputWh);
     $('bar-output').style.width = pct(outputWh);
+    $('bar-thinking').style.width = pct(thinkingWh);
     $('legend-fixed').textContent = label(fixedWh);
     $('legend-input').textContent = label(inputWh);
     $('legend-output').textContent = label(outputWh);
-    const thinking = impact.estimate && impact.estimate.rangeOnly ? impact.estimate.thinkingTokens : null;
+    $('legend-thinking').textContent = thinkingWh > 0 ? `${label(thinkingWh)} (estimated)` : '';
+    $('legend-thinking-item').classList.toggle('hidden', !(thinkingWh > 0));
     const n = EcoPromptCore.formatCount;
-    $('breakdown-note').textContent = thinking
-      ? `visible answer only · thinking adds ${thinking.lowTokens > 0 ? `${n(thinking.lowTokens)}–` : 'up to '}${n(thinking.highTokens)} hidden tokens`
-      : 'output tokens dominate';
+    const hidden = thinking
+      ? `${thinking.lowTokens > 0 ? `${n(thinking.lowTokens)}–` : 'up to '}${n(thinking.highTokens)} hidden tokens`
+      : '';
+    $('breakdown-note').textContent = !thinking
+      ? 'output tokens dominate'
+      : thinkingWh > visible
+        ? `hidden thinking dominates · ${hidden}`
+        : `thinking adds ${hidden}`;
     $('energy-breakdown-bar').setAttribute(
       'aria-label',
-      `Energy breakdown${thinking ? ' of the visible answer' : ''}: fixed ${label(fixedWh)}, input ${label(inputWh)}, output ${label(outputWh)}`
+      `Energy breakdown: fixed ${label(fixedWh)}, input ${label(inputWh)}, output ${label(outputWh)}` +
+      (thinkingWh > 0 ? `, hidden thinking ${label(thinkingWh)} (estimated)` : '')
     );
+  }
+
+  /**
+   * Replace the prompt through the browser's editing commands where it has
+   * them, so Ctrl+Z / Cmd+Z undoes a one-click edit; a plain value write
+   * would wipe the textarea's undo history. Focus returns where it was.
+   */
+  function replacePromptText(newText) {
+    const ta = $('prompt-input');
+    const prev = document.activeElement;
+    ta.focus({ preventScroll: true });
+    ta.select();
+    let done = false;
+    try {
+      done = typeof document.execCommand === 'function' && document.execCommand('insertText', false, newText);
+    } catch (_e) {
+      done = false;
+    }
+    if (!done || ta.value !== newText) ta.value = newText;
+    if (prev && prev !== ta && typeof prev.focus === 'function') prev.focus({ preventScroll: true });
   }
 
   function applyPromptChange(newText, toastPrefix) {
     const prevText = $('prompt-input').value;
     const before = state.impact;
 
-    $('prompt-input').value = newText;
+    replacePromptText(newText);
     state.outputTouched = false;
     updateCoach();
 
     showToast(toastPrefix + EcoPromptCore.changeNote(before, state.impact), {
       label: 'Undo',
       onClick: () => {
-        $('prompt-input').value = prevText;
+        replacePromptText(prevText);
         state.outputTouched = false;
         updateCoach();
         showToast('Original prompt restored');
@@ -488,15 +636,22 @@
     showToast(toast);
   }
 
-  let lastTipAction = { key: null, action: null };
+  // The coach's tips (core coachTips): each with its action, the saving it
+  // would make on this prompt, and a priority from that saving, largest
+  // first. Cached per prompt and inputs: the model tip compares every model.
+  let lastTips = { key: null, rows: [] };
 
-  function tipButton(tip, analysis) {
-    const inputs = coachInputs(analysis);
-    const key = tip.kind === 'model' ? JSON.stringify(inputs) : null;
-    const action = key !== null && key === lastTipAction.key
-      ? lastTipAction.action
-      : EcoPromptCore.tipAction(tip, { engine: state.engine, ...inputs });
-    if (key !== null) lastTipAction = { key, action };
+  function rankedTips(analysis) {
+    const text = $('prompt-input').value;
+    const inputs = { ...coachInputs(analysis), outputPinned: state.outputTouched };
+    const key = JSON.stringify([text, inputs]);
+    if (key !== lastTips.key) {
+      lastTips = { key, rows: EcoPromptCore.coachTips(analysis, { engine: state.engine, ...inputs }, text) };
+    }
+    return lastTips.rows;
+  }
+
+  function tipButton(action) {
     if (!action) return null;
     return {
       label: action.label,
@@ -529,20 +684,21 @@
 
   function renderTips(analysis) {
     const seen = {};
-    const items = analysis.tips.map((tip) => {
+    const items = rankedTips(analysis).map((row) => {
+      const tip = row.tip;
       seen[tip.kind] = (seen[tip.kind] || 0) + 1;
       const key = `${tip.kind}#${seen[tip.kind]}`;
       if (!tipNodes.has(key)) tipNodes.set(key, tipNode());
       const node = tipNodes.get(key);
-      node.item.dataset.priority = tip.priority || 'low';
+      node.item.dataset.priority = row.priority;
       setText(node.title, tip.title);
-      setText(node.priority, tip.priority || '');
+      setText(node.priority, row.priority);
       setText(node.desc, tip.description);
-      setText(node.impact, tip.impact ? `→ ${tip.impact}` : '');
-      const action = tipButton(tip, analysis);
+      setText(node.impact, row.impact ? `→ ${row.impact}` : '');
+      const action = tipButton(row.action);
       if (action) setText(node.btn, action.label);
       node.onClick = action ? action.onClick : null;
-      syncChildren(node.body, [node.head, node.desc, ...(tip.impact ? [node.impact] : []), ...(action ? [node.btn] : [])]);
+      syncChildren(node.body, [node.head, node.desc, ...(row.impact ? [node.impact] : []), ...(action ? [node.btn] : [])]);
       return node.item;
     });
     syncChildren($('tips-list'), items);
@@ -567,7 +723,7 @@
       $('prompt-task-type').textContent = '';
       $('coach-live-summary').textContent = '';
       $('web-rightsize').classList.add('hidden');
-      $('web-rightsize').textContent = '';
+      $('web-rightsize-text').textContent = '';
       updateStickyPill();
       syncCompareContextBar();
       return;
@@ -581,13 +737,13 @@
     if (!state.outputTouched) {
       state.outputTokens = Math.max(1, Math.round(analysis.outputEstimate.estimated));
       setTokenSlider('output-slider', state.outputTokens);
-      $('output-slider-value').textContent = String(state.outputTokens);
+      showOutputTokens(state.outputTokens);
     }
 
     const impact = coachImpact(analysis, {
       modelId: state.modelId,
       region: state.regionKey,
-      effort: state.reasoningEffort,
+      ...effortInputs(),
       outTokens: state.outputTokens
     });
     state.impact = impact;
@@ -633,9 +789,12 @@
 
     $('carbon-primary').textContent = rel.carbon.primary;
     $('carbon-secondary').textContent = rel.carbon.secondary;
-    const cifLabel = state.regionKey === 'default'
-      ? `${impact.model.host} grid`
-      : 'your selected grid';
+    const measuredHost = state.regionKey === 'default' && hostMeasuredBy(impact);
+    const cifLabel = state.regionKey !== 'default'
+      ? 'your selected grid'
+      : measuredHost
+        ? `grid ${measuredHost} measured for its own fleet`
+        : `${impact.model.host} grid`;
     const proxy = impact.factors.hostProxyOf && state.engine.grids.providers[impact.factors.hostProxyOf];
     $('carbon-detail').textContent =
       `${EcoPromptCore.formatCif(impact.factors.cif)} · ${cifLabel} · incl. 15% embodied` +
@@ -651,12 +810,15 @@
         })
       : null;
     const rsEl = $('web-rightsize');
-    if (rs) {
+    if (rs && rs.kind === 'effort') {
       rsEl.classList.remove('hidden');
-      rsEl.textContent = `💡 ${rs.headline}`;
+      $('web-rightsize-text').textContent = `💡 ${rs.headline}`;
+      const btn = $('web-rightsize-btn');
+      btn.textContent = `Use ${rs.targetLabel}`;
+      btn.dataset.effort = rs.targetEffort;
     } else {
       rsEl.classList.add('hidden');
-      rsEl.textContent = '';
+      $('web-rightsize-text').textContent = '';
     }
 
     const why = EcoPromptCore.explainImpact ? EcoPromptCore.explainImpact(impact, state.engine) : null;
@@ -671,6 +833,8 @@
       $('why-clamp').classList.toggle('hidden', !why.clampLine);
       $('why-distribution').textContent = why.distributionLine || '';
       $('why-distribution').classList.toggle('hidden', !why.distributionLine);
+      $('why-measured').textContent = why.measuredLine || '';
+      $('why-measured').classList.toggle('hidden', !why.measuredLine);
       const srcList = $('why-sources');
       clearChildren(srcList);
       for (const s of why.sources || []) {
@@ -690,6 +854,7 @@
       $('why-drawer').classList.add('hidden');
     }
 
+    renderMeasured(impact);
     renderTips(analysis);
     updateStickyPill();
     $('coach-live-summary').textContent =
@@ -731,15 +896,16 @@
 
   function initStickyPill() {
     $('sticky-pill').addEventListener('click', () => {
-      $('coach').scrollIntoView({ behavior: 'smooth' });
-      $('prompt-input').focus({ preventScroll: true });
+      $('coach-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     if (!('IntersectionObserver' in window)) return;
+    // The pill appears whenever the footprint itself is off screen — on a
+    // phone that includes typing in the prompt, with the results below.
     const observer = new IntersectionObserver((entries) => {
       state.coachInView = entries[0].isIntersecting;
       updateStickyPill();
     }, { rootMargin: '-64px 0px 0px 0px' });
-    observer.observe($('coach'));
+    observer.observe($('coach-results'));
   }
 
   function loadExamplePrompt(index) {
@@ -775,18 +941,19 @@
     params.set('p', text.slice(0, 6000));
     params.set('m', state.modelId);
     if (state.regionKey !== 'default') params.set('r', state.regionKey);
-    if (state.reasoningEffort !== 'standard') params.set('e', state.reasoningEffort);
+    if (state.reasoningEffort) params.set('e', state.reasoningEffort);
     if (state.outputTouched) params.set('o', String(state.outputTokens));
     return `${location.origin}${location.pathname}#share?${params.toString()}`;
   }
 
-  function coachImpact(analysis, { modelId, region, effort, outTokens }) {
+  function coachImpact(analysis, { modelId, region, effort, thinkingOn, outTokens }) {
     return state.engine.estimateImpact(EcoPromptCore.impactRequest({
       modelId,
       inTokens: analysis.tokens,
       outTokens,
       taskMultiplier: analysis.energyMultiplier,
       effort,
+      thinkingOn,
       region
     }));
   }
@@ -797,7 +964,7 @@
       inTokens: analysis.tokens,
       outTokens: state.outputTokens,
       taskMultiplier: analysis.energyMultiplier,
-      effort: state.reasoningEffort,
+      ...effortInputs(),
       region: state.regionKey
     };
   }
@@ -806,7 +973,7 @@
     return {
       modelId: typeof modelId === 'string' && state.engine.getModel(modelId) ? modelId : null,
       region: typeof region === 'string' && state.engine.getRegionCif(region) !== null ? region : 'default',
-      effort: effort === 'low' || effort === 'high' ? effort : 'standard',
+      effort: typeof effort === 'string' && Object.prototype.hasOwnProperty.call(EcoPromptCore.EFFORT_LEVELS, effort) ? effort : null,
       outTokens: Number.isInteger(outTokens) && outTokens > 0 && outTokens <= 200000 ? outTokens : null
     };
   }
@@ -825,7 +992,7 @@
     if (state.outputTouched) {
       state.outputTokens = clean.outTokens;
       setTokenSlider('output-slider', clean.outTokens);
-      $('output-slider-value').textContent = String(clean.outTokens);
+      showOutputTokens(clean.outTokens);
     }
     syncReasoningControl();
     updateCoach();
@@ -880,6 +1047,9 @@
 
     $('model-select').addEventListener('change', (e) => {
       state.modelId = e.target.value;
+      // A new model starts at its own default effort, as every other view
+      // prices it.
+      state.reasoningEffort = null;
       syncReasoningControl();
       syncSuccessorBanner();
       updateCoach();
@@ -891,6 +1061,18 @@
       updateCoach();
       syncCompareContextBar();
       renderCompare();
+    });
+
+    $('web-rightsize-btn').addEventListener('click', (e) => {
+      const level = e.currentTarget.dataset.effort;
+      if (!level) return;
+      const before = state.impact;
+      state.reasoningEffort = level;
+      syncReasoningControl();
+      updateCoach();
+      syncCompareContextBar();
+      renderCompare();
+      showToast(`Effort set to ${e.currentTarget.textContent.replace(/^Use /, '')}` + EcoPromptCore.changeNote(before, state.impact));
     });
 
     $('reasoning-control').addEventListener('click', (e) => {
@@ -907,23 +1089,25 @@
       if (!keys.includes(e.key)) return;
       e.preventDefault();
       const btns = Array.from($('reasoning-control').querySelectorAll('button[data-effort]'));
-      const idx = btns.findIndex((b) => b.dataset.effort === state.reasoningEffort);
+      const idx = btns.findIndex((b) => b.dataset.effort === activeEffortLevel());
       if (idx < 0 || !btns.length) return;
       const step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
       const next = btns[(idx + step + btns.length) % btns.length];
       state.reasoningEffort = next.dataset.effort;
       syncReasoningControl();
-      next.focus();
+      const focusBtn = $('reasoning-control').querySelector(`button[data-effort="${next.dataset.effort}"]`);
+      if (focusBtn) focusBtn.focus();
       updateCoach();
       syncCompareContextBar();
       renderCompare();
     });
 
     const slider = $('output-slider');
+    placeOutputTicks();
     slider.addEventListener('input', () => {
       state.outputTouched = true;
       state.outputTokens = sliderToTokens('output-slider', slider.value);
-      $('output-slider-value').textContent = String(state.outputTokens);
+      showOutputTokens(state.outputTokens);
       paintSlider(slider);
       updateCoachDebounced();
     });
@@ -934,7 +1118,7 @@
       state.outputTouched = true;
       state.outputTokens = Number(tick.dataset.tokens);
       setTokenSlider('output-slider', state.outputTokens);
-      $('output-slider-value').textContent = String(state.outputTokens);
+      showOutputTokens(state.outputTokens);
       updateCoach();
     });
 
@@ -1014,7 +1198,12 @@
       ? null
       : state.engine.listRegions().find((r) => r.key === state.regionKey);
     const regionName = regionObj ? regionObj.name : 'Provider default grid';
-    envEl.textContent = `${regionName} · ${state.reasoningEffort} effort`;
+    const effortOpt = state.reasoningEffort
+      ? EcoPromptCore.effortOptions(state.engine.getModel(state.modelId)).find((o) => o.level === state.reasoningEffort)
+      : null;
+    envEl.textContent = state.reasoningEffort
+      ? `${regionName} · ${effortOpt ? effortOpt.label : state.reasoningEffort} effort for every model`
+      : `${regionName} · each model at its default effort`;
 
     if (state.compareTouched) {
       syncStatus.textContent = 'Custom token lengths';
@@ -1037,14 +1226,22 @@
       const larges = modelsByShortQuery((m) => m.sizeClass === 'Large').slice(-2);
       ids = [...new Set([...smalls, ...larges].map((m) => m.id))].slice(0, 4);
     } else if (preset === 'thinking') {
-      const nonAlways = modelsByShortQuery((m) => m.thinking !== 'always').slice(0, 2);
-      const thinkers = modelsByShortQuery((m) => m.thinking === 'always' || m.isReasoning).slice(-2);
-      ids = [...new Set([...nonAlways, ...thinkers].map((m) => m.id))].slice(0, 4);
-    } else if (preset === 'measured') {
-      const measured = modelsByShortQuery((m) => m.dataSource === 'measured').slice(0, 4);
-      ids = measured.map((m) => m.id);
+      // Two models with a thinking switch against two that always think.
+      const switchable = modelsByShortQuery((m) => m.thinking === 'optional').slice(0, 2);
+      const always = modelsByShortQuery((m) => m.thinking === 'always').slice(0, 2);
+      ids = [...switchable, ...always].map((m) => m.id);
+    } else if (preset === 'open') {
+      const open = new Set((state.modelsRaw.models || []).filter((m) => m.open_weight).map((m) => m.model_id));
+      ids = modelsByShortQuery((m) => open.has(m.id)).slice(0, 4).map((m) => m.id);
     }
-    if (ids.length < 2) ids = defaultCompareIds();
+    if (ids.length < 2) {
+      ids = defaultCompareIds();
+      preset = 'default';
+      showToast('Not enough models for that preset — showing the balanced trio');
+    }
+    $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.comparePreset === preset));
+    });
     state.compareIds = ids;
     renderCompareChips();
     syncCompareChipStates();
@@ -1066,6 +1263,8 @@
       }
       state.compareIds.push(modelId);
     }
+    // A hand-picked set is no longer the preset.
+    $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
     syncCompareChipStates();
     renderCompare();
     return true;
@@ -1073,6 +1272,9 @@
 
   function syncCompareChipStates() {
     $('compare-selection-count').textContent = `${state.compareIds.length} / 4 selected`;
+    $('compare-picker-names').textContent = state.compareIds
+      .map((id) => (state.engine.getModel(id) || { name: id }).name)
+      .join(' · ');
     $('compare-chips').querySelectorAll('.chip').forEach((chip) => {
       chip.setAttribute('aria-pressed', String(state.compareIds.includes(chip.dataset.modelId)));
     });
@@ -1156,7 +1358,7 @@
       outputTokens: state.compareOutput,
       options: EcoPromptCore.impactOptions({
         taskMultiplier: state.compareTaskMultiplier,
-        effort: state.reasoningEffort,
+        ...effortInputs(),
         region: state.regionKey
       })
     });
@@ -1276,17 +1478,30 @@
   }
 
   const chartBarWidths = new Map();
+  let chartResults = [];
+  let chartDrawnWidth = 0;
+
+  // The chart is drawn at its container's real width, one SVG unit per CSS
+  // pixel, so its text renders at the size the stylesheet gives it. A fixed
+  // 620-unit viewBox shrank labels to ~6.5px on a phone and blew them up to
+  // ~22px on a wide screen.
+  window.addEventListener('resize', debounce(() => {
+    const wrap = $('compare-chart');
+    if (chartResults.length && wrap && Math.round(wrap.clientWidth) !== chartDrawnWidth) renderCompareChart(chartResults);
+  }, 150));
 
   function renderCompareChart(results) {
     const wrap = $('compare-chart');
     clearChildren(wrap);
+    chartResults = results;
     if (!results.length) return;
 
     const NS = 'http://www.w3.org/2000/svg';
     const rowH = 54;
     const labelH = 19;
     const barH = 16;
-    const width = 620;
+    const width = Math.max(280, Math.round(wrap.clientWidth || 620));
+    chartDrawnWidth = Math.round(wrap.clientWidth || 620);
     const height = results.length * rowH + 6;
     const descs = results.map(describeImpact);
     const reserve = descs.some((d) => d.estimated) ? 130 : 95;
@@ -1297,6 +1512,8 @@
 
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('width', String(width));
+    svg.setAttribute('height', String(height));
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label',
       'Bar chart of energy per query: ' +
@@ -1364,6 +1581,7 @@
   }
 
   function initCompare() {
+    $('compare-picker').open = !(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
     renderCompareChips();
     syncCompareSliders();
     syncCompareContextBar();
@@ -1420,16 +1638,50 @@
     const q = state.explorerSearch.trim().toLowerCase();
     if (q && !`${meta.name} ${meta.provider} ${meta.host}`.toLowerCase().includes(q)) return false;
     if (state.explorerProvider && meta.provider !== state.explorerProvider) return false;
-    if (state.explorerKind === 'reasoning' && !meta.isReasoning) return false;
-    if (state.explorerKind === 'standard' && meta.isReasoning) return false;
-    if (state.explorerSource) {
-      const short = shortQueryImpact(meta.id);
-      const isEst = Boolean(short && describeImpact(short).estimated);
-      if (state.explorerSource === 'estimated' && !isEst) return false;
-      if (state.explorerSource === 'measured' && (isEst || meta.dataSource !== 'measured')) return false;
-      if (state.explorerSource === 'anchored' && meta.dataSource !== 'anchored' && !providerAnchor(meta.id)) return false;
-    }
+    if (state.explorerKind && explorerKindOf(meta) !== state.explorerKind) return false;
+    if (state.explorerSource && !explorerSourcesOf(meta).includes(state.explorerSource)) return false;
     return true;
+  }
+
+  // Filters built from the catalog, with counts, so no option matches
+  // nothing: every current model thinks and every one is estimated, so the
+  // old Standard/Reasoning and Measured/Anchored options were empty.
+  const EXPLORER_KINDS = [
+    ['always', 'Always thinks'],
+    ['adaptive', 'Thinks when needed'],
+    ['optional', 'Thinking switch'],
+    ['none', 'No thinking']
+  ];
+  const EXPLORER_SOURCES = [
+    ['tier', 'Tier estimate (closed)'],
+    ['active-params', 'Parameter estimate (open weights)'],
+    ['measured-context', 'Provider measured its fleet'],
+    ['benchmarked', 'Benchmarked']
+  ];
+
+  function explorerKindOf(meta) {
+    return meta.isReasoning ? meta.thinking : 'none';
+  }
+
+  function explorerSourcesOf(meta) {
+    const record = state.engine.getModel(meta.id);
+    const out = [];
+    if (record && record.estimate) out.push(record.estimate.method);
+    else out.push('benchmarked');
+    if (EcoPromptCore.providerMeasurementFor(meta)) out.push('measured-context');
+    return out;
+  }
+
+  function fillExplorerFilter(select, entries, valuesOf) {
+    const models = state.engine.listModels();
+    for (const [value, label] of entries) {
+      const n = models.filter((m) => valuesOf(m).includes(value)).length;
+      if (!n) continue;
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = `${label} (${n})`;
+      select.appendChild(opt);
+    }
   }
 
   function initExplorerToolbar() {
@@ -1441,6 +1693,8 @@
       opt.textContent = p;
       providerSelect.appendChild(opt);
     }
+    fillExplorerFilter($('explorer-kind'), EXPLORER_KINDS, (m) => [explorerKindOf(m)]);
+    fillExplorerFilter($('explorer-source'), EXPLORER_SOURCES, explorerSourcesOf);
     $('explorer-search').addEventListener('input', debounce((e) => {
       state.explorerSearch = e.target.value;
       renderExplorer();
@@ -1625,7 +1879,11 @@
     const inputs = libraryInputs(it);
     const analysis = typeof it.text === 'string' ? EcoPromptCore.analyzePrompt(it.text) : null;
     const impact = inputs.modelId && analysis
-      ? coachImpact(analysis, { ...inputs, outTokens: inputs.outTokens || analysis.outputEstimate.estimated })
+      ? coachImpact(analysis, {
+        ...inputs,
+        ...effortFlags(inputs.effort),
+        outTokens: inputs.outTokens || analysis.outputEstimate.estimated
+      })
       : null;
     return { inputs, impact };
   }
@@ -1675,9 +1933,13 @@
       span.title = "Re-estimated with today's model catalog";
       meta.appendChild(span);
     }
-    if (inputs.region !== 'default') meta.appendChild(el('span', null, `grid: ${inputs.region}`));
-    if (impact && impact.model.isReasoning && inputs.effort !== 'standard') {
-      meta.appendChild(el('span', null, `${inputs.effort} effort`));
+    if (inputs.region !== 'default') {
+      const region = state.engine.listRegions().find((r) => r.key === inputs.region);
+      meta.appendChild(el('span', null, `grid: ${region ? region.name : inputs.region}`));
+    }
+    if (impact && impact.model.isReasoning && inputs.effort) {
+      const opt = EcoPromptCore.effortOptions(state.engine.getModel(impact.model.id)).find((o) => o.level === inputs.effort);
+      meta.appendChild(el('span', null, `${opt ? opt.label : inputs.effort} effort`));
     }
     if (impact) {
       meta.appendChild(el('span', null, `${impact.tokens.input} in / ${impact.tokens.output} out tok`));
@@ -1705,9 +1967,17 @@
     const delBtn = el('button', 'icon-btn danger', 'Delete');
     delBtn.type = 'button';
     delBtn.addEventListener('click', () => {
-      writeLibrary(readLibrary().filter((x) => x.id !== it.id));
+      const before = readLibrary();
+      writeLibrary(before.filter((x) => x.id !== it.id));
       renderLibrary();
-      showToast('Prompt deleted');
+      showToast('Prompt deleted', {
+        label: 'Undo',
+        onClick: () => {
+          writeLibrary(before);
+          renderLibrary();
+          showToast('Prompt restored');
+        }
+      });
     });
     actions.append(openBtn, copyBtn, delBtn);
     card.appendChild(actions);
@@ -2088,8 +2358,28 @@
       toast.appendChild(btn);
     }
     toast.classList.add('show');
+    toastDuration = action ? 8000 : 3000;
+    armToastTimer();
+  }
+
+  let toastDuration = 3000;
+
+  function armToastTimer() {
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove('show'), action ? 6500 : 3000);
+    toastTimer = setTimeout(() => $('toast').classList.remove('show'), toastDuration);
+  }
+
+  /** A toast with an action stays while the pointer or focus is on it. */
+  function initToastHold() {
+    const toast = $('toast');
+    const hold = () => clearTimeout(toastTimer);
+    const release = () => {
+      if (toast.classList.contains('show') && !toast.matches(':hover') && !toast.contains(document.activeElement)) armToastTimer();
+    };
+    toast.addEventListener('mouseenter', hold);
+    toast.addEventListener('focusin', hold);
+    toast.addEventListener('mouseleave', release);
+    toast.addEventListener('focusout', () => setTimeout(release, 0));
   }
 
   function openSaveModal() {
@@ -2150,16 +2440,28 @@
   function initNav() {
     const burger = $('nav-burger');
     const links = $('nav-links');
-    burger.addEventListener('click', () => {
-      const open = links.classList.toggle('open');
+    const setMenu = (open, { focusBurger = false } = {}) => {
+      links.classList.toggle('open', open);
       burger.setAttribute('aria-expanded', String(open));
       burger.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
-    });
-    links.addEventListener('click', (e) => {
-      if (e.target.closest('a')) {
-        links.classList.remove('open');
-        burger.setAttribute('aria-expanded', 'false');
+      if (open) {
+        // The links come before the burger in the page, so Tab from the
+        // burger would skip them: move focus into the menu.
+        const first = links.querySelector('a, button');
+        if (first) first.focus();
+      } else if (focusBurger) {
+        burger.focus();
       }
+    };
+    burger.addEventListener('click', () => setMenu(!links.classList.contains('open')));
+    links.addEventListener('click', (e) => {
+      if (e.target.closest('a')) setMenu(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && links.classList.contains('open')) setMenu(false, { focusBurger: true });
+    });
+    document.addEventListener('click', (e) => {
+      if (links.classList.contains('open') && !links.contains(e.target) && !burger.contains(e.target)) setMenu(false);
     });
 
     if (!('IntersectionObserver' in window)) return;
@@ -2227,6 +2529,7 @@
 
   function init() {
     initNav();
+    initToastHold();
     initModal();
     registerServiceWorker();
     $('retry-load').addEventListener('click', boot);

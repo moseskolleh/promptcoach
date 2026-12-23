@@ -6,6 +6,15 @@
 
 .epc-pill,
 .epc-card {
+  /* Eco-grade hues: core's GRADE_COLORS (scripts/check-apps.js keeps them
+     equal), the colours of the eco-labels and the toolbar badge. Dark ink on
+     every hue passes WCAG AA (features-stage4.test.js). */
+  --grade-a: #10B981;
+  --grade-b: #84CC16;
+  --grade-c: #F59E0B;
+  --grade-d: #F97316;
+  --grade-e: #EF4444;
+  --grade-ink: #0B1120;
   --epc-green: #7CFC00;
   --epc-green-hover: #9FFF4D;
   --epc-green-on: #000000;
@@ -115,26 +124,31 @@
   border: 1px solid var(--epc-divider-strong);
 }
 
-.epc-pill-grade[data-grade="A"],
-.epc-pill-grade[data-grade="B"],
+/* Each grade in its hue; a range ("D–E") blends its two ends. Instant
+   (0 Wh, no grade) stays green on the page's own colours. */
+.epc-pill [data-grade="A"], .epc-card [data-grade="A"] { --g-from: var(--grade-a); --g-to: var(--grade-a); }
+.epc-pill [data-grade="B"], .epc-card [data-grade="B"] { --g-from: var(--grade-b); --g-to: var(--grade-b); }
+.epc-pill [data-grade="C"], .epc-card [data-grade="C"] { --g-from: var(--grade-c); --g-to: var(--grade-c); }
+.epc-pill [data-grade="D"], .epc-card [data-grade="D"] { --g-from: var(--grade-d); --g-to: var(--grade-d); }
+.epc-pill [data-grade="E"], .epc-card [data-grade="E"] { --g-from: var(--grade-e); --g-to: var(--grade-e); }
+.epc-pill [data-grade-high="A"], .epc-card [data-grade-high="A"] { --g-to: var(--grade-a); }
+.epc-pill [data-grade-high="B"], .epc-card [data-grade-high="B"] { --g-to: var(--grade-b); }
+.epc-pill [data-grade-high="C"], .epc-card [data-grade-high="C"] { --g-to: var(--grade-c); }
+.epc-pill [data-grade-high="D"], .epc-card [data-grade-high="D"] { --g-to: var(--grade-d); }
+.epc-pill [data-grade-high="E"], .epc-card [data-grade-high="E"] { --g-to: var(--grade-e); }
+
 .epc-pill-grade[data-grade="0"] {
   background: var(--epc-green-soft);
   color: var(--epc-green);
   border-color: var(--epc-border-strong);
 }
 
-.epc-pill-grade[data-grade="D"],
-.epc-pill-grade[data-grade="E"] {
-  background: var(--epc-ink);
-  color: var(--epc-well);
-  border-color: var(--epc-ink);
+.epc-pill-grade[data-grade]:not([data-grade="0"]):not([data-grade=""]) {
+  background: linear-gradient(135deg, var(--g-from), var(--g-to));
+  color: var(--grade-ink);
+  border-color: transparent;
 }
 
-.epc-pill-grade[data-span="true"] {
-  background: var(--epc-well);
-  color: var(--epc-ink);
-  border-color: var(--epc-divider-strong);
-}
 
 .epc-pill-grade.is-idle {
   background: var(--epc-well);
@@ -215,24 +229,10 @@
   flex-shrink: 0;
 }
 
-.epc-card-grade[data-grade="A"],
-.epc-card-grade[data-grade="B"] {
-  background: var(--epc-green-soft);
-  color: var(--epc-green);
-  border-color: var(--epc-border-strong);
-}
-
-.epc-card-grade[data-grade="D"],
-.epc-card-grade[data-grade="E"] {
-  background: var(--epc-ink);
-  color: var(--epc-well);
-  border-color: var(--epc-ink);
-}
-
-.epc-card-grade[data-span="true"] {
-  background: var(--epc-well);
-  color: var(--epc-ink);
-  border-color: var(--epc-divider-strong);
+.epc-card-grade[data-grade]:not([data-grade=""]) {
+  background: linear-gradient(135deg, var(--g-from), var(--g-to));
+  color: var(--grade-ink);
+  border-color: transparent;
 }
 
 .epc-card-title {

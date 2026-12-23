@@ -14,6 +14,7 @@ const calibration = require('./calibration');
 const team = require('./team');
 const distribution = require('./distribution');
 const ledger = require('./ledger');
+const measured = require('./measured');
 
 const models = require('./data/models.json');
 const grids = require('./data/grids.json');
@@ -43,6 +44,7 @@ module.exports = {
   ...team,
   ...distribution,
   ...ledger,
+  ...measured,
   data: { models, grids, equivalents },
   createDefaultEngine
 };

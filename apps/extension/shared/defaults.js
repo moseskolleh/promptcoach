@@ -11,7 +11,9 @@
     // The one default model every surface starts from (PLAN.md Step 7).
     defaultModel: Core.DEFAULT_MODEL_ID,
     regionKey: 'default',
-    reasoningEffort: 'standard',
+    // '' = each model at its own default effort, the rule the web coach and
+    // every other view use; a level key when the user picks one.
+    reasoningEffort: '',
     theme: 'system',
     showPill: true,
     includeEmbodied: true,

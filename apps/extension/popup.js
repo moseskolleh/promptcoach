@@ -11,10 +11,12 @@
     el.style.background = '';
     if (!desc) {
       delete el.dataset.grade;
+      delete el.dataset.gradeHigh;
       delete el.dataset.span;
       return;
     }
     el.dataset.grade = desc.gradeLow || '';
+    el.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow || '';
     if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) el.dataset.span = 'true';
     else delete el.dataset.span;
   }
@@ -113,8 +115,14 @@
   }
 
   function popupInputs(extra = {}) {
+    // The select starts from the saved setting (init), so its value is the
+    // choice: '' is "Model's default effort", not a gap to fill.
+    const effort = $('effort-select').value || undefined;
     return {
-      effort: $('effort-select').value || state.settings.reasoningEffort,
+      effort,
+      // A thinking level chosen for a model with a thinking switch means the
+      // switch is on (as in the web coach).
+      thinkingOn: !!effort && effort !== 'none',
       region: state.settings.regionKey,
       embodied: state.settings.includeEmbodied,
       ...extra
@@ -328,6 +336,8 @@
       $('why-clamp').classList.toggle('hidden', !why.clampLine);
       $('why-distribution').textContent = why.distributionLine || '';
       $('why-distribution').classList.toggle('hidden', !why.distributionLine);
+      $('why-measured').textContent = why.measuredLine || '';
+      $('why-measured').classList.toggle('hidden', !why.measuredLine);
       const srcList = $('why-sources');
       srcList.textContent = '';
       for (const s of why.sources || []) {
@@ -374,9 +384,12 @@
       taskMultiplier: analysis.energyMultiplier,
       ...popupInputs()
     };
-    for (const tip of analysis.tips) {
+    // Ranked by the saving each would make on this prompt (core coachTips),
+    // with the same impact lines and actions as the web coach.
+    for (const row of Core.coachTips(analysis, tipCtx, state.prompt)) {
+      const tip = row.tip;
       const li = document.createElement('li');
-      li.className = `tip tip-${tip.priority || 'low'}`;
+      li.className = `tip tip-${row.priority}`;
       const title = document.createElement('div');
       title.className = 'tip-title';
       title.textContent = tip.title;
@@ -385,11 +398,11 @@
       desc.textContent = tip.description;
       const impact = document.createElement('span');
       impact.className = 'tip-impact';
-      impact.textContent = tip.impact ? `→ ${tip.impact}` : '';
+      impact.textContent = row.impact ? `→ ${row.impact}` : '';
       li.append(title, desc);
-      if (tip.impact) li.appendChild(impact);
+      if (row.impact) li.appendChild(impact);
 
-      const action = Core.tipAction ? Core.tipAction(tip, tipCtx) : null;
+      const action = row.action;
       if (action) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1007,8 +1020,10 @@
     state.conv = bundled.converters;
     state.models = state.engine.listModels();
 
-    $('effort-select').value = session.effort || settings.reasoningEffort;
-    if (!$('effort-select').value) $('effort-select').value = 'standard';
+    // A choice made in this browser session wins, '' (the model's default)
+    // included; otherwise the saved setting. A value the select doesn't offer
+    // reads as '', the model's default.
+    $('effort-select').value = typeof session.effort === 'string' ? session.effort : (settings.reasoningEffort || '');
     refreshQuickGrades();
 
     populateModelSelect();

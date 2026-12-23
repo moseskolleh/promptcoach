@@ -6,7 +6,7 @@ boundary, and the known limitations — in that order, because the most common
 failure mode of "AI footprint" tools is mixing numbers from incompatible
 boundaries.
 
-Last updated: 2026-09-24. Evidence audit: [RESEARCH-2026.md](RESEARCH-2026.md).
+Last updated: 2026-12-23 (OpenAI's December 2026 measurement: §1.1). Evidence audit: [RESEARCH-2026.md](RESEARCH-2026.md).
 
 ---
 
@@ -19,21 +19,85 @@ benchmark backbone (now v6, Nov 2025, 30 models) and adds the wave of
 
 | Source | Per-query figure | Boundary |
 |---|---|---|
+| OpenAI, *Inference Water and Energy Use* (Dec 9, 2026) — **measured**, July 2026 | **0.33 Wh median** (0.25 Wh IT), 2.7 Wh P90, 2.9 Wh mean; on-site water 0.002 / 1.0 / 0.97 mL; grid water (U.S.) 0.91 / 11 / 11 mL; **0.15 g / 1.5 g / 1.5 g CO₂e** (U.S., location-based) | All metered site IT energy incl. idle and spare capacity × PUE, per ChatGPT or Codex query (all its inference requests, multimodal). Excludes training, API traffic, construction, hardware. §1.1 |
 | Google, *Measuring the environmental impact of delivering AI at Google* (arXiv:2508.15734, Aug 2025) | **0.24 Wh, 0.26 mL water, 0.03 gCO₂e** per median Gemini Apps text prompt | Full serving stack (TPU 58% + host 25% + idle 10% + PUE overhead 8%); market-based carbon incl. embodied; on-site water only |
 | OpenAI / S. Altman, *The Gentle Singularity* (Jun 2025) | **0.34 Wh, ~0.32 mL** per average ChatGPT query | Undisclosed |
 | Mistral AI lifecycle analysis of Mistral Large 2 (Jul 2025, ISO 14040/44, peer-reviewed) | **1.14 gCO₂e, 45 mL water** per 400-output-token response | Cradle-to-grave LCA incl. training amortization and embodied hardware |
 | Epoch AI, *How much energy does ChatGPT use?* (Feb 2025) | **~0.3 Wh** typical GPT-4o query; ~2.5 Wh at 10k-token input | Bottom-up FLOP estimate incl. overhead |
-| Oviedo et al. (Microsoft), *Energy use of AI inference* (arXiv:2509.20241; Joule, 2026) | **median 0.34 Wh** (IQR 0.18–0.67) for >200B-param models | Production serving (real batching/utilization/PUE); finds non-production extrapolations overstate 4–20× |
+| Oviedo et al. (Microsoft), *Energy use of AI inference* (arXiv:2509.20241; Joule, 2026) | Preprint: **median 0.34 Wh** (IQR 0.18–0.67) for >200B-param models. Published Joule version, as quoted by OpenAI (2026): **0.31 Wh median, 3.91 Wh** for an extremely long reasoning query | Production serving (real batching/utilization/PUE); finds non-production extrapolations overstate 4–20× |
 | Jegham et al., *How Hungry is AI?* (arXiv:2505.09598, v6 Nov 2025) | 0.42 Wh (GPT-4o short) → **>33 Wh** (o3 / DeepSeek-R1 long); GPT-4.1 nano ≤0.45 Wh even on long prompts | API-side inference estimates × provider PUE/WUE/CIF |
 | URI AI lab / Jegham dashboard (Aug 2025) | GPT-5 medium **reasoning** response ~18.35 Wh avg, up to ~40 Wh | Contested — assumes full reasoning token budgets |
 | Adamska et al., *Green Prompting* (arXiv:2503.10666, Mar 2025) | — | Finds **response length is the dominant energy driver (r ≈ 0.9)**; input length matters far less |
 
-**Convergence:** four independent sources (Google 0.24, Altman 0.34, Epoch
-~0.3, Microsoft/Joule 0.34) put a *typical short text query on an efficient
-frontier stack* at **0.2–0.4 Wh**, while reasoning modes and very long
-contexts run **10–100× higher**. That two-orders-of-magnitude spread —
+**Convergence:** five independent sources (Google 0.24, Altman 0.34, Epoch
+~0.3, Microsoft/Joule 0.31, and now OpenAI's measured 0.33) put a *typical
+query on an efficient frontier stack* at **0.2–0.4 Wh**, while reasoning
+modes and very long contexts run **10–100× higher**: OpenAI's mean query
+(2.9 Wh) is nine times its median. That two-orders-of-magnitude spread —
 driven by model choice, output length, and reasoning budget — is exactly the
 behavioural lever this product coaches on.
+
+### 1.1 OpenAI's December 2026 measurement, and how it is used
+
+OpenAI sampled 0.1% of July 2026 ChatGPT and Codex queries (text, image and
+audio), traced each to the inference engines that served it, and allocated
+each site's metered monthly IT energy to requests in proportion to their
+active tokens (uncached input plus generated tokens, reasoning included; this
+explains 86% of the variance in measured GPU energy). Idle, spare and
+under-repair capacity is spread over the requests a site served; PUE and WUE
+then give total energy and on-site water, and hourly balancing-authority
+factors give grid water and emissions for U.S. sites. The sample covers 27%
+of OpenAI's inference capacity across Google Cloud, Azure and CoreWeave.
+
+It is the first provider measurement of a 2026 fleet, and it is used in two
+ways and deliberately not a third:
+
+1. **Host factors for OpenAI models (used in the estimate).** Ratios of the
+   report's Table 1 means are energy-weighted fleet factors, and they replace
+   Microsoft's corporate Azure averages for the current OpenAI entries
+   (`host_key: openai_fleet` in `grids.json`):
+
+   | Factor | Derivation | Value | Azure figure it replaces |
+   |---|---|---|---|
+   | PUE | 2.9 Wh total / 2.5 Wh IT | **1.16** | 1.12 |
+   | On-site WUE | 0.97 mL / 2.5 Wh IT | **0.39 L/kWh** | 0.30 |
+   | Grid water | midpoint of 11 mL (reservoir evaporation charged to hydropower) and 5.7 mL (none) over 2.9 Wh: 3.79 and 1.97 L/kWh | **2.88 L/kWh** | 2.18 (Mytton) |
+   | Grid carbon | 1.5 g / 2.9 Wh, U.S. sites, location-based, hourly | **0.517 kg/kWh** | 0.353 |
+
+   OpenAI says the true grid-water value lies between its two accountings,
+   hence the midpoint. The emissions mean covers U.S. sites while the energy
+   mean is global, and Table 1 rounds to two figures, so each ratio carries a
+   few percent of error; the medians give 1.32 and 0.455 kg/kWh as a
+   cross-check. Energy itself does not change: a tier-estimated model's
+   energy comes from its tier's reference coefficients, and the host only
+   sets how energy becomes water and carbon. Carbon per request for OpenAI
+   models rises by about 47%, water by about 31%. The 2025 GPT reference
+   entries keep Azure, the host their benchmark points were made on.
+
+2. **Measured context beside every OpenAI estimate (shown, never mixed
+   in).** `measured.js` places an estimate against the fleet's median and
+   90th percentile and says where it sits. The web coach draws both on one
+   log scale; the CLI, MCP server and "Why this number?" drawers carry the
+   same line.
+
+3. **Not energy coefficients.** The report gives no token counts, and a
+   fleet mixing every model, plan and query size cannot price one prompt to
+   one model. Fitting coefficients to it would be inventing the mix.
+
+What it shows about the engine: **the hidden-reasoning ranges run high.**
+For a 100-in / 300-out query the engine puts an always-thinking frontier
+model at 6.9–16.2 Wh, and GPT-6.2 Sol's upper end at 16.2 Wh, while 9 in 10
+of OpenAI's July 2026 queries, Codex agent runs included, used under
+2.7 Wh, and Microsoft's modelled extremely long reasoning query uses
+3.91 Wh. The engine's thinking evidence (§2.5.3) is two 2025 pairs; the
+measurement that would replace it is in
+[REASONING-TOKEN-STUDY.md](REASONING-TOKEN-STUDY.md).
+
+Two more findings worth knowing: mean energy per query fell **27%** from
+March to July 2026 while tokens per query rose (software efficiency), so
+2025 per-token coefficients are likely high for 2026 serving; and one recent
+flagship model's pretraining works out to **2.43 Wh per query** so far, an
+unfinished amortization OpenAI advises against adding to inference.
 
 ---
 
@@ -468,14 +532,19 @@ W_query [L] = E_IT · WUE_site + E_query · WUE_source,   E_IT = E_query / PUE
 
 - `WUE_site` — on-site cooling water (evaporated), per provider disclosure:
   AWS 0.15 L/kWh (2024), Microsoft 0.30 L/kWh (FY2024), Google 1.15 L/kWh
-  (ISO Cat 2 consumptive — the figure used in Google's own Gemini paper).
+  (ISO Cat 2 consumptive — the figure used in Google's own Gemini paper),
+  and for current OpenAI models 0.39 L/kWh measured on OpenAI's own fleet
+  (§1.1).
 - `WUE_source` — water consumed generating the electricity: **2.18 L/kWh**
   US average (Mytton, *npj Clean Water*, 2021; building on Macknick et al.),
-  region-adjusted for China (6.0) and France (2.0).
+  region-adjusted for China (6.0) and France (2.0); for current OpenAI
+  models 2.88 L/kWh from OpenAI's July 2026 measurement (§1.1).
 
 We deliberately include off-site water. This is the core of the public
 critique of Google's "5 drops" figure (Ren et al., 2025): generation water
-usually *exceeds* cooling water. Our numbers are therefore higher than
+usually *exceeds* cooling water. OpenAI's December 2026 report is the first
+provider disclosure to count both, and finds the footprint five to nine
+times larger with grid water included. Our numbers are therefore higher than
 provider marketing but boundary-honest. The "500 mL per conversation" memes
 and the "5 mL" rebuttals are both artifacts of boundary choice — we state
 ours: **operational on-site + off-site generation water**.
@@ -489,7 +558,8 @@ C_query [kgCO₂e] = E_query · CIF · F_embodied
 ```
 
 - `CIF` — location-based grid carbon intensity of the host data center
-  (Azure 0.353, AWS 0.385, Google 0.32 kgCO₂e/kWh per Jegham et al.), with
+  (Azure 0.353, AWS 0.385, Google 0.32 kgCO₂e/kWh per Jegham et al.; OpenAI's
+  own fleet 0.517, measured hourly at its U.S. sites in July 2026, §1.1), with
   user-selectable regional overrides (IEA 2024 world 0.445; Ember 2024 US
   0.384; CAISO 0.23; ERCOT 0.371; PJM 0.398; EU ~0.19; France 0.056;
   Nordics 0.03; China 0.58; India 0.71).
@@ -501,7 +571,9 @@ C_query [kgCO₂e] = E_query · CIF · F_embodied
 We use **location-based** CIF, not market-based. Google's headline
 0.03 gCO₂e/prompt relies on market-based clean-energy purchasing; the
 electron physically consumed still comes from the local grid, and
-location-based accounting is the behaviour-relevant signal.
+location-based accounting is the behaviour-relevant signal. OpenAI reports
+location-based too, and finds market-based figures 89% lower at its Google
+sites.
 ### 4.1 Hosts that borrow another host's figures
 
 Every host's PUE, WUE and CIF come from a document someone read

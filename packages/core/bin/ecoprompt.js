@@ -146,7 +146,8 @@ function runCli(argv = process.argv.slice(2)) {
       ...(explanation.thinkingLine ? [`  • ${explanation.thinkingLine}`] : []),
       `  • ${explanation.infraLine}`,
       ...(explanation.clampLine ? [`  • ${explanation.clampLine}`] : []),
-      ...(explanation.distributionLine ? [`  • ${explanation.distributionLine}`] : [])
+      ...(explanation.distributionLine ? [`  • ${explanation.distributionLine}`] : []),
+      ...(explanation.measuredLine ? [`  • ${explanation.measuredLine}`] : [])
     );
   }
 

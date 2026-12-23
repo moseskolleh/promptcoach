@@ -33,6 +33,15 @@
 }
 
 :root {
+  /* Eco-grade hues: core's GRADE_COLORS (scripts/check-apps.js keeps them
+     equal), the colours of the eco-labels and the toolbar badge. Dark ink on
+     every hue passes WCAG AA (features-stage4.test.js). */
+  --grade-a: #10B981;
+  --grade-b: #84CC16;
+  --grade-c: #F59E0B;
+  --grade-d: #F97316;
+  --grade-e: #EF4444;
+  --grade-ink: #0B1120;
   color-scheme: dark;
   --primary-green: #7CFC00;
   --primary-hover: #9FFF4D;
@@ -476,14 +485,19 @@ body {
   background: var(--text-dim);
 }
 
-.grade-dot[data-grade="A"],
-.grade-dot[data-grade="B"] {
-  background: var(--primary-green);
-}
+[data-grade="A"] { --g-from: var(--grade-a); --g-to: var(--grade-a); }
+[data-grade="B"] { --g-from: var(--grade-b); --g-to: var(--grade-b); }
+[data-grade="C"] { --g-from: var(--grade-c); --g-to: var(--grade-c); }
+[data-grade="D"] { --g-from: var(--grade-d); --g-to: var(--grade-d); }
+[data-grade="E"] { --g-from: var(--grade-e); --g-to: var(--grade-e); }
+[data-grade-high="A"] { --g-to: var(--grade-a); }
+[data-grade-high="B"] { --g-to: var(--grade-b); }
+[data-grade-high="C"] { --g-to: var(--grade-c); }
+[data-grade-high="D"] { --g-to: var(--grade-d); }
+[data-grade-high="E"] { --g-to: var(--grade-e); }
 
-.grade-dot[data-grade="D"],
-.grade-dot[data-grade="E"] {
-  background: var(--text-primary);
+.grade-dot[data-grade] {
+  background: linear-gradient(135deg, var(--g-from), var(--g-to));
 }
 
 .select {
@@ -620,34 +634,13 @@ body {
   white-space: nowrap;
 }
 
-.grade-badge[data-grade="A"],
-.grade-badge[data-grade="B"],
-.check-grade[data-grade="A"],
-.check-grade[data-grade="B"],
-.grade-pill[data-grade="A"],
-.grade-pill[data-grade="B"] {
-  background: var(--primary-soft);
-  color: var(--primary-green);
-  border-color: var(--border-strong);
-}
-
-.grade-badge[data-grade="D"],
-.grade-badge[data-grade="E"],
-.check-grade[data-grade="D"],
-.check-grade[data-grade="E"],
-.grade-pill[data-grade="D"],
-.grade-pill[data-grade="E"] {
-  background: var(--text-primary);
-  color: var(--darker-bg);
-  border-color: var(--text-primary);
-}
-
-.grade-badge[data-span="true"],
-.check-grade[data-span="true"],
-.grade-pill[data-span="true"] {
-  background: var(--darker-bg);
-  color: var(--text-primary);
-  border-color: var(--divider-strong);
+/* Each grade in its hue; a range ("D–E") blends its two ends. */
+.grade-badge[data-grade],
+.check-grade[data-grade],
+.grade-pill[data-grade] {
+  background: linear-gradient(135deg, var(--g-from), var(--g-to));
+  color: var(--grade-ink);
+  border-color: transparent;
 }
 
 .analysis-chips {

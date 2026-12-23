@@ -99,7 +99,7 @@
         <a class="nav-external" href="demo/index.html">Playground <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
       </div>
       <div class="header-actions">
-        <button type="button" class="theme-toggle" id="theme-toggle" data-theme-toggle aria-label="Switch to light theme" aria-pressed="true">
+        <button type="button" class="theme-toggle" id="theme-toggle" data-theme-toggle aria-label="Switch to light theme">
           <span class="theme-icon-moon" aria-hidden="true"><svg class="icon"><use href="#i-moon"/></svg></span>
           <span class="theme-icon-sun" aria-hidden="true"><svg class="icon"><use href="#i-sun"/></svg></span>
         </button>
@@ -134,9 +134,10 @@
         <div>
           <p class="hero-eyebrow">Estimates from published 2025/2026 research · 100% local</p>
           <h1 id="hero-title">Know what your AI really costs — <span class="ca-accent">in units you actually understand.</span></h1>
-          <p class="hero-sub">A typical short prompt uses <strong>0.2–0.4&nbsp;Wh</strong>, while reasoning modes burn
-            <strong>10–100×</strong> more. EcoPrompt Coach turns abstract watt-hours into LED minutes, water drops, and
-            car meters — then coaches you to cut them before hitting send.</p>
+          <p class="hero-sub">OpenAI measured its median ChatGPT query at <strong>0.33&nbsp;Wh</strong> in July 2026 — but the
+            average was <strong>2.9&nbsp;Wh</strong>, because long, reasoning-heavy jobs use many times more. EcoPrompt Coach
+            turns abstract watt-hours into LED minutes, water drops, and car meters — then coaches you to cut them before
+            hitting send.</p>
           <div class="hero-ctas">
             <a class="btn btn-primary btn-lg" href="#coach">Coach a prompt</a>
             <a class="btn btn-secondary btn-lg" href="demo/index.html">Extension playground</a>
@@ -205,23 +206,19 @@
             </div>
 
             <div class="field hidden" id="reasoning-field">
-              <span class="field-label" id="reasoning-label">Reasoning effort</span>
-              <div class="segmented" role="radiogroup" aria-labelledby="reasoning-label" id="reasoning-control">
-                <button type="button" role="radio" aria-checked="false" data-effort="low">Low</button>
-                <button type="button" role="radio" aria-checked="true" data-effort="standard">Standard</button>
-                <button type="button" role="radio" aria-checked="false" data-effort="high">High</button>
-              </div>
+              <span class="field-label" id="reasoning-label">Reasoning effort <span class="label-hint" id="reasoning-default-note"></span></span>
+              <div class="segmented" role="radiogroup" aria-labelledby="reasoning-label" id="reasoning-control"></div>
             </div>
 
             <div class="field">
               <label for="output-slider">Expected answer length
                 <span class="label-hint"><output id="output-slider-value" for="output-slider">300</output> tokens</span>
               </label>
-              <input type="range" id="output-slider" min="0" max="1000" step="1" value="494">
+              <input type="range" id="output-slider" min="0" max="1000" step="1" value="494" aria-describedby="output-ticks">
               <div class="slider-scale" id="output-ticks" role="group" aria-label="Answer length presets">
-                <button type="button" class="slider-tick" data-tokens="80">Short · 80</button>
-                <button type="button" class="slider-tick" data-tokens="300">Medium · 300</button>
-                <button type="button" class="slider-tick" data-tokens="1200">Long · 1,200</button>
+                <button type="button" class="slider-tick" data-tokens="80" aria-pressed="false">Short<span class="visually-hidden">, </span><span class="tick-value">80</span><span class="visually-hidden"> tokens</span></button>
+                <button type="button" class="slider-tick" data-tokens="300" aria-pressed="false">Medium<span class="visually-hidden">, </span><span class="tick-value">300</span><span class="visually-hidden"> tokens</span></button>
+                <button type="button" class="slider-tick" data-tokens="1200" aria-pressed="false">Long<span class="visually-hidden">, </span><span class="tick-value">1,200</span><span class="visually-hidden"> tokens</span></button>
               </div>
             </div>
           </div>
@@ -331,15 +328,39 @@
                   <div class="bar-seg seg-fixed" id="bar-fixed"></div>
                   <div class="bar-seg seg-input" id="bar-input"></div>
                   <div class="bar-seg seg-output" id="bar-output"></div>
+                  <div class="bar-seg seg-thinking" id="bar-thinking"></div>
                 </div>
                 <ul class="breakdown-legend" id="breakdown-legend">
                   <li><span class="dot dot-fixed" aria-hidden="true"></span>Fixed <span id="legend-fixed"></span></li>
                   <li><span class="dot dot-input" aria-hidden="true"></span>Input <span id="legend-input"></span></li>
                   <li><span class="dot dot-output" aria-hidden="true"></span>Output <span id="legend-output"></span></li>
+                  <li class="hidden" id="legend-thinking-item"><span class="dot dot-thinking" aria-hidden="true"></span>Hidden thinking <span id="legend-thinking"></span></li>
                 </ul>
               </div>
 
-              <p class="card-soft rightsize-banner hidden" id="web-rightsize"></p>
+              <section class="measured-card card-soft hidden" id="measured-card" aria-labelledby="measured-title">
+                <div class="measured-head">
+                  <h3 id="measured-title">What the provider measured</h3>
+                  <span class="mono-label" id="measured-period"></span>
+                </div>
+                <p class="measured-headline" id="measured-headline"></p>
+                <div class="measured-scale" id="measured-scale" role="img" aria-label="">
+                  <div class="measured-track">
+                    <span class="measured-band" id="measured-band"></span>
+                    <span class="measured-tick" id="measured-tick-median"><span class="measured-tick-label">median</span></span>
+                    <span class="measured-tick measured-tick-p90 hidden" id="measured-tick-p90"><span class="measured-tick-label">90th pct</span></span>
+                  </div>
+                  <div class="measured-axis" aria-hidden="true"><span>0.01 Wh</span><span>0.1</span><span>1</span><span>10</span><span>100 Wh</span></div>
+                  <p class="measured-legend" aria-hidden="true"><span class="measured-key measured-key-band"></span>this estimate <span class="measured-key measured-key-tick"></span>measured by <span id="measured-legend-who"></span></p>
+                </div>
+                <p class="measured-comparison" id="measured-comparison"></p>
+                <p class="measured-fine"><span id="measured-scope"></span> <a id="measured-link" href="#" target="_blank" rel="noopener noreferrer">Read the report <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a></p>
+              </section>
+
+              <div class="card-soft rightsize-banner hidden" id="web-rightsize">
+                <p id="web-rightsize-text"></p>
+                <button type="button" class="btn btn-secondary btn-sm" id="web-rightsize-btn"></button>
+              </div>
 
               <details class="why-drawer card-soft" id="why-drawer">
                 <summary>
@@ -353,6 +374,7 @@
                   <p class="why-line" id="why-infra"></p>
                   <p class="why-line hidden" id="why-clamp"></p>
                   <p class="why-line hidden" id="why-distribution"></p>
+                  <p class="why-line hidden" id="why-measured"></p>
                   <ul class="why-sources" id="why-sources"></ul>
                 </div>
               </details>
@@ -404,14 +426,18 @@
               Select models <span class="label-hint" id="compare-selection-count">3 / 4 selected</span>
             </span>
             <div class="compare-presets" id="compare-presets" role="group" aria-label="Quick comparison presets">
-              <button type="button" class="preset-pill" data-compare-preset="default">Balanced trio</button>
-              <button type="button" class="preset-pill" data-compare-preset="small-vs-large">Small vs Frontier</button>
-              <button type="button" class="preset-pill" data-compare-preset="thinking">Standard vs Thinking</button>
-              <button type="button" class="preset-pill" data-compare-preset="measured">Measured open weights</button>
+              <button type="button" class="preset-pill" data-compare-preset="default" aria-pressed="false">Balanced trio</button>
+              <button type="button" class="preset-pill" data-compare-preset="small-vs-large" aria-pressed="false">Small vs Frontier</button>
+              <button type="button" class="preset-pill" data-compare-preset="thinking" aria-pressed="false">Always-thinking vs thinking switch</button>
+              <button type="button" class="preset-pill" data-compare-preset="open" aria-pressed="false">Open weights</button>
             </div>
           </div>
 
-          <div class="compare-groups" id="compare-chips" role="group" aria-labelledby="compare-chips-label"></div>
+          <!-- Open on wide screens; on a phone the 28-model picker folds to one line. -->
+          <details class="compare-picker" id="compare-picker">
+            <summary><span class="compare-picker-names" id="compare-picker-names"></span><span class="compare-picker-action">Change models</span></summary>
+            <div class="compare-groups" id="compare-chips" role="group" aria-labelledby="compare-chips-label"></div>
+          </details>
 
           <div class="field-row compare-sliders">
             <div class="field">
@@ -465,21 +491,12 @@
             <select id="explorer-provider"><option value="">All providers</option></select>
           </div>
           <div class="field">
-            <label class="visually-hidden" for="explorer-kind">Filter by model type</label>
-            <select id="explorer-kind">
-              <option value="">All types</option>
-              <option value="standard">Standard</option>
-              <option value="reasoning">Reasoning</option>
-            </select>
+            <label class="visually-hidden" for="explorer-kind">Filter by how the model thinks</label>
+            <select id="explorer-kind"><option value="">Any thinking</option></select>
           </div>
           <div class="field">
-            <label class="visually-hidden" for="explorer-source">Filter by provenance</label>
-            <select id="explorer-source">
-              <option value="">All sources</option>
-              <option value="measured">Measured</option>
-              <option value="estimated">Estimated</option>
-              <option value="anchored">Anchored</option>
-            </select>
+            <label class="visually-hidden" for="explorer-source">Filter by how the figures are made</label>
+            <select id="explorer-source"><option value="">Any estimate</option></select>
           </div>
           <div class="field">
             <label class="visually-hidden" for="explorer-sort">Sort models</label>
@@ -497,9 +514,10 @@
 
         <div class="explorer-grid" id="explorer-grid"></div>
         <p class="explorer-note hidden" id="explorer-no-match">No models match those filters.</p>
-        <p class="explorer-note">Data provenance: <strong>measured</strong> = benchmarked open weights (Jegham et&nbsp;al. 2025 v6);
-          <strong>estimated</strong> = tier/active-parameter range for unmeasured 2026 releases;
-          <strong>anchored</strong> = calibrated against a provider disclosure.</p>
+        <p class="explorer-note">No 2026 model has published per-model benchmarks, so every figure here is an
+          estimate shown as a range: <strong>tier</strong> estimates price a closed model from measured reference models of
+          its class; <strong>parameter</strong> estimates price open weights from their active parameters and weight
+          precision. Where a provider has measured its own fleet, the coach shows that beside the estimate.</p>
       </div>
     </section>
 
@@ -662,30 +680,35 @@
           <article class="card method-card">
             <h3><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg> Energy</h3>
             <p class="formula" aria-label="Energy formula">E = E<sub>fixed</sub> + e<sub>in</sub>·T<sub>in</sub> + e<sub>out</sub>·T<sub>out</sub></p>
-            <p>Each model’s benchmark points (short / medium / long, Jegham et&nbsp;al. 2025) are fitted to a
-              per-token linear model. <strong>Output tokens dominate</strong> — generating text is sequential while reading
-              input is parallel. Halving requested answer length roughly halves energy.</p>
+            <p>Measured reference models (short / medium / long benchmarks, Jegham et&nbsp;al. 2025) are fitted to a
+              per-token linear model. No 2026 model has such benchmarks, so each is <strong>estimated as a range</strong>:
+              closed models from the spread of measured models in their tier, open weights from their active parameters
+              and weight precision. Thinking adds <strong>hidden tokens</strong> at decode cost — for thinking models the
+              largest and least certain part. For the visible answer, <strong>output tokens dominate</strong>: halving the
+              requested length roughly halves it.</p>
           </article>
           <article class="card method-card">
             <h3><svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg> Water</h3>
             <p class="formula" aria-label="Water formula">W = (E / PUE)·WUE<sub>site</sub> + E·WUE<sub>source</sub></p>
             <p>On-site cooling water applies to IT energy; off-site water is evaporated generating the electricity itself —
-              and often exceeds the cooling share. We include <strong>both</strong>, unlike most provider disclosures.</p>
+              and often exceeds the cooling share. We include <strong>both</strong>, as OpenAI’s December 2026 report does;
+              earlier provider disclosures counted only on-site water.</p>
           </article>
           <article class="card method-card">
             <h3><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg> Carbon</h3>
             <p class="formula" aria-label="Carbon formula">C = E · CIF · 1.15</p>
             <p>Energy multiplied by grid carbon intensity (selected region or provider default), with a
               <strong>15% embodied uplift</strong> amortizing chip fabrication and data-center construction — matching
-              Google’s 2025 Gemini disclosure and Mistral’s ISO LCA.</p>
+              Google’s 2025 Gemini disclosure and Mistral’s ISO LCA. For OpenAI models, the grid intensity, PUE and water
+              factors are the ones OpenAI measured for its own fleet.</p>
           </article>
         </div>
 
         <div class="card method-card">
           <h3>EU-style Eco-grades</h3>
-          <p>Bands on per-query energy, anchored so a median 2025 assistant prompt (Google-reported
-            0.24&nbsp;Wh, OpenAI 0.34&nbsp;Wh) lands in Grade A:</p>
-          <div class="table-scroll">
+          <p>Bands on per-query energy, anchored so a median assistant query as the providers measure it (Google
+            0.24&nbsp;Wh in 2025; OpenAI 0.33&nbsp;Wh in July 2026) lands in Grade A:</p>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Eco-grade bands">
             <table class="grade-table">
               <caption class="visually-hidden">Eco-grade bands by per-query energy</caption>
               <thead><tr><th scope="col">Grade</th><th scope="col">Per-query energy</th><th scope="col">Everyday scale</th></tr></thead>
@@ -702,19 +725,47 @@
 
         <div class="card method-card method-limits">
           <h3><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg> Known limitations</h3>
-          <p>Per-query AI footprints carry genuine uncertainty: providers disclose medians rather than distributions, hardware
-            and batching vary, and reasoning-mode budgets span wide bands. We report explicit ranges, widen them when
-            extrapolating, and label every model’s provenance. Treat these numbers as honest order-of-magnitude guidance.</p>
+          <p>Per-query AI footprints carry genuine uncertainty: providers measure their whole fleet, not one model or one
+            prompt; hardware and batching vary; and reasoning-mode budgets span wide bands. We report explicit ranges, widen
+            them when extrapolating, and label every model’s provenance. One known bias: for thinking models our ranges sit
+            above what OpenAI measured — an always-thinking model answering a short question is estimated above the
+            2.7&nbsp;Wh that 9 in 10 of OpenAI’s real queries stayed under. We are measuring hidden reasoning tokens to fix
+            that. Treat these numbers as honest order-of-magnitude guidance.</p>
+        </div>
+
+        <div class="card method-card">
+          <h3>What the providers measured</h3>
+          <p>Per-query figures from the providers’ own fleets. They mix every model and query size a provider served, so we
+            show them <strong>beside</strong> each estimate instead of folding them into it.</p>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="What the providers measured">
+            <table class="grade-table measured-table">
+              <caption class="visually-hidden">Per-query energy, water and carbon measured by AI providers</caption>
+              <thead><tr><th scope="col">Source</th><th scope="col">Energy</th><th scope="col">Water</th><th scope="col">Carbon</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">OpenAI, ChatGPT &amp; Codex<br><span class="table-note">July 2026, measured</span></th>
+                  <td>median 0.33&nbsp;Wh<br>90th pct 2.7&nbsp;Wh · mean 2.9&nbsp;Wh</td>
+                  <td>on-site median 0.002&nbsp;mL, mean 0.97&nbsp;mL<br>grid (U.S.) median 0.91&nbsp;mL, mean 11&nbsp;mL</td>
+                  <td>median 0.15&nbsp;g, mean 1.5&nbsp;g<br><span class="table-note">U.S., location-based</span></td></tr>
+                <tr><th scope="row">Google, Gemini Apps<br><span class="table-note">2025, measured</span></th>
+                  <td>median 0.24&nbsp;Wh</td><td>on-site median 0.26&nbsp;mL</td><td>median 0.03&nbsp;g<br><span class="table-note">market-based</span></td></tr>
+                <tr><th scope="row">Microsoft (Oviedo et&nbsp;al., Joule)<br><span class="table-note">2026, modelled</span></th>
+                  <td>median 0.31&nbsp;Wh<br>extremely long reasoning 3.91&nbsp;Wh</td><td>—</td><td>—</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="table-note">Microsoft’s figures as quoted in OpenAI’s report. None of these includes training: for one
+            recent flagship model OpenAI puts pretraining at 2.43&nbsp;Wh per query so far, and advises against adding it.</p>
         </div>
 
         <div class="card method-card">
           <h3>Primary sources</h3>
           <ul class="sources-list">
+            <li><a href="https://cdn.openai.com/pdf/inference-energy-and-water-use.pdf" target="_blank" rel="noopener">OpenAI 2026 — Inference Water and Energy Use (July 2026 ChatGPT &amp; Codex: 0.33&nbsp;Wh median, 2.9&nbsp;Wh mean)</a></li>
             <li><a href="https://arxiv.org/abs/2505.09598" target="_blank" rel="noopener">Jegham et&nbsp;al. 2025 (v6) — How Hungry is AI? Benchmarking Energy, Water, and Carbon Footprint of LLM Inference</a></li>
             <li><a href="https://arxiv.org/abs/2508.15734" target="_blank" rel="noopener">Google 2025 — Measuring the environmental impact of delivering AI at Google (0.24&nbsp;Wh median Gemini prompt)</a></li>
             <li><a href="https://mistral.ai/news/our-contribution-to-a-global-environmental-standard-for-ai" target="_blank" rel="noopener">Mistral AI 2025 — Lifecycle analysis of Mistral Large 2 (ISO 14040/44)</a></li>
             <li><a href="https://epoch.ai/gradient-updates/how-much-energy-does-chatgpt-use" target="_blank" rel="noopener">Epoch AI 2025 — How much energy does ChatGPT use?</a></li>
-            <li><a href="https://arxiv.org/abs/2509.20241" target="_blank" rel="noopener">Oviedo et&nbsp;al. (Microsoft) / Joule 2026 — Energy Use of AI Inference (0.34&nbsp;Wh production median)</a></li>
+            <li><a href="https://arxiv.org/abs/2509.20241" target="_blank" rel="noopener">Oviedo et&nbsp;al. (Microsoft) / Joule 2026 — Energy Use of AI Inference (0.31&nbsp;Wh modelled median in the published version; the preprint said 0.34&nbsp;Wh)</a></li>
             <li><a href="https://arxiv.org/abs/2503.10666" target="_blank" rel="noopener">Adamska et&nbsp;al. 2025 — Green Prompting (response length is the dominant energy driver)</a></li>
           </ul>
           <p class="method-docs-link">Full mathematical write-up: <a href="https://github.com/moseskolleh/promptcoach/blob/main/docs/METHODOLOGY.md" target="_blank" rel="noopener">docs/METHODOLOGY.md on GitHub</a>.</p>
@@ -755,7 +806,8 @@
   </div>
 
   <!-- Sticky mini grade — follows you while scrolling with an active analysis -->
-  <button type="button" class="sticky-pill hidden" id="sticky-pill" aria-label="Jump back to your prompt's footprint">
+  <button type="button" class="sticky-pill hidden" id="sticky-pill">
+    <span class="visually-hidden">Jump to your prompt's footprint: grade </span>
     <span class="sticky-grade" id="sticky-grade" data-grade="A">A</span>
     <span class="sticky-text" id="sticky-text"></span>
   </button>

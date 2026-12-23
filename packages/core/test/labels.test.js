@@ -119,8 +119,9 @@ test('a floor reads "at least", with no high end', () => {
 test('ranges read in one everyday unit when one fits, and never in fractions of a thing', () => {
   assert.strictEqual(conv.energyRange(8.93, 16.7).primary, '6.9–12.8 minutes of video streaming');
   assert.strictEqual(conv.energyRange(0.05, 0.2).primary, '18–72 seconds of an LED bulb');
-  // Too wide for one unit: both ends in their own.
-  assert.match(conv.energyRange(2, 2000).primary, /^between .+ and .+$/);
+  // Too wide for one unit's comfortable span: still one unit, the largest
+  // whose low end counts at least one, so the two ends can be compared.
+  assert.strictEqual(conv.energyRange(2, 2000).primary, '1.5–1,538 minutes of video streaming');
   // Ends that read the same are one figure.
   assert.strictEqual(conv.waterRange(7, 7.01).primary, conv.water(7).primary);
   const awkward = /^0(?:\.\d+)?\s|\b0\.\d+[ –]/;
@@ -130,6 +131,7 @@ test('ranges read in one everyday unit when one fits, and never in fractions of 
         const rel = conv.forImpact(at(id, tIn, tOut, options));
         for (const dim of ['energy', 'water', 'carbon']) {
           assert.ok(!awkward.test(rel[dim].primary), `${id} ${tIn}/${tOut} ${dim}: ${rel[dim].primary}`);
+          assert.ok(!/^between /.test(rel[dim].primary), `two units: ${id} ${tIn}/${tOut} ${dim}: ${rel[dim].primary}`);
           assert.ok(!/about (under|less than)/.test(rel[dim].primary), rel[dim].primary);
         }
       }
