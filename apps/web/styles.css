@@ -2697,9 +2697,9 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 
 .get-tools li {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
 }
 
 .get-setup {
