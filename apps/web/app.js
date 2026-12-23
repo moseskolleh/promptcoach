@@ -41,6 +41,17 @@
     if (node.textContent !== text) node.textContent = text;
   }
 
+  /**
+   * Scroll an element into view, smoothly unless the reader asked for
+   * reduced motion: CSS scroll-behavior does not reach scrollIntoView's
+   * own behavior option, so every scroll the app starts goes through here.
+   */
+  function scrollToEl(node, opts = {}) {
+    if (!node) return;
+    const reduce = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    node.scrollIntoView({ ...opts, behavior: reduce ? 'auto' : 'smooth' });
+  }
+
   function debounce(fn, ms) {
     let t = null;
     return function (...args) {
@@ -484,7 +495,7 @@
     state.compareIds = [state.modelId, successorId];
     renderCompareChips();
     renderCompare();
-    $('compare').scrollIntoView({ behavior: 'smooth' });
+    scrollToEl($('compare'));
   }
 
   function populateRegionSelect() {
@@ -912,7 +923,7 @@
 
   function initStickyPill() {
     $('sticky-pill').addEventListener('click', () => {
-      $('coach-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scrollToEl($('coach-results'), { block: 'start' });
     });
     if (!('IntersectionObserver' in window)) return;
     // The pill appears whenever the footprint itself is off screen — on a
@@ -1013,7 +1024,7 @@
     syncReasoningControl();
     updateCoach();
     renderCompare();
-    requestAnimationFrame(() => $('coach').scrollIntoView({ behavior: 'smooth' }));
+    requestAnimationFrame(() => scrollToEl($('coach')));
   }
 
   function applySharedLink() {
@@ -1809,7 +1820,7 @@
         syncReasoningControl();
         syncSuccessorBanner();
         updateCoach();
-        $('coach').scrollIntoView({ behavior: 'smooth' });
+        scrollToEl($('coach'));
         showToast(`Coach switched to ${meta.name}`);
       });
 
@@ -1824,7 +1835,7 @@
         if (changed && state.compareIds.includes(meta.id)) {
           showToast(`${meta.name} added to Compare`, {
             label: 'View',
-            onClick: () => $('compare').scrollIntoView({ behavior: 'smooth' })
+            onClick: () => scrollToEl($('compare'))
           });
         }
       });
