@@ -157,8 +157,13 @@
             average was <strong>2.9&nbsp;Wh</strong>: long, reasoning-heavy jobs use many times more. EcoPrompt Coach puts
             a prompt’s footprint in everyday units, like phone charges and drops of water, and helps you cut it before
             you send.</p>
+          <!-- Try it here: the prompt goes to the coach, which grades it. -->
+          <form class="hero-try" id="hero-try" action="#coach" data-needs-engine>
+            <label class="visually-hidden" for="hero-prompt">A prompt to grade</label>
+            <input type="text" id="hero-prompt" placeholder="Paste or type a prompt" autocomplete="off" enterkeyhint="go">
+            <button type="submit" class="btn btn-primary">Grade it</button>
+          </form>
           <div class="hero-ctas">
-            <a class="btn btn-primary btn-lg" href="#coach" data-needs-engine>Coach a prompt</a>
             <a class="btn btn-secondary btn-lg" href="#get-it">Get the extension</a>
             <a class="btn btn-ghost btn-lg" href="https://github.com/moseskolleh/promptcoach" target="_blank" rel="noopener">GitHub <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
           </div>

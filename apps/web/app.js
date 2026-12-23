@@ -1422,10 +1422,25 @@
     // Leaving the page's fields altogether fires no focusin: look again
     // once focus has settled.
     document.addEventListener('focusout', () => setTimeout(syncEditing, 0));
-    // The hero's "Coach a prompt" lands on the prompt, ready to type, once
-    // the page has scrolled there.
-    document.querySelectorAll('.hero-ctas a[href="#coach"]').forEach((a) => {
-      a.addEventListener('click', focusPromptAfterScroll);
+    // The hero's prompt field: a prompt goes to the coach, which grades it;
+    // an empty one lands on the coach's prompt, ready to type.
+    $('hero-try').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = $('hero-prompt').value.trim();
+      if (!text) {
+        scrollToEl($('coach'), { block: 'start' });
+        focusPromptAfterScroll();
+        return;
+      }
+      $('prompt-input').value = text;
+      state.outputTouched = false;
+      updateCoach();
+      $('hero-prompt').value = '';
+      $('hero-prompt').blur();
+      // On a phone the result sits under the inputs, so go straight to it;
+      // elsewhere the coach shows both side by side.
+      const phone = !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+      scrollToEl(phone ? $('coach-results') : $('coach'), { block: 'start' });
     });
     $('sticky-pill').addEventListener('click', () => {
       scrollToEl($('coach-results'), { block: 'start' });

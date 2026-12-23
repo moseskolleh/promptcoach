@@ -1343,9 +1343,17 @@ async function main() {
         await page.evalJs('document.activeElement.blur()');
         await page.waitFor('!document.getElementById("sticky-pill").classList.contains("hidden")');
 
-        // The hero's "Coach a prompt" lands on the prompt, ready to type.
-        await page.evalJs('window.scrollTo(0, 0); document.querySelector(".hero-ctas a[href=\\"#coach\\"]").click()');
+        // The hero's prompt field: empty, it lands on the coach's prompt,
+        // ready to type; with a prompt, the coach grades it.
+        await page.evalJs('window.scrollTo(0, 0); document.getElementById("hero-try").requestSubmit()');
         await page.waitFor('document.activeElement === document.getElementById("prompt-input")', 4000);
+        await page.evalJs(`(() => {
+          window.scrollTo(0, 0);
+          document.getElementById('hero-prompt').value = 'What is 15% of 84.50?';
+          document.getElementById('hero-try').requestSubmit();
+        })()`);
+        await page.waitFor('document.getElementById("prompt-input").value === "What is 15% of 84.50?" && !document.getElementById("results-body").classList.contains("hidden")');
+        assert.strictEqual(await page.evalJs('document.getElementById("hero-prompt").value'), '');
       } finally {
         await page.close();
       }
