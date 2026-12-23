@@ -275,13 +275,20 @@
     return record && record.hostKey === 'openai_fleet' ? 'OpenAI' : null;
   }
 
-  function renderMeasured(impact) {
+  function renderMeasured(impact, ctx) {
     const card = $('measured-card');
-    const ctx = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(impact) : null;
+    const verdict = $('grade-verdict');
     if (!ctx) {
       card.classList.add('hidden');
+      verdict.classList.add('hidden');
       return;
     }
+    // The verdict under the grade row, linking to the card below it.
+    const link = $('grade-verdict-link');
+    clearChildren(link);
+    link.append(ctx.verdict, el('span', 'grade-verdict-arrow', ' ↓'));
+    link.lastChild.setAttribute('aria-hidden', 'true');
+    verdict.classList.remove('hidden');
     const m = ctx.measurement;
     card.classList.remove('hidden');
     $('measured-period').textContent = `${m.shortName} · ${m.period}`;
@@ -289,9 +296,8 @@
     $('measured-headline').textContent = ctx.headline;
     $('measured-comparison').textContent = ctx.comparison;
     $('measured-scope').textContent = `Fleet-wide: ${m.scope} ${m.boundary.split('. ').slice(-2).join('. ')}`;
-    const link = $('measured-link');
     const src = m.sources.find((s) => s.status === 'fetched') || m.sources[0];
-    link.href = src.url;
+    $('measured-link').href = src.url;
 
     const band = $('measured-band');
     const lowPct = scalePct(ctx.lowWh);
@@ -991,7 +997,7 @@
       $('why-drawer').classList.add('hidden');
     }
 
-    renderMeasured(impact);
+    renderMeasured(impact, measured);
     renderTips(analysis);
     updateStickyPill();
     $('coach-live-summary').textContent =

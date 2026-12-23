@@ -864,11 +864,14 @@ async function main() {
           const p90Shown = !document.getElementById('measured-tick-p90').classList.contains('hidden');
           const whyMeasured = document.getElementById('why-measured').textContent;
           const carbon = document.getElementById('carbon-detail').textContent;
+          const verdictLink = document.getElementById('grade-verdict-link');
+          const verdict = { text: verdictLink.textContent, href: verdictLink.getAttribute('href') };
+          const cardFirst = !!(card.compareDocumentPosition(document.querySelector('.metric-cards')) & Node.DOCUMENT_POSITION_FOLLOWING);
           const sel = document.getElementById('model-select');
           sel.value = 'claude-sonnet-5-6';
           sel.dispatchEvent(new Event('change', { bubbles: true }));
-          const hiddenForClaude = card.classList.contains('hidden');
-          return { shown, headline, band, p90Shown, whyMeasured, carbon, hiddenForClaude };
+          const hiddenForClaude = card.classList.contains('hidden') && document.getElementById('grade-verdict').classList.contains('hidden');
+          return { shown, headline, band, p90Shown, whyMeasured, carbon, verdict, cardFirst, hiddenForClaude };
         })()`);
         assert.strictEqual(measured.shown, true);
         assert.match(measured.headline, /OpenAI measured its own ChatGPT and Codex queries \(July 2026\): median 0\.33 Wh/);
@@ -876,6 +879,11 @@ async function main() {
         assert.strictEqual(measured.p90Shown, true);
         assert.match(measured.whyMeasured, /OpenAI measured/);
         assert.match(measured.carbon, /OpenAI measured for its own fleet/);
+        // Its verdict sits under the grade and links to the card, which comes
+        // before the metric cards.
+        assert.match(measured.verdict.text, /^OpenAI's measured median: 0\.33 Wh · /);
+        assert.strictEqual(measured.verdict.href, '#measured-card');
+        assert.strictEqual(measured.cardFirst, true);
         assert.strictEqual(measured.hiddenForClaude, true);
 
         // One effort rule: a prompt saved with an explicit thinking level on a

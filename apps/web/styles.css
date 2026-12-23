@@ -1524,6 +1524,27 @@ button.grade-badge {
   color: var(--text-secondary);
 }
 
+/* The provider's measured median, one line under the grade row. */
+.grade-verdict {
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.grade-verdict a {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.grade-verdict a:hover {
+  text-decoration-color: currentColor;
+}
+
+.grade-verdict-arrow {
+  color: var(--primary-green);
+}
+
 /* What the grades mean (opened from the badge). */
 .grade-explain {
   display: grid;

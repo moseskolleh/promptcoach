@@ -314,6 +314,29 @@
                 <p class="grade-explain-foot"><span id="grade-explain-span"></span> <a href="#methodology">How we estimate</a></p>
               </div>
 
+              <!-- The provider's measured median beside the estimate, in one
+                   line (core measuredContext().verdict), then its card. -->
+              <p class="grade-verdict hidden" id="grade-verdict"><a href="#measured-card" id="grade-verdict-link"></a></p>
+
+              <section class="measured-card card-soft hidden" id="measured-card" aria-labelledby="measured-title">
+                <div class="measured-head">
+                  <h3 id="measured-title">What the provider measured</h3>
+                  <span class="mono-label" id="measured-period"></span>
+                </div>
+                <p class="measured-headline" id="measured-headline"></p>
+                <div class="measured-scale" id="measured-scale" role="img" aria-label="">
+                  <div class="measured-track">
+                    <span class="measured-band" id="measured-band"></span>
+                    <span class="measured-tick" id="measured-tick-median"><span class="measured-tick-label">median</span></span>
+                    <span class="measured-tick measured-tick-p90 hidden" id="measured-tick-p90"><span class="measured-tick-label">90th pct</span></span>
+                  </div>
+                  <div class="measured-axis" aria-hidden="true"><span>0.01 Wh</span><span>0.1</span><span>1</span><span>10</span><span>100 Wh</span></div>
+                  <p class="measured-legend" aria-hidden="true"><span class="measured-key measured-key-band"></span>this estimate <span class="measured-key measured-key-tick"></span>measured by <span id="measured-legend-who"></span></p>
+                </div>
+                <p class="measured-comparison" id="measured-comparison"></p>
+                <p class="measured-fine"><span id="measured-scope"></span> <a id="measured-link" href="#" target="_blank" rel="noopener noreferrer">Read the report <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a></p>
+              </section>
+
               <div class="metric-cards">
                 <div class="metric-card metric-energy">
                   <div class="metric-head">
@@ -362,25 +385,6 @@
                   <li class="hidden" id="legend-thinking-item"><span class="dot dot-thinking" aria-hidden="true"></span>Hidden thinking <span id="legend-thinking"></span></li>
                 </ul>
               </div>
-
-              <section class="measured-card card-soft hidden" id="measured-card" aria-labelledby="measured-title">
-                <div class="measured-head">
-                  <h3 id="measured-title">What the provider measured</h3>
-                  <span class="mono-label" id="measured-period"></span>
-                </div>
-                <p class="measured-headline" id="measured-headline"></p>
-                <div class="measured-scale" id="measured-scale" role="img" aria-label="">
-                  <div class="measured-track">
-                    <span class="measured-band" id="measured-band"></span>
-                    <span class="measured-tick" id="measured-tick-median"><span class="measured-tick-label">median</span></span>
-                    <span class="measured-tick measured-tick-p90 hidden" id="measured-tick-p90"><span class="measured-tick-label">90th pct</span></span>
-                  </div>
-                  <div class="measured-axis" aria-hidden="true"><span>0.01 Wh</span><span>0.1</span><span>1</span><span>10</span><span>100 Wh</span></div>
-                  <p class="measured-legend" aria-hidden="true"><span class="measured-key measured-key-band"></span>this estimate <span class="measured-key measured-key-tick"></span>measured by <span id="measured-legend-who"></span></p>
-                </div>
-                <p class="measured-comparison" id="measured-comparison"></p>
-                <p class="measured-fine"><span id="measured-scope"></span> <a id="measured-link" href="#" target="_blank" rel="noopener noreferrer">Read the report <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a></p>
-              </section>
 
               <div class="card-soft rightsize-banner hidden" id="web-rightsize">
                 <p id="web-rightsize-text"></p>
