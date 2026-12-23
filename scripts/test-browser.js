@@ -1168,15 +1168,16 @@ async function main() {
 
         const heatPrompt = await page.evalJs('document.getElementById("prompt-input").value');
         // "Compare with <successor>" says Compare no longer follows the
-        // coach; Back to a shared link already opened doesn't put its
-        // prompt back over the user's edits.
+        // coach; an opened shared link becomes #coach, so Back doesn't put
+        // its prompt over the user's edits, and opening it again does.
+        const shareLink = '#share?p=' + encodeURIComponent('Please explain photosynthesis') + '&m=claude-opus-5-5';
         const shareBack = await page.evalJs(`new Promise((resolve) => {
           const input = document.getElementById('prompt-input');
           const sel = document.getElementById('model-select');
           const edited = 'My own edited prompt about tides and the moon';
-          location.hash = '#share?p=' + encodeURIComponent('Please explain photosynthesis') + '&m=claude-opus-5-5';
+          location.hash = ${JSON.stringify(shareLink)};
           setTimeout(() => {
-            const out = { opened: input.value, model: sel.value };
+            const out = { opened: input.value, model: sel.value, openedHash: location.hash };
             const succ = document.getElementById('successor-compare-btn');
             out.successorShown = !document.getElementById('successor-banner').classList.contains('hidden') && !succ.classList.contains('hidden');
             if (out.successorShown) {
@@ -1200,11 +1201,18 @@ async function main() {
         })`);
         assert.strictEqual(shareBack.opened, 'Please explain photosynthesis');
         assert.strictEqual(shareBack.model, 'claude-opus-5-5');
+        assert.strictEqual(shareBack.openedHash, '#coach');
         assert.ok(shareBack.successorShown, 'an older model offers its successor');
         assert.notStrictEqual(shareBack.status, 'Synced with Coach prompt');
         assert.strictEqual(shareBack.resetShown, true);
-        assert.ok(shareBack.hash.startsWith('#share?'), shareBack.hash);
-        assert.strictEqual(shareBack.kept, true, 'Back to the opened link keeps the edited prompt');
+        assert.strictEqual(shareBack.hash, '#coach');
+        assert.strictEqual(shareBack.kept, true, 'Back keeps the edited prompt');
+        // Opening the same link again (pasting it in this tab) opens it.
+        const reopened = await page.evalJs(`new Promise((resolve) => {
+          location.hash = ${JSON.stringify(shareLink)};
+          setTimeout(() => resolve({ prompt: document.getElementById('prompt-input').value, model: document.getElementById('model-select').value }), 400);
+        })`);
+        assert.deepStrictEqual(reopened, { prompt: 'Please explain photosynthesis', model: 'claude-opus-5-5' });
         // Back to the heat pump prompt at High, which the next checks use.
         await page.evalJs(`(() => {
           const sel = document.getElementById('model-select');

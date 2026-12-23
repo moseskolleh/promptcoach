@@ -1583,23 +1583,24 @@
     requestAnimationFrame(() => scrollToEl($('coach')));
   }
 
-  // The #share? link last opened. Coming Back to it (after the save toast's
-  // View, or a nav link) must not put its prompt back over the user's edits.
-  let openedShareHash = null;
-
-  function applySharedLink({ fromHashChange = false } = {}) {
+  function applySharedLink() {
     if (location.hash.startsWith('#share?')) {
-      if (fromHashChange && location.hash === openedShareHash) return false;
       const params = new URLSearchParams(location.hash.slice('#share?'.length));
       const p = params.get('p');
       if (!p) return false;
-      openedShareHash = location.hash;
       openInCoach(p, {
         modelId: params.get('m'),
         region: params.get('r'),
         effort: params.get('e'),
         outTokens: Number(params.get('o'))
       });
+      // Once opened, the link becomes #coach, as a shared text does below:
+      // Back (after the save toast's View, or a nav link) then never puts
+      // its prompt over the user's edits, and opening the same link again
+      // is a real change of address that opens it again.
+      if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(null, '', location.pathname + location.search + '#coach');
+      }
       return true;
     }
     // PWA Web Share Target intake (PLAN.md Step 38): ?text=…&title=…&url=…
@@ -3576,7 +3577,7 @@
     registerServiceWorker();
     $('retry-load').addEventListener('click', boot);
     window.addEventListener('hashchange', () => {
-      if (state.engine) applySharedLink({ fromHashChange: true });
+      if (state.engine) applySharedLink();
     });
     boot();
   }
