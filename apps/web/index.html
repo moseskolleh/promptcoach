@@ -496,12 +496,19 @@
           <details class="compare-picker" id="compare-picker">
             <summary><span class="compare-picker-names" id="compare-picker-names"></span><span class="compare-picker-action">Change models</span></summary>
             <div class="compare-picker-body">
+              <!-- The models chosen, first, each a tap to remove; then the search over a scroll box of every model, so an open picker stays about half a screen tall. -->
+              <div class="compare-selected" id="compare-selected" role="group" aria-label="Chosen models"></div>
               <div class="field compare-search-field">
                 <label class="visually-hidden" for="compare-search">Find a model to compare</label>
                 <input type="search" id="compare-search" placeholder="Find a model or provider…" autocomplete="off">
               </div>
-              <div class="compare-groups" id="compare-chips" role="group" aria-labelledby="compare-chips-label"></div>
-              <p class="explorer-note hidden" id="compare-no-match">No models match that search.</p>
+              <div class="compare-groups-scroll" id="compare-groups-scroll">
+                <div class="compare-groups" id="compare-chips" role="group" aria-labelledby="compare-chips-label"></div>
+                <p class="explorer-note hidden" id="compare-no-match">No models match that search.</p>
+              </div>
+              <div class="compare-picker-foot">
+                <button type="button" class="btn btn-primary btn-sm" id="compare-picker-done">Done</button>
+              </div>
             </div>
           </details>
 

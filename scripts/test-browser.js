@@ -1469,6 +1469,30 @@ async function main() {
         })()`);
         await page.waitFor('[...document.querySelectorAll("#compare-chips .chip")].filter((c) => !c.classList.contains("hidden")).length === 1');
         await page.evalJs('document.querySelector("#compare-chips .chip:not(.hidden)").click()');
+        // The open picker: the chosen models first, each a tap to remove;
+        // every model in a box about half a screen tall; "Done" folds it.
+        await page.evalJs(`(() => {
+          const search = document.getElementById('compare-search');
+          search.value = '';
+          search.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('[...document.querySelectorAll("#compare-chips .chip")].every((c) => !c.classList.contains("hidden"))');
+        const picker = await page.evalJs(`(() => {
+          const box = document.getElementById('compare-groups-scroll');
+          return {
+            chosen: [...document.querySelectorAll('#compare-selected .chip')].map((c) => c.dataset.modelId),
+            ids: [...document.querySelectorAll('#compare-chips .chip[aria-pressed="true"]')].map((c) => c.dataset.modelId),
+            boxHeight: box.getBoundingClientRect().height,
+            scrolls: box.scrollHeight > box.clientHeight,
+            viewport: window.innerHeight
+          };
+        })()`);
+        assert.deepStrictEqual(picker.chosen.slice().sort(), picker.ids.slice().sort());
+        assert.ok(picker.chosen.includes('gemini-helium'));
+        assert.ok(picker.scrolls, 'every model, in a scroll box');
+        assert.ok(picker.boxHeight <= picker.viewport * 0.5 + 1, `${picker.boxHeight}px of ${picker.viewport}`);
+        await page.evalJs('document.getElementById("compare-picker-done").click()');
+        assert.strictEqual(await page.evalJs('document.getElementById("compare-picker").open'), false);
         await page.evalJs(`(() => {
           const sel = document.getElementById('model-select');
           sel.value = 'gpt-6.2-sol';

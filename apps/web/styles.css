@@ -2262,6 +2262,44 @@ button.info-chip[aria-expanded="true"] {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  margin-bottom: 12px;
+}
+
+/* Every model in a box about half a screen tall, so an open picker never
+   pushes the results screens away; the search sits above it. */
+.compare-groups-scroll {
+  max-height: min(50vh, 440px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-md);
+}
+
+.compare-selected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.compare-selected-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-right: 2px;
+}
+
+.chip-remove {
+  color: inherit;
+  font-weight: 700;
+}
+
+.compare-picker-foot {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .compare-search-field input {

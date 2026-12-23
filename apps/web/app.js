@@ -1862,6 +1862,7 @@
     $('compare-picker-names').textContent = state.compareIds
       .map((id) => (state.engine.getModel(id) || { name: id }).name)
       .join(' · ');
+    renderCompareSelected();
     $('compare-chips').querySelectorAll('.chip').forEach((chip) => {
       chip.setAttribute('aria-pressed', String(state.compareIds.includes(chip.dataset.modelId)));
     });
@@ -1909,6 +1910,48 @@
     }
     syncCompareChipStates();
     filterCompareChips();
+  }
+
+  // The chosen models at the top of the open picker, each a tap to remove,
+  // so they needn't be found among every provider's.
+  function renderCompareSelected() {
+    const wrap = $('compare-selected');
+    const focusedId = wrap.contains(document.activeElement) ? document.activeElement.dataset.modelId : null;
+    clearChildren(wrap);
+    wrap.appendChild(el('span', 'compare-selected-label', 'Chosen'));
+    for (const id of state.compareIds) {
+      const m = state.engine.getModel(id) || { name: id };
+      const chip = el('button', 'chip');
+      chip.type = 'button';
+      chip.dataset.modelId = id;
+      chip.setAttribute('aria-label', `Remove ${m.name}`);
+      const impact = shortQueryImpact(id);
+      const dot = el('span', 'chip-grade-dot');
+      if (impact) dot.dataset.grade = impact.grade.grade;
+      const x = el('span', 'chip-remove', '×');
+      x.setAttribute('aria-hidden', 'true');
+      chip.append(dot, document.createTextNode(m.name), x);
+      chip.addEventListener('click', () => {
+        if (!toggleCompareModel(id)) return;
+        // Focus stays in the row after the chip it was on goes.
+        const next = wrap.querySelector('button');
+        if (next) next.focus();
+      });
+      wrap.appendChild(chip);
+    }
+    if (focusedId) {
+      const again = wrap.querySelector(`button[data-model-id="${CSS.escape(focusedId)}"]`);
+      if (again) again.focus();
+    }
+  }
+
+  // "Done": fold the picker and bring the results into view, with focus on
+  // the picker's summary so the keyboard stays where the user was.
+  function closeComparePicker() {
+    const picker = $('compare-picker');
+    picker.open = false;
+    picker.querySelector('summary').focus({ preventScroll: true });
+    scrollToEl($('compare-results'), { block: 'start' });
   }
 
   // The picker's search: chips whose model or provider matches, and the
@@ -2253,6 +2296,7 @@
     // summary of names are enough to change them, and the results stay in view.
     $('compare-picker').open = state.compareIds.length < 2;
     $('compare-search').addEventListener('input', debounce(filterCompareChips, 100));
+    $('compare-picker-done').addEventListener('click', closeComparePicker);
     renderCompareChips();
     syncCompareSliders();
     syncCompareContextBar();
