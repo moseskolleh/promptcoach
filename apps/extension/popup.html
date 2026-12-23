@@ -72,10 +72,7 @@
           <select id="model-select" class="select" aria-label="Model"></select>
         </div>
         <select id="effort-select" class="select select-effort hidden" aria-label="Reasoning effort">
-          <option value="" selected>Model's default effort</option>
-          <option value="low">Low effort</option>
-          <option value="standard">Standard effort</option>
-          <option value="high">High effort</option>
+          <option value="" selected>Default effort</option>
         </select>
       </div>
 
@@ -186,6 +183,7 @@
       <label class="visually-hidden" for="compare-search">Find a model to compare</label>
       <input type="search" class="compare-search" id="compare-search" placeholder="Find a model or provider…" autocomplete="off">
       <div class="model-checklist card" id="model-checklist"></div>
+      <p class="compare-no-match hidden" id="compare-no-match" role="status">No models match that search.</p>
 
       <div class="savings-banner hidden" id="savings-banner"></div>
 

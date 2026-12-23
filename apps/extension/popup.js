@@ -182,26 +182,55 @@
   }
 
   /**
-   * The effort select's first option is "the model's default": name the
-   * level that means for this model, in its provider's words, as the web
-   * coach does ("Default (Medium)").
+   * The effort select for a model, in the levels and words the web coach's
+   * segments use (core effortOptions). The first option, '' (no pick), is
+   * the model's default level ("Instant · default"), or Auto for a model
+   * that decides for itself whether to think ("Auto (up to Medium)"): that
+   * state is not the same as picking Medium. The other levels follow, in
+   * the provider's words. The kept choice goes through core effortFor, so a
+   * level the model doesn't offer, or its default, reads as no pick.
+   * Returns true when the choice changed.
    */
-  function syncEffortDefaultLabel(modelId) {
-    const first = $('effort-select').options[0];
-    if (!first || first.value !== '') return;
-    const record = state.engine.getModel(modelId);
-    const def = record && Core.effortOptions ? Core.effortOptions(record).find((o) => o.isDefault) : null;
-    first.textContent = def ? `Default (${def.label})` : "Model's default effort";
+  function syncEffortOptions(modelId, wanted = $('effort-select').value) {
+    const select = $('effort-select');
+    const before = select.value;
+    const model = state.engine.getModel(modelId);
+    const options = model ? Core.effortOptions(model) : [];
+    const decides = !!(model && model.thinking === 'optional' && !model.defaultEffort);
+    const def = options.find((o) => o.isDefault);
+    const text = (o) => (o.level === 'none' ? (o.label === 'Off' ? 'Thinking off' : o.label) : `${o.label} effort`);
+    select.textContent = '';
+    const add = (value, label) => {
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = label;
+      select.appendChild(opt);
+    };
+    if (decides) add('', `Auto (up to ${def ? def.label : 'Medium'})`);
+    else add('', def ? `${text(def)} · default` : 'Default effort');
+    for (const o of options) if (decides || !o.isDefault) add(o.level, text(o));
+    select.title = decides
+      ? `Auto: ${model.name} decides whether to think${def ? `, up to ${def.label}` : ''}. Pick a level to price only that level.`
+      : 'Reasoning effort';
+    select.value = model ? (Core.effortFor(model, wanted) || '') : '';
+    return select.value !== before;
   }
 
   function onModelChange() {
     const id = $('model-select').value;
     const model = state.models.find((m) => m.id === id);
+    // A level the new model doesn't offer falls back to its default; the
+    // quick grades price every model at the choice, so they follow it.
+    if (syncEffortOptions(id)) {
+      refreshQuickGrades();
+      populateModelSelect();
+      $('model-select').value = id;
+      populateChecklist();
+    }
     const desc = state.modelDescs[id];
     setGradeAttrs($('model-grade-dot'), desc);
     $('model-grade-dot').title = desc ? `${desc.gradeLabel} for a typical short query` : '';
     $('effort-select').classList.toggle('hidden', !(model && model.isReasoning));
-    syncEffortDefaultLabel(id);
     renderCoach();
     saveSession();
   }
@@ -425,9 +454,11 @@
       li.append(title, desc);
       if (row.impact) li.appendChild(impact);
 
-      // An effort the popup's select can't show is advice only.
+      // An effort the model doesn't offer is advice only; its default is
+      // the select's first option (core effortFor).
       const effortSelect = $('effort-select');
-      const canPick = (level) => [...effortSelect.options].some((o) => o.value === level);
+      const tipModel = state.engine.getModel($('model-select').value);
+      const canPick = (level) => Core.effortOptions(tipModel).some((o) => o.level === level);
       const action = row.action && (row.action.kind !== 'effort' || canPick(row.action.targetEffort)) ? row.action : null;
       if (action) {
         const btn = document.createElement('button');
@@ -442,7 +473,7 @@
           } else if (action.kind === 'text') {
             applyPopupPromptEdit(action.apply(state.prompt), action.toast);
           } else if (action.kind === 'effort') {
-            effortSelect.value = action.targetEffort;
+            effortSelect.value = Core.effortFor(tipModel, action.targetEffort) || '';
             effortSelect.dispatchEvent(new Event('change'));
           }
         });
@@ -536,6 +567,7 @@
     const q = $('compare-search').value.trim().toLowerCase();
     let label = null;
     let labelHasRow = false;
+    let anyRow = false;
     const closeGroup = () => {
       if (label) label.classList.toggle('hidden', !labelHasRow);
     };
@@ -548,9 +580,13 @@
         const hit = !q || node.dataset.find.includes(q);
         node.classList.toggle('hidden', !hit);
         if (hit) labelHasRow = true;
+        if (hit) anyRow = true;
       }
     }
     closeGroup();
+    // Say so when nothing matches, as the web picker does.
+    $('compare-no-match').classList.toggle('hidden', anyRow);
+    $('model-checklist').classList.toggle('hidden', !anyRow);
   }
 
   function onCheckChange(box) {
@@ -1112,17 +1148,18 @@
     state.models = state.engine.listModels();
 
     // A choice made in this browser session wins, '' (the model's default)
-    // included; otherwise the saved setting. A value the select doesn't offer
-    // reads as '', the model's default.
-    $('effort-select').value = typeof session.effort === 'string' ? session.effort : (settings.reasoningEffort || '');
+    // included; otherwise the saved setting. A level the model doesn't
+    // offer reads as '', the model's default (syncEffortOptions).
+    const modelSelect = $('model-select');
+    const wanted = state.engine.migrateModelId(session.modelId || settings.defaultModel).modelId;
+    const startModel = state.models.some((m) => m.id === wanted) ? wanted : state.models[0].id;
+    syncEffortOptions(startModel, typeof session.effort === 'string' ? session.effort : (settings.reasoningEffort || ''));
     refreshQuickGrades();
 
     populateModelSelect();
     populateChecklist();
 
-    const modelSelect = $('model-select');
-    const wanted = state.engine.migrateModelId(session.modelId || settings.defaultModel).modelId;
-    if (state.models.some((m) => m.id === wanted)) modelSelect.value = wanted;
+    modelSelect.value = startModel;
     if (session.prompt) {
       state.prompt = session.prompt;
       $('prompt-input').value = session.prompt;
