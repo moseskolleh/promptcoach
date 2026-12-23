@@ -234,6 +234,10 @@
     referenceImpactCache.clear();
     state.engine = engine;
     state.conv = converters;
+    // A load that failed first and worked on "Try again" read no default
+    // model when the page started (the bundle was missing then): start on
+    // the same model a normal load does, not on the first in the list.
+    if (!state.modelId || !engine.getModel(state.modelId)) state.modelId = EcoPromptCore.DEFAULT_MODEL_ID;
   }
 
   function providerAnchor(modelId) {

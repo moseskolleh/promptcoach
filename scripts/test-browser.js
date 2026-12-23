@@ -790,6 +790,8 @@ async function main() {
           await broken.evalJs('document.getElementById("retry-load").click()');
           await broken.waitFor('document.getElementById("model-select").options.length > 10 && !document.documentElement.classList.contains("engine-missing")');
           assert.strictEqual(await broken.evalJs('document.getElementById("app-error").classList.contains("hidden")'), true);
+          // It starts where a normal load does: on the default model.
+          assert.strictEqual(await broken.evalJs('document.getElementById("model-select").value'), core.DEFAULT_MODEL_ID);
         } finally {
           await broken.close();
         }
