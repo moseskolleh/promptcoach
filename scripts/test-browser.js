@@ -167,7 +167,26 @@ function startStaticServer() {
   });
 }
 
-async function launchChrome(chromeBin) {
+// A cold Chrome on a shared CI runner can take well over 10 s to open its
+// DevTools port (seen on GitHub's Node 22 runner, 2026-12-23, with nothing on
+// stderr). Wait 30 s, and start a fresh Chrome once before giving up.
+const CHROME_START_MS = 30000;
+const CHROME_START_TRIES = 2;
+
+async function startChrome(chromeBin) {
+  let lastError;
+  for (let attempt = 1; attempt <= CHROME_START_TRIES; attempt++) {
+    try {
+      return await startChromeOnce(chromeBin);
+    } catch (e) {
+      lastError = e;
+      if (attempt < CHROME_START_TRIES) console.warn(`Chrome did not start (attempt ${attempt}); retrying: ${e.message.split('\n')[0]}`);
+    }
+  }
+  throw lastError;
+}
+
+async function startChromeOnce(chromeBin) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecoprompt-cdp-'));
   const proc = spawn(chromeBin, [
     '--headless=new',
@@ -182,7 +201,11 @@ async function launchChrome(chromeBin) {
 
   const wsUrl = await new Promise((resolve, reject) => {
     let stderr = '';
-    const timer = setTimeout(() => reject(new Error(`Timed out waiting for Chrome DevTools:\n${stderr}`)), 10000);
+    const timer = setTimeout(() => {
+      proc.once('exit', () => fs.rmSync(userDataDir, { recursive: true, force: true }));
+      proc.kill('SIGKILL');
+      reject(new Error(`Timed out after ${CHROME_START_MS / 1000} s waiting for Chrome DevTools:\n${stderr}`));
+    }, CHROME_START_MS);
     proc.stderr.on('data', (d) => {
       stderr += d.toString('utf8');
       const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(stderr);
@@ -196,7 +219,11 @@ async function launchChrome(chromeBin) {
       reject(new Error(`Chrome exited early (${code}):\n${stderr}`));
     });
   });
+  return { proc, wsUrl, userDataDir };
+}
 
+async function launchChrome(chromeBin) {
+  const { proc, wsUrl, userDataDir } = await startChrome(chromeBin);
   const ws = await connectWs(wsUrl);
   let nextId = 1;
   const pending = new Map();
