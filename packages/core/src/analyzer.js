@@ -783,6 +783,29 @@ function estimateOutputTokens(taskType, inputTokens, budget = null) {
   };
 }
 
+// What a model would write for a query the offline solver answers (a unit
+// conversion, a sum, a clock): one short line, not a task-sized answer, so
+// the "if you asked a model" figure beside the 0 Wh answer isn't inflated.
+const INSTANT_ANSWER_TOKENS = 20;
+
+/** instant.js, looked up when first used: a sibling module in Node, later in the browser bundle. */
+function instantSolver() {
+  const mod = typeof module !== 'undefined' && module.exports ? require('./instant.js') : globalThis.EcoPromptCore;
+  return mod && typeof mod.solveInstantQuery === 'function' ? mod.solveInstantQuery : null;
+}
+
+/** estimateOutputTokens's shape for a query the offline solver answers. */
+function instantOutputEstimate() {
+  return {
+    estimated: INSTANT_ANSWER_TOKENS,
+    min: Math.round(INSTANT_ANSWER_TOKENS * 0.5),
+    max: Math.round(INSTANT_ANSWER_TOKENS * 1.5),
+    baseline: INSTANT_ANSWER_TOKENS,
+    budgeted: false,
+    instant: true
+  };
+}
+
 const MODEL_RECOMMENDATIONS = {
   IMAGE_GENERATION: 'Use a dedicated image model and reuse good prompts — regeneration is the hidden cost.',
   TEXT_SUMMARIZATION: 'A small model (Gemini 3.5 Flash-Lite, GPT-6 Luna, Claude Haiku 5.5) summarizes just as well.',
@@ -926,7 +949,10 @@ function analyzePrompt(text) {
     politeWords.totalTokensSaved = Math.max(1, Math.min(tokens - 1, measured));
   }
   const outputBudget = detectOutputBudget(ctx);
-  const outputEstimate = estimateOutputTokens(taskType.type, tokens, outputBudget);
+  const solve = instantSolver();
+  const outputEstimate = solve && solve(text)
+    ? instantOutputEstimate()
+    : estimateOutputTokens(taskType.type, tokens, outputBudget);
   const tips = getOptimizationTips(politeWords, taskType, tokens, ctx, outputBudget);
   return {
     originalText: text,
@@ -958,7 +984,8 @@ const AnalyzerModule = {
   analyzePrompt,
   TASK_TYPES,
   POLITE_PHRASES,
-  ANALYZER_STATS
+  ANALYZER_STATS,
+  INSTANT_ANSWER_TOKENS
 };
 
 if (typeof globalThis !== 'undefined') {

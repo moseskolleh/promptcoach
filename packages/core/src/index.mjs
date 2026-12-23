@@ -42,6 +42,7 @@ export const {
   TASK_TYPES,
   POLITE_PHRASES,
   ANALYZER_STATS,
+  INSTANT_ANSWER_TOKENS,
   createConverters,
   GRADE_COLORS,
   GRADE_DOTS,

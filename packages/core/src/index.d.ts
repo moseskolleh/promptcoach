@@ -530,6 +530,8 @@ export interface OutputEstimate {
   /** What the task type alone would predict, before any budget. */
   baseline: number;
   budgeted: boolean;
+  /** Set when the offline solver answers the query (solveInstantQuery): a short answer, INSTANT_ANSWER_TOKENS. */
+  instant?: true;
 }
 
 export type TipKind =
@@ -591,6 +593,8 @@ export function detectOutputBudget(input: string | PromptContext): OutputBudget 
 export function maskProtectedSpans(text: string): string;
 /** How many protected-span scans have run, for the one-scan test. */
 export const ANALYZER_STATS: { spanScans: number };
+/** Output tokens a model would write for a query the offline solver answers: one short line. */
+export const INSTANT_ANSWER_TOKENS: number;
 export function estimateOutputTokens(taskType: TaskType | string, inputTokens: number, budget?: OutputBudget | null): OutputEstimate;
 export function getOptimizationTips(
   politeWords: PoliteWords,
