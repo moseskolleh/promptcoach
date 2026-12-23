@@ -121,8 +121,9 @@
     return {
       effort,
       // A thinking level chosen for a model with a thinking switch means the
-      // switch is on (as in the web coach).
-      thinkingOn: !!effort && effort !== 'none',
+      // switch is on (as in the web coach); no choice leaves it unknown, so
+      // the model is priced in its own default state.
+      thinkingOn: effort ? effort !== 'none' : undefined,
       region: state.settings.regionKey,
       embodied: state.settings.includeEmbodied,
       ...extra

@@ -881,10 +881,13 @@ class ImpactEngine {
    *        unknown or missing means the model's default_effort, else 'standard'
    * @param {boolean} [q.options.multiAgent=false]  several agents answer at
    *        once (Grok Heavy): an estimated model's figure becomes a floor
-   * @param {boolean} [q.options.thinkingOn=false]  the page shows thinking
+   * @param {boolean} [q.options.thinkingOn]  the page shows thinking
    *        switched on (ChatGPT's Medium … Extra High): a model whose thinking
    *        is optional then pays the least thinking, like one that always
-   *        thinks. Adaptive models still decide for themselves.
+   *        thinks. Adaptive models still decide for themselves. Left out
+   *        (unknown) with no effort given either, an optional model is in its
+   *        catalog default state: default_effort "none" means off, a thinking
+   *        level means on; without a default_effort thinking is not assumed.
    * @param {string} [q.options.regionKey]   override grid for carbon only
    * @param {number} [q.options.cifOverride] direct CIF override (kgCO2e/kWh)
    * @param {boolean} [q.options.includeEmbodied=true] include lifecycle uplift
@@ -902,7 +905,16 @@ class ImpactEngine {
     const taskMult = Number.isFinite(tm) && tm > 0 ? tm : 1;
     // Unknown effort falls back to the model's documented default, else to the
     // benchmark condition — and says which in factors.reasoningEffort.
-    const effortKey = effortLevel(options.reasoningEffort) || model.defaultEffort || 'standard';
+    const explicitEffort = effortLevel(options.reasoningEffort);
+    const effortKey = explicitEffort || model.defaultEffort || 'standard';
+    // Whether a thinking switch is on. Said outright, or implied by the
+    // effort picked (the caller's rule). Neither said nor picked: the
+    // model's own default state, so "no choice" and an explicit pick of the
+    // default level price the same. A model with no documented default is
+    // not assumed to think.
+    const thinkingOn = typeof options.thinkingOn === 'boolean' || explicitEffort
+      ? options.thinkingOn === true
+      : model.thinking === 'optional' && !!model.defaultEffort && model.defaultEffort !== 'none';
     // A benchmarked model scales its fitted thinking by a single factor:
     // nothing past high is measured, and it cannot stop thinking, so xhigh
     // and max count as high and none as low. An estimated model's
@@ -942,7 +954,7 @@ class ImpactEngine {
       // the page shows switched on, is sure to pay the low end; adaptive
       // thinking may not think at all.
       const surelyThinks = model.thinking === 'always' ||
-        (model.thinking === 'optional' && options.thinkingOn === true && effortKey !== 'none');
+        (model.thinking === 'optional' && thinkingOn && effortKey !== 'none');
       let lowTokens = 0;
       let highTokens = 0;
       if (model.thinking !== 'none') {
@@ -1116,6 +1128,10 @@ class ImpactEngine {
       factors: {
         taskMultiplier: taskMult,
         reasoningEffort: model.isReasoning ? effortKey : null,
+        // For a model whose thinking is optional: whether it was priced with
+        // thinking on. Null for every other model. Passing it back as
+        // options.thinkingOn, with reasoningEffort, prices the same query.
+        thinkingOn: model.thinking === 'optional' ? thinkingOn && effortKey !== 'none' : null,
         pue: infra.pue,
         wueOnsite: infra.wue_onsite_l_per_kwh,
         wueOffsite: infra.wue_offsite_l_per_kwh,

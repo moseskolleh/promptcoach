@@ -270,13 +270,16 @@ function savingPhrase(claim) {
  * The estimateImpact options for a surface's inputs:
  *   { taskMultiplier, effort, thinkingOn, multiAgent, region, embodied }
  * A missing effort or the 'default' region leaves the engine's own default.
+ * thinkingOn passes through as true or false when the surface knows, and
+ * stays undefined when it doesn't: with no effort picked either, the engine
+ * then prices the model's own default state.
  */
 function impactOptions(inputs = {}) {
   const tm = Number(inputs.taskMultiplier);
   const opts = {
     taskMultiplier: Number.isFinite(tm) && tm > 0 ? tm : 1,
     reasoningEffort: inputs.effort || undefined,
-    thinkingOn: inputs.thinkingOn === true,
+    thinkingOn: typeof inputs.thinkingOn === 'boolean' ? inputs.thinkingOn : undefined,
     multiAgent: inputs.multiAgent === true,
     regionKey: inputs.region && inputs.region !== 'default' ? inputs.region : undefined,
     includeEmbodied: inputs.embodied !== false

@@ -298,8 +298,9 @@
     lastCalibrationLabel = outEst && outEst.calibrated ? outEst.calibrated.label : null;
     const flags = {
       multiAgent: detectedMultiAgent,
-      // A thinking mode read off the page means thinking is on.
-      thinkingOn: !!detectedEffort && detectedEffort !== 'none'
+      // A thinking mode read off the page means thinking is on; none read
+      // leaves it unknown (the model's default state).
+      thinkingOn: detectedEffort ? detectedEffort !== 'none' : undefined
     };
     if (detectedFloorOnly) flags.floorOnly = true;
     if (outEst && outEst.uncalibrated) flags.outTokensRawEst = outEst.uncalibrated;
@@ -897,7 +898,7 @@
       taskTypeRaw: lastAnalysis.taskTypeRaw,
       taskMultiplier: lastAnalysis.energyMultiplier,
       effort: detectedEffort || settings.reasoningEffort || undefined,
-      thinkingOn: !!detectedEffort && detectedEffort !== 'none',
+      thinkingOn: detectedEffort ? detectedEffort !== 'none' : undefined,
       multiAgent: detectedMultiAgent,
       floorOnly: detectedFloorOnly,
       region: settings.regionKey,

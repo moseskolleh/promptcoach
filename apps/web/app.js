@@ -506,15 +506,15 @@
     select.value = state.regionKey;
   }
 
-  /** The effort inputs every estimate uses: the user's pick, else each model's own default. */
   /**
-   * The one effort rule: no pick means the model's own default; picking a
-   * thinking level on a model with a thinking switch means the switch is on,
-   * so the low end includes thinking. Used for the coach, Compare and saved
-   * prompts alike.
+   * The one effort rule: no pick means the model's own default, thinking
+   * switch included (left unknown, so the engine prices the catalog's
+   * default state); picking a thinking level on a model with a thinking
+   * switch means the switch is on, so the low end includes thinking. Used for
+   * the coach, Compare and saved prompts alike.
    */
   function effortFlags(e) {
-    return { effort: e || undefined, thinkingOn: !!e && e !== 'none' };
+    return { effort: e || undefined, thinkingOn: e ? e !== 'none' : undefined };
   }
 
   function effortInputs() {

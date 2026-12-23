@@ -161,7 +161,11 @@ export interface ImpactOptions {
   reasoningEffort?: EffortLevel | 'medium' | string;
   /** Several agents answer at once (Grok Heavy): an estimated model's figure becomes a floor. */
   multiAgent?: boolean;
-  /** The page shows thinking switched on: an optional-thinking model pays the least thinking, like one that always thinks. */
+  /**
+   * The page shows thinking switched on: an optional-thinking model pays the least thinking, like one that always thinks.
+   * Left out (unknown) with no reasoningEffort either, an optional model is in its catalog default state:
+   * default_effort "none" means off, a thinking level means on; with no default_effort thinking is not assumed.
+   */
   thinkingOn?: boolean;
   /** Override the carbon grid (regions in grids.json); energy and water are unaffected. */
   regionKey?: string;
@@ -247,6 +251,8 @@ export interface Impact {
   factors: {
     taskMultiplier: number;
     reasoningEffort: EffortLevel | null;
+    /** Optional-thinking models: whether thinking was priced on. Null for every other model. */
+    thinkingOn: boolean | null;
     pue: number;
     wueOnsite: number;
     wueOffsite: number;
@@ -733,6 +739,7 @@ export interface QueryInputs {
   outTokens?: number;
   taskMultiplier?: number;
   effort?: ReasoningEffort | string | null;
+  /** True or false when the page says; left out when unknown (the model's default state with no effort picked). */
   thinkingOn?: boolean;
   multiAgent?: boolean;
   /** A grid region key; 'default' or empty keeps the host's grid. */

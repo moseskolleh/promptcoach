@@ -133,7 +133,8 @@
       inTok,
       outTok,
       opts.reasoningEffort || '',
-      opts.thinkingOn ? 1 : 0,
+      // Unknown is its own state: with no effort, the model's default.
+      opts.thinkingOn === true ? 1 : opts.thinkingOn === false ? 0 : '',
       opts.multiAgent ? 1 : 0,
       opts.floorOnly ? 1 : 0,
       opts.regionKey || '',

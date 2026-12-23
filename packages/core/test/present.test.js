@@ -72,7 +72,8 @@ test('impactRequest: the default region, a missing effort and embodied mean the 
     options: {
       taskMultiplier: 1,
       reasoningEffort: undefined,
-      thinkingOn: false,
+      // Unknown stays unknown: the engine prices the model's default state.
+      thinkingOn: undefined,
       multiAgent: false,
       regionKey: undefined,
       includeEmbodied: true
@@ -94,6 +95,11 @@ test('impactRequest: the default region, a missing effort and embodied mean the 
     includeEmbodied: false
   });
   assert.strictEqual(core.impactOptions({ taskMultiplier: 'x' }).taskMultiplier, 1);
+  // thinkingOn passes through as true, false or unknown; never coerced.
+  assert.strictEqual(core.impactOptions({ thinkingOn: true }).thinkingOn, true);
+  assert.strictEqual(core.impactOptions({ thinkingOn: false }).thinkingOn, false);
+  assert.strictEqual(core.impactOptions({}).thinkingOn, undefined);
+  assert.strictEqual(core.impactOptions({ thinkingOn: 'yes' }).thinkingOn, undefined);
 });
 
 test('quick grades are each model at the quick query, with the surface inputs', () => {

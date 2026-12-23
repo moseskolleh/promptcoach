@@ -35,7 +35,11 @@ const engine = engineWith([
   current('optional-frontier', { thinking: 'optional', estimate: { method: 'tier', tier: 'frontier' } }),
   current('adaptive-small', { thinking: 'adaptive', estimate: { method: 'tier', tier: 'small' } }),
   current('open-always', { thinking: 'always', params: { total_b: 320, active_b: 18, precision: 'fp8' }, estimate: { method: 'active-params' } }),
-  current('defaults-high', { thinking: 'adaptive', default_effort: 'high', effort_vocab: 'anthropic', estimate: { method: 'tier', tier: 'frontier' } })
+  current('defaults-high', { thinking: 'adaptive', default_effort: 'high', effort_vocab: 'anthropic', estimate: { method: 'tier', tier: 'frontier' } }),
+  current('optional-on', { thinking: 'optional', default_effort: 'high', estimate: { method: 'tier', tier: 'frontier' } }),
+  current('optional-off', { thinking: 'optional', default_effort: 'none', estimate: { method: 'tier', tier: 'frontier' } }),
+  current('optional-open-on', { thinking: 'optional', default_effort: 'xhigh', params: { total_b: 120, active_b: 12, precision: 'fp8' }, estimate: { method: 'active-params' } }),
+  current('always-medium', { thinking: 'always', default_effort: 'medium', estimate: { method: 'tier', tier: 'frontier' } })
 ]);
 const est = (id, reasoningEffort, extra = {}) =>
   engine.estimateImpact({ modelId: id, inputTokens: 150, outputTokens: 400, options: { reasoningEffort, ...extra } });
@@ -144,6 +148,50 @@ test('thinking the page shows switched on is paid, for a model whose thinking is
   }
   // Effort none is thinking off, whatever the flag says.
   assert.deepStrictEqual(est('optional', 'none', { thinkingOn: true }).energy, est('optional', 'none').energy);
+});
+
+test('with no effort and no switch given, an optional model is priced in its catalog default state', () => {
+  const same = (a, b, label) => {
+    assert.deepStrictEqual(a.energy, b.energy, label);
+    assert.deepStrictEqual(a.estimate, b.estimate, label);
+    assert.deepStrictEqual(a.grade, b.grade, label);
+  };
+  // A thinking level as the default means thinking on: no choice prices
+  // exactly what picking that level does (the web coach's rule: a picked
+  // thinking level switches thinking on).
+  same(est('optional-on', undefined), est('optional-on', 'high', { thinkingOn: true }), 'optional-on');
+  same(est('optional-open-on', undefined), est('optional-open-on', 'xhigh', { thinkingOn: true }), 'optional-open-on');
+  assert.ok(est('optional-on', undefined).estimate.thinkingTokens.lowTokens > 0);
+  assert.strictEqual(est('optional-on', undefined).factors.thinkingOn, true);
+  // "none" as the default means thinking off: no choice is the plain answer.
+  same(est('optional-off', undefined), est('optional-off', 'none'), 'optional-off');
+  assert.strictEqual(est('optional-off', undefined).estimate.rangeOnly, false);
+  assert.strictEqual(est('optional-off', undefined).factors.thinkingOn, false);
+  // A model with no documented default keeps the old rule: the engine's
+  // default effort, thinking not assumed.
+  same(est('optional-frontier', undefined), est('optional-frontier', 'standard'), 'no default_effort');
+  assert.strictEqual(est('optional-frontier', undefined).estimate.thinkingTokens.lowTokens, 0);
+  assert.strictEqual(est('optional-frontier', undefined).factors.thinkingOn, false);
+  // An explicit pick keeps today's rule: the switch is whatever the caller
+  // says, and unsaid means not assumed.
+  assert.strictEqual(est('optional-on', 'high').estimate.thinkingTokens.lowTokens, 0);
+  // Saying the switch is off, with no effort, is not the default state.
+  assert.strictEqual(est('optional-on', undefined, { thinkingOn: false }).estimate.thinkingTokens.lowTokens, 0);
+  assert.ok(est('optional-on', undefined, { thinkingOn: false }).energy.range.lowWh < est('optional-on', undefined).energy.range.lowWh);
+  // null is as unknown as undefined.
+  same(est('optional-on', undefined, { thinkingOn: null }), est('optional-on', undefined), 'null switch');
+  // Always-thinking and adaptive models are unchanged.
+  same(est('always-medium', undefined), est('always-medium', 'standard'), 'always');
+  same(est('always-medium', undefined), est('always-medium', 'standard', { thinkingOn: false }), 'always ignores the switch');
+  same(est('defaults-high', undefined), est('defaults-high', 'high', { thinkingOn: true }), 'adaptive');
+  assert.strictEqual(est('always-medium', undefined).factors.thinkingOn, null);
+  assert.strictEqual(est('defaults-high', undefined).factors.thinkingOn, null);
+  // The impact's factors price the same query again.
+  for (const id of ['optional-on', 'optional-off', 'optional-frontier', 'always-medium', 'defaults-high']) {
+    const first = est(id, undefined);
+    const again = est(id, first.factors.reasoningEffort, { thinkingOn: first.factors.thinkingOn === null ? undefined : first.factors.thinkingOn });
+    same(again, first, `${id} round trip`);
+  }
 });
 
 test('past high the range widens upward, never down', () => {

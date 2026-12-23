@@ -73,7 +73,9 @@
       outTokens: isCount(inputs.outTokensObs) ? inputs.outTokensObs : inputs.outTokensEst,
       taskMultiplier: task ? task.energyMultiplier : 1,
       effort: inputs.effort,
-      thinkingOn: !!flags.thinkingOn,
+      // Stored rows keep true or false; false has always meant "not read off
+      // the page", so it re-scores as unknown, as the send was priced.
+      thinkingOn: flags.thinkingOn === true ? true : undefined,
       multiAgent: !!flags.multiAgent,
       floorOnly: !!flags.floorOnly,
       region: inputs.region,
