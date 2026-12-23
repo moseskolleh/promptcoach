@@ -99,7 +99,7 @@
         <a class="nav-external" href="demo/index.html">Playground <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
       </div>
       <div class="header-actions">
-        <button type="button" class="theme-toggle" id="theme-toggle" data-theme-toggle aria-label="Switch to light theme" aria-pressed="true">
+        <button type="button" class="theme-toggle" id="theme-toggle" data-theme-toggle aria-label="Switch to light theme">
           <span class="theme-icon-moon" aria-hidden="true"><svg class="icon"><use href="#i-moon"/></svg></span>
           <span class="theme-icon-sun" aria-hidden="true"><svg class="icon"><use href="#i-sun"/></svg></span>
         </button>
@@ -216,9 +216,9 @@
               </label>
               <input type="range" id="output-slider" min="0" max="1000" step="1" value="494" aria-describedby="output-ticks">
               <div class="slider-scale" id="output-ticks" role="group" aria-label="Answer length presets">
-                <button type="button" class="slider-tick" data-tokens="80" aria-pressed="false" aria-label="Short, 80 tokens">Short<span>80</span></button>
-                <button type="button" class="slider-tick" data-tokens="300" aria-pressed="false" aria-label="Medium, 300 tokens">Medium<span>300</span></button>
-                <button type="button" class="slider-tick" data-tokens="1200" aria-pressed="false" aria-label="Long, 1,200 tokens">Long<span>1,200</span></button>
+                <button type="button" class="slider-tick" data-tokens="80" aria-pressed="false">Short<span class="visually-hidden">, </span><span class="tick-value">80</span><span class="visually-hidden"> tokens</span></button>
+                <button type="button" class="slider-tick" data-tokens="300" aria-pressed="false">Medium<span class="visually-hidden">, </span><span class="tick-value">300</span><span class="visually-hidden"> tokens</span></button>
+                <button type="button" class="slider-tick" data-tokens="1200" aria-pressed="false">Long<span class="visually-hidden">, </span><span class="tick-value">1,200</span><span class="visually-hidden"> tokens</span></button>
               </div>
             </div>
           </div>
@@ -426,14 +426,18 @@
               Select models <span class="label-hint" id="compare-selection-count">3 / 4 selected</span>
             </span>
             <div class="compare-presets" id="compare-presets" role="group" aria-label="Quick comparison presets">
-              <button type="button" class="preset-pill" data-compare-preset="default">Balanced trio</button>
-              <button type="button" class="preset-pill" data-compare-preset="small-vs-large">Small vs Frontier</button>
-              <button type="button" class="preset-pill" data-compare-preset="thinking">Standard vs Thinking</button>
-              <button type="button" class="preset-pill" data-compare-preset="measured">Measured open weights</button>
+              <button type="button" class="preset-pill" data-compare-preset="default" aria-pressed="false">Balanced trio</button>
+              <button type="button" class="preset-pill" data-compare-preset="small-vs-large" aria-pressed="false">Small vs Frontier</button>
+              <button type="button" class="preset-pill" data-compare-preset="thinking" aria-pressed="false">Always-thinking vs thinking switch</button>
+              <button type="button" class="preset-pill" data-compare-preset="open" aria-pressed="false">Open weights</button>
             </div>
           </div>
 
-          <div class="compare-groups" id="compare-chips" role="group" aria-labelledby="compare-chips-label"></div>
+          <!-- Open on wide screens; on a phone the 28-model picker folds to one line. -->
+          <details class="compare-picker" id="compare-picker">
+            <summary><span class="compare-picker-names" id="compare-picker-names"></span><span class="compare-picker-action">Change models</span></summary>
+            <div class="compare-groups" id="compare-chips" role="group" aria-labelledby="compare-chips-label"></div>
+          </details>
 
           <div class="field-row compare-sliders">
             <div class="field">
@@ -487,21 +491,12 @@
             <select id="explorer-provider"><option value="">All providers</option></select>
           </div>
           <div class="field">
-            <label class="visually-hidden" for="explorer-kind">Filter by model type</label>
-            <select id="explorer-kind">
-              <option value="">All types</option>
-              <option value="standard">Standard</option>
-              <option value="reasoning">Reasoning</option>
-            </select>
+            <label class="visually-hidden" for="explorer-kind">Filter by how the model thinks</label>
+            <select id="explorer-kind"><option value="">Any thinking</option></select>
           </div>
           <div class="field">
-            <label class="visually-hidden" for="explorer-source">Filter by provenance</label>
-            <select id="explorer-source">
-              <option value="">All sources</option>
-              <option value="measured">Measured</option>
-              <option value="estimated">Estimated</option>
-              <option value="anchored">Anchored</option>
-            </select>
+            <label class="visually-hidden" for="explorer-source">Filter by how the figures are made</label>
+            <select id="explorer-source"><option value="">Any estimate</option></select>
           </div>
           <div class="field">
             <label class="visually-hidden" for="explorer-sort">Sort models</label>
@@ -519,9 +514,10 @@
 
         <div class="explorer-grid" id="explorer-grid"></div>
         <p class="explorer-note hidden" id="explorer-no-match">No models match those filters.</p>
-        <p class="explorer-note">Data provenance: <strong>measured</strong> = benchmarked open weights (Jegham et&nbsp;al. 2025 v6);
-          <strong>estimated</strong> = tier/active-parameter range for unmeasured 2026 releases;
-          <strong>anchored</strong> = calibrated against a provider disclosure.</p>
+        <p class="explorer-note">No 2026 model has published per-model benchmarks, so every figure here is an
+          estimate shown as a range: <strong>tier</strong> estimates price a closed model from measured reference models of
+          its class; <strong>parameter</strong> estimates price open weights from their active parameters and weight
+          precision. Where a provider has measured its own fleet, the coach shows that beside the estimate.</p>
       </div>
     </section>
 
@@ -684,9 +680,12 @@
           <article class="card method-card">
             <h3><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg> Energy</h3>
             <p class="formula" aria-label="Energy formula">E = E<sub>fixed</sub> + e<sub>in</sub>·T<sub>in</sub> + e<sub>out</sub>·T<sub>out</sub></p>
-            <p>Each model’s benchmark points (short / medium / long, Jegham et&nbsp;al. 2025) are fitted to a
-              per-token linear model. <strong>Output tokens dominate</strong> — generating text is sequential while reading
-              input is parallel. Halving requested answer length roughly halves energy.</p>
+            <p>Measured reference models (short / medium / long benchmarks, Jegham et&nbsp;al. 2025) are fitted to a
+              per-token linear model. No 2026 model has such benchmarks, so each is <strong>estimated as a range</strong>:
+              closed models from the spread of measured models in their tier, open weights from their active parameters
+              and weight precision. Thinking adds <strong>hidden tokens</strong> at decode cost — for thinking models the
+              largest and least certain part. For the visible answer, <strong>output tokens dominate</strong>: halving the
+              requested length roughly halves it.</p>
           </article>
           <article class="card method-card">
             <h3><svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg> Water</h3>
@@ -709,7 +708,7 @@
           <h3>EU-style Eco-grades</h3>
           <p>Bands on per-query energy, anchored so a median assistant query as the providers measure it (Google
             0.24&nbsp;Wh in 2025; OpenAI 0.33&nbsp;Wh in July 2026) lands in Grade A:</p>
-          <div class="table-scroll">
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Eco-grade bands">
             <table class="grade-table">
               <caption class="visually-hidden">Eco-grade bands by per-query energy</caption>
               <thead><tr><th scope="col">Grade</th><th scope="col">Per-query energy</th><th scope="col">Everyday scale</th></tr></thead>
@@ -738,7 +737,7 @@
           <h3>What the providers measured</h3>
           <p>Per-query figures from the providers’ own fleets. They mix every model and query size a provider served, so we
             show them <strong>beside</strong> each estimate instead of folding them into it.</p>
-          <div class="table-scroll">
+          <div class="table-scroll" tabindex="0" role="region" aria-label="What the providers measured">
             <table class="grade-table measured-table">
               <caption class="visually-hidden">Per-query energy, water and carbon measured by AI providers</caption>
               <thead><tr><th scope="col">Source</th><th scope="col">Energy</th><th scope="col">Water</th><th scope="col">Carbon</th></tr></thead>
@@ -807,7 +806,8 @@
   </div>
 
   <!-- Sticky mini grade — follows you while scrolling with an active analysis -->
-  <button type="button" class="sticky-pill hidden" id="sticky-pill" aria-label="Jump back to your prompt's footprint">
+  <button type="button" class="sticky-pill hidden" id="sticky-pill">
+    <span class="visually-hidden">Jump to your prompt's footprint: grade </span>
     <span class="sticky-grade" id="sticky-grade" data-grade="A">A</span>
     <span class="sticky-text" id="sticky-text"></span>
   </button>

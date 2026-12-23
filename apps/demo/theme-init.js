@@ -40,7 +40,6 @@
       const nextLabel = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
       toggleBtn.setAttribute('aria-label', nextLabel);
       toggleBtn.setAttribute('title', nextLabel);
-      toggleBtn.setAttribute('aria-pressed', String(theme === 'light'));
     }
   }
 
