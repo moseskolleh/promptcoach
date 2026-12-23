@@ -206,12 +206,8 @@
             </div>
 
             <div class="field hidden" id="reasoning-field">
-              <span class="field-label" id="reasoning-label">Reasoning effort</span>
-              <div class="segmented" role="radiogroup" aria-labelledby="reasoning-label" id="reasoning-control">
-                <button type="button" role="radio" aria-checked="false" data-effort="low">Low</button>
-                <button type="button" role="radio" aria-checked="true" data-effort="standard">Standard</button>
-                <button type="button" role="radio" aria-checked="false" data-effort="high">High</button>
-              </div>
+              <span class="field-label" id="reasoning-label">Reasoning effort <span class="label-hint" id="reasoning-default-note"></span></span>
+              <div class="segmented" role="radiogroup" aria-labelledby="reasoning-label" id="reasoning-control"></div>
             </div>
 
             <div class="field">
@@ -359,7 +355,10 @@
                 <p class="measured-fine"><span id="measured-scope"></span> <a id="measured-link" href="#" target="_blank" rel="noopener noreferrer">Read the report <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a></p>
               </section>
 
-              <p class="card-soft rightsize-banner hidden" id="web-rightsize"></p>
+              <div class="card-soft rightsize-banner hidden" id="web-rightsize">
+                <p id="web-rightsize-text"></p>
+                <button type="button" class="btn btn-secondary btn-sm" id="web-rightsize-btn"></button>
+              </div>
 
               <details class="why-drawer card-soft" id="why-drawer">
                 <summary>

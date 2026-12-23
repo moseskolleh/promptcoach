@@ -803,6 +803,20 @@ export interface ImpactExplanation {
   noteReason: string | null;
   sources: Array<{ fact: string; url: string; status: string; checkedOn: string; label: string }>;
 }
+/** A model's reasoning-effort choices in its provider's words, cheapest first. */
+export interface EffortOption { level: string; label: string; isDefault: boolean }
+export function effortOptions(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined): EffortOption[];
+/** The coach's tips with actions, savings on this prompt and priorities, largest saving first. */
+export interface CoachTipRow {
+  tip: { kind: string; title: string; description: string; impact: string | null; priority: string; savingsPercent: number };
+  action: unknown;
+  savingPercent: number;
+  computed: boolean;
+  impact: string | null;
+  priority: 'high' | 'medium' | 'low';
+}
+export function coachTips(analysis: unknown, ctx: Record<string, unknown> & { engine: ImpactEngine; outputPinned?: boolean }, text: string): CoachTipRow[];
+export const TIP_PRIORITY_BANDS: ReadonlyArray<{ priority: 'high' | 'medium' | 'low'; minPercent: number }>;
 export function explainImpact(impact: Impact | null | undefined, engine?: ImpactEngine | null): ImpactExplanation | null;
 
 // ---------------------------------------------------------------- measured.js

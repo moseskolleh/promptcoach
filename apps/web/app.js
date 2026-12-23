@@ -125,7 +125,9 @@
 
     modelId: EcoPromptCore.DEFAULT_MODEL_ID,
     regionKey: 'default',
-    reasoningEffort: 'standard',
+    // null = price each model at its own default effort (the rule every
+    // view uses); a level key once the user picks one.
+    reasoningEffort: null,
     outputTokens: 300,
     outputTouched: false,
     analysis: null,
@@ -483,15 +485,41 @@
     select.value = state.regionKey;
   }
 
+  /** The effort inputs every estimate uses: the user's pick, else each model's own default. */
+  function effortInputs() {
+    const e = state.reasoningEffort;
+    // Picking a thinking level on a model with a thinking switch means the
+    // switch is on, so the low end includes thinking.
+    return { effort: e || undefined, thinkingOn: !!e && e !== 'none' };
+  }
+
+  /** The level the coach's model is priced at: the user's pick or its default. */
+  function activeEffortLevel() {
+    const model = state.engine.getModel(state.modelId);
+    return state.reasoningEffort || (model && model.defaultEffort) || 'standard';
+  }
+
   function syncReasoningControl() {
     const model = state.engine.getModel(state.modelId);
+    const options = EcoPromptCore.effortOptions(model);
     const field = $('reasoning-field');
-    field.classList.toggle('hidden', !(model && model.isReasoning));
-    $('reasoning-control').querySelectorAll('button').forEach((btn) => {
-      const checked = btn.dataset.effort === state.reasoningEffort;
+    field.classList.toggle('hidden', options.length < 2);
+    const control = $('reasoning-control');
+    const active = activeEffortLevel();
+    clearChildren(control);
+    for (const o of options) {
+      const btn = el('button', '', o.label);
+      btn.type = 'button';
+      btn.setAttribute('role', 'radio');
+      btn.dataset.effort = o.level;
+      if (o.isDefault) btn.title = `${o.label} is ${model.name}'s default`;
+      const checked = o.level === active;
       btn.setAttribute('aria-checked', String(checked));
       btn.tabIndex = checked ? 0 : -1;
-    });
+      control.appendChild(btn);
+    }
+    const def = options.find((o) => o.isDefault);
+    $('reasoning-default-note').textContent = def ? `default: ${def.label}` : '';
   }
 
   function setSegmentWidths(impact) {
@@ -546,15 +574,22 @@
     showToast(toast);
   }
 
-  let lastTipAction = { key: null, action: null };
+  // The coach's tips (core coachTips): each with its action, the saving it
+  // would make on this prompt, and a priority from that saving, largest
+  // first. Cached per prompt and inputs: the model tip compares every model.
+  let lastTips = { key: null, rows: [] };
 
-  function tipButton(tip, analysis) {
-    const inputs = coachInputs(analysis);
-    const key = tip.kind === 'model' ? JSON.stringify(inputs) : null;
-    const action = key !== null && key === lastTipAction.key
-      ? lastTipAction.action
-      : EcoPromptCore.tipAction(tip, { engine: state.engine, ...inputs });
-    if (key !== null) lastTipAction = { key, action };
+  function rankedTips(analysis) {
+    const text = $('prompt-input').value;
+    const inputs = { ...coachInputs(analysis), outputPinned: state.outputTouched };
+    const key = JSON.stringify([text, inputs]);
+    if (key !== lastTips.key) {
+      lastTips = { key, rows: EcoPromptCore.coachTips(analysis, { engine: state.engine, ...inputs }, text) };
+    }
+    return lastTips.rows;
+  }
+
+  function tipButton(action) {
     if (!action) return null;
     return {
       label: action.label,
@@ -587,20 +622,21 @@
 
   function renderTips(analysis) {
     const seen = {};
-    const items = analysis.tips.map((tip) => {
+    const items = rankedTips(analysis).map((row) => {
+      const tip = row.tip;
       seen[tip.kind] = (seen[tip.kind] || 0) + 1;
       const key = `${tip.kind}#${seen[tip.kind]}`;
       if (!tipNodes.has(key)) tipNodes.set(key, tipNode());
       const node = tipNodes.get(key);
-      node.item.dataset.priority = tip.priority || 'low';
+      node.item.dataset.priority = row.priority;
       setText(node.title, tip.title);
-      setText(node.priority, tip.priority || '');
+      setText(node.priority, row.priority);
       setText(node.desc, tip.description);
-      setText(node.impact, tip.impact ? `→ ${tip.impact}` : '');
-      const action = tipButton(tip, analysis);
+      setText(node.impact, row.impact ? `→ ${row.impact}` : '');
+      const action = tipButton(row.action);
       if (action) setText(node.btn, action.label);
       node.onClick = action ? action.onClick : null;
-      syncChildren(node.body, [node.head, node.desc, ...(tip.impact ? [node.impact] : []), ...(action ? [node.btn] : [])]);
+      syncChildren(node.body, [node.head, node.desc, ...(row.impact ? [node.impact] : []), ...(action ? [node.btn] : [])]);
       return node.item;
     });
     syncChildren($('tips-list'), items);
@@ -625,7 +661,7 @@
       $('prompt-task-type').textContent = '';
       $('coach-live-summary').textContent = '';
       $('web-rightsize').classList.add('hidden');
-      $('web-rightsize').textContent = '';
+      $('web-rightsize-text').textContent = '';
       updateStickyPill();
       syncCompareContextBar();
       return;
@@ -645,7 +681,7 @@
     const impact = coachImpact(analysis, {
       modelId: state.modelId,
       region: state.regionKey,
-      effort: state.reasoningEffort,
+      ...effortInputs(),
       outTokens: state.outputTokens
     });
     state.impact = impact;
@@ -712,12 +748,15 @@
         })
       : null;
     const rsEl = $('web-rightsize');
-    if (rs) {
+    if (rs && rs.kind === 'effort') {
       rsEl.classList.remove('hidden');
-      rsEl.textContent = `💡 ${rs.headline}`;
+      $('web-rightsize-text').textContent = `💡 ${rs.headline}`;
+      const btn = $('web-rightsize-btn');
+      btn.textContent = `Use ${rs.targetLabel}`;
+      btn.dataset.effort = rs.targetEffort;
     } else {
       rsEl.classList.add('hidden');
-      rsEl.textContent = '';
+      $('web-rightsize-text').textContent = '';
     }
 
     const why = EcoPromptCore.explainImpact ? EcoPromptCore.explainImpact(impact, state.engine) : null;
@@ -839,18 +878,19 @@
     params.set('p', text.slice(0, 6000));
     params.set('m', state.modelId);
     if (state.regionKey !== 'default') params.set('r', state.regionKey);
-    if (state.reasoningEffort !== 'standard') params.set('e', state.reasoningEffort);
+    if (state.reasoningEffort) params.set('e', state.reasoningEffort);
     if (state.outputTouched) params.set('o', String(state.outputTokens));
     return `${location.origin}${location.pathname}#share?${params.toString()}`;
   }
 
-  function coachImpact(analysis, { modelId, region, effort, outTokens }) {
+  function coachImpact(analysis, { modelId, region, effort, thinkingOn, outTokens }) {
     return state.engine.estimateImpact(EcoPromptCore.impactRequest({
       modelId,
       inTokens: analysis.tokens,
       outTokens,
       taskMultiplier: analysis.energyMultiplier,
       effort,
+      thinkingOn,
       region
     }));
   }
@@ -861,7 +901,7 @@
       inTokens: analysis.tokens,
       outTokens: state.outputTokens,
       taskMultiplier: analysis.energyMultiplier,
-      effort: state.reasoningEffort,
+      ...effortInputs(),
       region: state.regionKey
     };
   }
@@ -870,7 +910,7 @@
     return {
       modelId: typeof modelId === 'string' && state.engine.getModel(modelId) ? modelId : null,
       region: typeof region === 'string' && state.engine.getRegionCif(region) !== null ? region : 'default',
-      effort: effort === 'low' || effort === 'high' ? effort : 'standard',
+      effort: typeof effort === 'string' && Object.prototype.hasOwnProperty.call(EcoPromptCore.EFFORT_LEVELS, effort) ? effort : null,
       outTokens: Number.isInteger(outTokens) && outTokens > 0 && outTokens <= 200000 ? outTokens : null
     };
   }
@@ -944,6 +984,9 @@
 
     $('model-select').addEventListener('change', (e) => {
       state.modelId = e.target.value;
+      // A new model starts at its own default effort, as every other view
+      // prices it.
+      state.reasoningEffort = null;
       syncReasoningControl();
       syncSuccessorBanner();
       updateCoach();
@@ -955,6 +998,18 @@
       updateCoach();
       syncCompareContextBar();
       renderCompare();
+    });
+
+    $('web-rightsize-btn').addEventListener('click', (e) => {
+      const level = e.currentTarget.dataset.effort;
+      if (!level) return;
+      const before = state.impact;
+      state.reasoningEffort = level;
+      syncReasoningControl();
+      updateCoach();
+      syncCompareContextBar();
+      renderCompare();
+      showToast(`Effort set to ${e.currentTarget.textContent.replace(/^Use /, '')}` + EcoPromptCore.changeNote(before, state.impact));
     });
 
     $('reasoning-control').addEventListener('click', (e) => {
@@ -971,13 +1026,14 @@
       if (!keys.includes(e.key)) return;
       e.preventDefault();
       const btns = Array.from($('reasoning-control').querySelectorAll('button[data-effort]'));
-      const idx = btns.findIndex((b) => b.dataset.effort === state.reasoningEffort);
+      const idx = btns.findIndex((b) => b.dataset.effort === activeEffortLevel());
       if (idx < 0 || !btns.length) return;
       const step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
       const next = btns[(idx + step + btns.length) % btns.length];
       state.reasoningEffort = next.dataset.effort;
       syncReasoningControl();
-      next.focus();
+      const focusBtn = $('reasoning-control').querySelector(`button[data-effort="${next.dataset.effort}"]`);
+      if (focusBtn) focusBtn.focus();
       updateCoach();
       syncCompareContextBar();
       renderCompare();
@@ -1078,7 +1134,12 @@
       ? null
       : state.engine.listRegions().find((r) => r.key === state.regionKey);
     const regionName = regionObj ? regionObj.name : 'Provider default grid';
-    envEl.textContent = `${regionName} · ${state.reasoningEffort} effort`;
+    const effortOpt = state.reasoningEffort
+      ? EcoPromptCore.effortOptions(state.engine.getModel(state.modelId)).find((o) => o.level === state.reasoningEffort)
+      : null;
+    envEl.textContent = state.reasoningEffort
+      ? `${regionName} · ${effortOpt ? effortOpt.label : state.reasoningEffort} effort for every model`
+      : `${regionName} · each model at its default effort`;
 
     if (state.compareTouched) {
       syncStatus.textContent = 'Custom token lengths';
@@ -1220,7 +1281,7 @@
       outputTokens: state.compareOutput,
       options: EcoPromptCore.impactOptions({
         taskMultiplier: state.compareTaskMultiplier,
-        effort: state.reasoningEffort,
+        ...effortInputs(),
         region: state.regionKey
       })
     });
