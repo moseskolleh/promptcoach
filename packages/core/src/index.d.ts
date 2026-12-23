@@ -542,7 +542,9 @@ export type TipKind =
   | 'output_budget'
   | 'output_budget_ok'
   | 'output_budget_long'
-  | 'model';
+  | 'model'
+  /** Added by coachTips, never by the analyzer: a lower reasoning effort. */
+  | 'effort';
 
 export interface Tip {
   kind: TipKind;
@@ -793,7 +795,9 @@ export function greenerModel(
 
 export type TipAction =
   | { kind: 'text'; label: string; toast: string; apply(text: string): string }
-  | { kind: 'model'; label: string; toast: string; model: ModelSummary; claim: SavingClaim };
+  | { kind: 'model'; label: string; toast: string; model: ModelSummary; claim: SavingClaim }
+  /** coachTips' effort row: pick `targetEffort` ("Use Instant"). */
+  | { kind: 'effort'; label: string; toast: string; targetEffort: string; targetLabel: string };
 /** The one-click action for a coach tip, or null when the tip is advice only. */
 export function tipAction(
   tip: Tip,
@@ -837,14 +841,65 @@ export function effortOptions(model: { isReasoning?: boolean; thinking?: string;
 /** The coach's tips with actions, savings on this prompt and priorities, largest saving first. */
 export interface CoachTipRow {
   tip: { kind: string; title: string; description: string; impact: string | null; priority: string; savingsPercent: number };
-  action: unknown;
+  action: TipAction | null;
   savingPercent: number;
   computed: boolean;
   impact: string | null;
   priority: 'high' | 'medium' | 'low';
+  /** The row saves under 1%: a surface may fold it away. */
+  minor: boolean;
 }
+/**
+ * The coach's tips with actions, savings on this prompt and priorities, largest saving first. Includes an
+ * effort row (effortSuggestion) when a lower reasoning effort is worth offering, and words the output-budget
+ * tips from the actual energy split when hidden thinking outweighs the visible answer.
+ */
 export function coachTips(analysis: unknown, ctx: Record<string, unknown> & { engine: ImpactEngine; outputPinned?: boolean }, text: string): CoachTipRow[];
 export const TIP_PRIORITY_BANDS: ReadonlyArray<{ priority: 'high' | 'medium' | 'low'; minPercent: number }>;
+
+/** Where an impact's central figure goes, as the coach's energy bar draws it; the shares add up to 1. */
+export interface EnergySplit {
+  fixedWh: number;
+  inputWh: number;
+  outputWh: number;
+  /** The central figure less the visible parts, for a model that thinks (estimated); else 0. */
+  thinkingWh: number;
+  visibleWh: number;
+  totalWh: number;
+  share: { fixed: number; input: number; output: number; thinking: number };
+}
+export function energySplit(impact: Impact): EnergySplit;
+/** The least hidden-thinking share, or cut in the top of the range, for the coach to offer a lower effort: 0.3. */
+export const EFFORT_TIP_MIN_SHARE: number;
+export interface EffortSuggestion {
+  /** The lowest sensible level: 'none' where thinking can be switched off, else the least effort offered. */
+  targetEffort: string;
+  /** The provider's word for it: "Instant", "Low", "Off". */
+  targetLabel: string;
+  /** "Use Instant", or "Turn thinking off" for a generic Off. */
+  actionLabel: string;
+  before: Impact;
+  after: Impact;
+  beforeTopWh: number;
+  afterTopWh: number;
+  /** How far the top of the range falls, in percent (at most 99). */
+  topCutPercent: number;
+  /** Hidden thinking's share of the central estimate. */
+  thinkingShare: number;
+  claim: SavingClaim | null;
+  /** "Instant (no thinking) caps this at 0.367 Wh instead of 10.8 Wh." */
+  sentence: string;
+}
+/**
+ * The lower reasoning effort worth offering on this query, or null: the model offers a lower level and hidden
+ * thinking is >= 30% of the central estimate or that level cuts the top of the range by >= 30%. The coach's
+ * effort tip and rightSizeSuggestion both use it.
+ */
+export function effortSuggestion(
+  engine: ImpactEngine,
+  inputs: QueryInputs & { modelId: string; inTokens: number; outTokens: number },
+  current?: Impact | null
+): EffortSuggestion | null;
 export function explainImpact(impact: Impact | null | undefined, engine?: ImpactEngine | null): ImpactExplanation | null;
 
 // ---------------------------------------------------------------- measured.js
@@ -952,7 +1007,7 @@ export const BUDGET_DIAL_MODES: Readonly<Record<BudgetDialModeId, Readonly<{ id:
 export function applyBudgetDial(text: string, mode?: BudgetDialModeId): { text: string; applied: boolean; words: number | null };
 
 export type RightSizeSuggestion =
-  | { kind: 'effort'; targetEffort: string; claim: SavingClaim; headline: string }
+  | { kind: 'effort'; targetEffort: string; targetLabel: string; actionLabel: string; claim: SavingClaim | null; topCutPercent: number; headline: string }
   | { kind: 'model'; model: ModelSummary; claim: SavingClaim; headline: string };
 export function rightSizeSuggestion(
   ctx: QueryInputs & { engine: ImpactEngine; modelId: string; inTokens: number; outTokens: number; taskTypeRaw?: TaskTypeKey }

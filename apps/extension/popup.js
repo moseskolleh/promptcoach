@@ -403,7 +403,10 @@
       li.append(title, desc);
       if (row.impact) li.appendChild(impact);
 
-      const action = row.action;
+      // An effort the popup's select can't show is advice only.
+      const effortSelect = $('effort-select');
+      const canPick = (level) => [...effortSelect.options].some((o) => o.value === level);
+      const action = row.action && (row.action.kind !== 'effort' || canPick(row.action.targetEffort)) ? row.action : null;
       if (action) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -416,6 +419,9 @@
             onModelChange();
           } else if (action.kind === 'text') {
             applyPopupPromptEdit(action.apply(state.prompt), action.toast);
+          } else if (action.kind === 'effort') {
+            effortSelect.value = action.targetEffort;
+            effortSelect.dispatchEvent(new Event('change'));
           }
         });
         li.appendChild(btn);

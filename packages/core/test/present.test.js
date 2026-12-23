@@ -189,6 +189,133 @@ test('tip actions: trim, an output budget, and a greener model the ranges suppor
   assert.strictEqual(core.tipAction({ kind: 'something_else' }, ctx), null);
 });
 
+const LISBON = 'Can you help me plan a 5 day trip to Lisbon? I like food, history and walking.';
+function tipsFor(text, modelId, extra = {}) {
+  const analysis = core.analyzePrompt(text);
+  const ctx = {
+    engine, modelId, inTokens: analysis.tokens, outTokens: analysis.outputEstimate.estimated,
+    taskMultiplier: analysis.energyMultiplier, taskTypeRaw: analysis.taskTypeRaw, ...extra
+  };
+  return { ctx, rows: core.coachTips(analysis, ctx, text) };
+}
+
+test('the effort tip: offered when hidden thinking is most of the estimate, worded on the top of the range', () => {
+  const { ctx, rows } = tipsFor(LISBON, 'gpt-6.2-sol', { effort: 'standard', thinkingOn: true });
+  const row = rows.find((r) => r.tip.kind === 'effort');
+  assert.ok(row, 'an effort row');
+  // ChatGPT's Instant: thinking off, in the provider's own word.
+  assert.deepStrictEqual(
+    { kind: row.action.kind, targetEffort: row.action.targetEffort, label: row.action.label },
+    { kind: 'effort', targetEffort: 'none', label: 'Use Instant' }
+  );
+  const before = engine.estimateImpact(core.impactRequest(ctx));
+  const after = engine.estimateImpact(core.impactRequest({ ...ctx, effort: 'none', thinkingOn: false }));
+  const beforeTop = core.describeImpact(before).highWh;
+  const afterTop = core.describeImpact(after).highWh;
+  const share = core.energySplit(before).share.thinking;
+  assert.ok(share >= core.EFFORT_TIP_MIN_SHARE);
+  assert.strictEqual(row.tip.description,
+    `Hidden thinking is about ${Math.round(share * 100)}% of this estimate. ` +
+    `Instant (no thinking) caps this at ${core.formatWh(afterTop)} instead of ${core.formatWh(beforeTop)}.`);
+  // Its saving is the cut in the top of the range, and it ranks by it.
+  assert.strictEqual(row.savingPercent, Math.round((1 - afterTop / beforeTop) * 100));
+  assert.strictEqual(row.computed, true);
+  assert.strictEqual(row.impact, `The top of the range falls ${row.savingPercent}% on this prompt`);
+  assert.strictEqual(row.priority, 'high');
+  assert.strictEqual(rows[0], row, 'the largest saving leads');
+  for (let i = 1; i < rows.length; i++) assert.ok(rows[i - 1].savingPercent >= rows[i].savingPercent);
+  // The banner says the same thing.
+  const banner = core.rightSizeSuggestion(ctx);
+  assert.strictEqual(banner.kind, 'effort');
+  assert.strictEqual(banner.targetEffort, row.action.targetEffort);
+  assert.ok(row.tip.description.endsWith(banner.headline));
+
+  // A model that always thinks is offered its least effort, by its provider's name.
+  const opus = tipsFor(LISBON, 'claude-opus-5-5').rows.find((r) => r.tip.kind === 'effort');
+  assert.strictEqual(opus.action.targetEffort, 'low');
+  assert.strictEqual(opus.action.label, 'Use Low');
+  assert.strictEqual(opus.tip.title, 'Lower the reasoning effort');
+  assert.match(opus.tip.description, /Low effort caps this at [\d.]+ Wh instead of [\d.]+ Wh\.$/);
+  // An optional model with no provider vocabulary: "Off", worded plainly.
+  const flash = tipsFor(LISBON, 'deepseek-v4.1-flash').rows.find((r) => r.tip.kind === 'effort');
+  if (flash && core.effortOptions(engine.getModel('deepseek-v4.1-flash')).find((o) => o.level === 'none').label === 'Off') {
+    assert.strictEqual(flash.action.label, 'Turn thinking off');
+    assert.match(flash.tip.description, /Turning thinking off caps this at/);
+  }
+
+  // Nothing lower to offer, nothing to think, a floor, or no model needed: no effort row.
+  for (const [modelId, extra, text] of [
+    ['gpt-6.2-sol', { effort: 'none', thinkingOn: false }, LISBON],
+    ['gpt-4o', {}, LISBON],
+    ['claude-opus-5-5', { effort: 'low' }, LISBON],
+    ['grok-4.7', { effort: 'high', multiAgent: true }, LISBON],
+    ['gpt-6.2-sol', {}, 'How many km is 26.2 miles?']
+  ]) {
+    assert.ok(!tipsFor(text, modelId, extra).rows.some((r) => r.tip.kind === 'effort'), `${modelId} ${JSON.stringify(extra)} ${text}`);
+  }
+});
+
+test('the effort rule both ways: offered exactly when thinking is >= 30% or the top falls >= 30%', () => {
+  const C = core;
+  let offered = 0;
+  for (const m of engine.listModels()) {
+    const model = engine.getModel(m.id);
+    const options = C.effortOptions(model);
+    for (const effort of [undefined, ...options.map((o) => o.level)]) {
+      for (const [inTokens, outTokens] of [[40, 300], [600, 1200]]) {
+        const inputs = { modelId: m.id, inTokens, outTokens, effort, thinkingOn: effort ? effort !== 'none' : undefined };
+        const s = C.effortSuggestion(engine, inputs);
+        const label = `${m.id} ${effort} ${inTokens}/${outTokens}`;
+        const active = C.effortLevel(effort) || model.defaultEffort || 'standard';
+        const target = model.thinking === 'optional' ? 'none' : (options[0] && options[0].level);
+        const lower = options.length > 1 && C.EFFORT_LEVELS[target].rank < C.EFFORT_LEVELS[active].rank;
+        if (!lower) {
+          assert.strictEqual(s, null, label);
+          continue;
+        }
+        const before = engine.estimateImpact(C.impactRequest(inputs));
+        const after = engine.estimateImpact(C.impactRequest({ ...inputs, effort: target, thinkingOn: target !== 'none' }));
+        const cut = 1 - C.describeImpact(after).highWh / C.describeImpact(before).highWh;
+        const share = C.energySplit(before).share.thinking;
+        const want = cut > 0 && (share >= 0.3 || cut >= 0.3);
+        assert.strictEqual(!!s, want, `${label}: share ${share.toFixed(2)} cut ${cut.toFixed(2)}`);
+        if (s) {
+          offered += 1;
+          assert.strictEqual(s.targetEffort, target, label);
+          assert.strictEqual(s.topCutPercent, Math.min(99, Math.round(cut * 100)), label);
+        }
+      }
+    }
+  }
+  assert.ok(offered > 10, `offered on ${offered} cases`);
+});
+
+test('the output-budget tip says where the energy goes when thinking outweighs the answer; minor rows are marked', () => {
+  const { ctx, rows } = tipsFor(LISBON, 'gpt-6.2-sol');
+  const before = engine.estimateImpact(core.impactRequest(ctx));
+  const split = core.energySplit(before);
+  assert.ok(split.thinkingWh > split.outputWh);
+  const shares = Object.values(split.share).reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(shares - 1) < 1e-9);
+  const budget = rows.find((r) => r.tip.kind === 'output_budget');
+  assert.match(budget.tip.description,
+    new RegExp(`^The visible answer is ${Math.round(split.share.output * 100)}% of this estimate; capping it saves about ${budget.savingPercent}%`));
+  assert.doesNotMatch(budget.tip.description, /dominate/);
+  // A long-answer request and an answer already capped say the same.
+  for (const [text, kind] of [['Explain the history of Lisbon in 2000 words.', 'output_budget_long'], ['Explain the history of Lisbon in 50 words.', 'output_budget_ok']]) {
+    const r = tipsFor(text, 'gpt-6.2-sol', { effort: 'high', thinkingOn: true }).rows.find((x) => x.tip.kind === kind);
+    assert.ok(r, kind);
+    assert.match(r.tip.description, /The visible answer is \d+% of this estimate/, kind);
+    assert.doesNotMatch(r.tip.description, /dominate/, kind);
+  }
+  // Without hidden thinking the analyzer's own words stand.
+  const plain = tipsFor(LISBON, 'gpt-4o').rows.find((r) => r.tip.kind === 'output_budget');
+  assert.strictEqual(plain.tip.description, core.analyzePrompt(LISBON).tips.find((t) => t.kind === 'output_budget').description);
+  // Under 1% is minor; everything else is not.
+  for (const r of rows) assert.strictEqual(r.minor, r.savingPercent < 1, r.tip.kind);
+  assert.ok(rows.some((r) => r.minor), 'the courtesy trim saves under 1% here');
+});
+
 test('saving phrases and the change note', () => {
   assert.strictEqual(core.savingPercent({ percentage: 57, atLeast: false }), '57%');
   assert.strictEqual(core.savingPhrase({ percentage: 54, atLeast: true }), 'at least 54% less energy');

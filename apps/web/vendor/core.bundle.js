@@ -5237,11 +5237,173 @@ function effortOptions(model) {
 }
 
 /**
+ * How an impact's central figure splits: the fixed, input and visible-output
+ * parts the engine fits, and the hidden thinking a model that thinks adds on
+ * top (its central figure less the visible parts; estimated). The split the
+ * coach's energy bar draws. The shares add up to 1.
+ */
+function energySplit(impact) {
+  const { fixedWh, inputWh, outputWh } = impact.energy.breakdown;
+  const visibleWh = fixedWh + inputWh + outputWh;
+  const thinks = !!(impact.estimate && impact.estimate.rangeOnly && impact.estimate.thinkingTokens);
+  const thinkingWh = thinks ? Math.max(0, impact.energy.wh - visibleWh) : 0;
+  const totalWh = Math.max(1e-12, visibleWh + thinkingWh);
+  return {
+    fixedWh,
+    inputWh,
+    outputWh,
+    thinkingWh,
+    visibleWh,
+    totalWh,
+    share: {
+      fixed: fixedWh / totalWh,
+      input: inputWh / totalWh,
+      output: outputWh / totalWh,
+      thinking: thinkingWh / totalWh
+    }
+  };
+}
+
+// The coach offers a lower effort when hidden thinking is at least this
+// share of the central estimate, or the lower effort cuts the top of the
+// range by at least this much.
+const EFFORT_TIP_MIN_SHARE = 0.3;
+
+/** A share as a whole percentage for copy: "18", or "under 1". */
+function shareText(share) {
+  const pct = Math.round(share * 100);
+  return pct >= 1 ? String(pct) : 'under 1';
+}
+
+/**
+ * The lower reasoning effort worth offering on this query, or null. The
+ * coach's effort tip and the right-size banner both use it, so they never
+ * disagree.
+ *
+ * Offered when the model has a lower level than the one priced (its
+ * provider's choices, effortOptions) and either hidden thinking is at least
+ * 30% of the central estimate or that level cuts the top of the range by at
+ * least 30%. The level is the lowest sensible one: thinking off where it
+ * can be switched off (ChatGPT's Instant), else the least effort offered.
+ * Picking it follows the one effort rule: a thinking level switches
+ * thinking on. The claim is worded on the top of the range, which a lower
+ * effort always lowers even when the two ranges overlap:
+ * "Instant (no thinking) caps this at 0.367 Wh instead of 10.8 Wh."
+ *
+ * @param inputs   the coach's inputs, as for impactRequest
+ * @param current  the impact for those inputs, when already worked out
+ */
+function effortSuggestion(engine, inputs, current = null) {
+  if (!engine || !inputs || !inputs.modelId) return null;
+  const model = engine.getModel(inputs.modelId);
+  const options = effortOptions(model);
+  if (options.length < 2) return null;
+  const C = presentCalculator();
+  const levels = C.EFFORT_LEVELS;
+  const active = C.effortLevel(inputs.effort) || model.defaultEffort || 'standard';
+  const target = model.thinking === 'optional' && options.some((o) => o.level === 'none') ? 'none' : options[0].level;
+  if (levels[target].rank >= levels[active].rank) return null;
+  const before = current || engine.estimateImpact(impactRequest(inputs));
+  const after = engine.estimateImpact(impactRequest({ ...inputs, effort: target, thinkingOn: target !== 'none' }));
+  if (!before || !after) return null;
+  // A floor (several agents) has no top to compare.
+  const beforeTopWh = describeImpact(before).highWh;
+  const afterTopWh = describeImpact(after).highWh;
+  if (beforeTopWh === null || afterTopWh === null || !(beforeTopWh > 0)) return null;
+  const cut = 1 - afterTopWh / beforeTopWh;
+  if (!(cut > 0)) return null;
+  const thinkingShare = energySplit(before).share.thinking;
+  if (thinkingShare < EFFORT_TIP_MIN_SHARE && cut < EFFORT_TIP_MIN_SHARE) return null;
+  const targetLabel = options.find((o) => o.level === target).label;
+  const genericOff = target === 'none' && targetLabel === 'Off';
+  const name = target === 'none'
+    ? (genericOff ? 'Turning thinking off' : `${targetLabel} (no thinking)`)
+    : `${targetLabel} effort`;
+  return {
+    targetEffort: target,
+    targetLabel,
+    actionLabel: genericOff ? 'Turn thinking off' : `Use ${targetLabel}`,
+    before,
+    after,
+    beforeTopWh,
+    afterTopWh,
+    topCutPercent: Math.min(99, Math.round(cut * 100)),
+    thinkingShare,
+    claim: savingClaim(after, before),
+    // A benchmarked model has one figure, not a range with a top.
+    sentence: before.energy.range
+      ? `${name} caps this at ${formatWh(afterTopWh)} instead of ${formatWh(beforeTopWh)}.`
+      : `${name} brings this from ${formatWh(beforeTopWh)} to ${formatWh(afterTopWh)}.`
+  };
+}
+
+/** The coach's effort row from an effortSuggestion: ranked with the other tips by its saving. */
+function effortTipRow(suggestion, order) {
+  const pct = suggestion.topCutPercent;
+  const share = suggestion.thinkingShare;
+  const impact = `The top of the range falls ${pct}% on this prompt`;
+  const tip = {
+    kind: 'effort',
+    priority: priorityFor(pct),
+    title: suggestion.targetEffort === 'none' ? 'Answer without hidden thinking' : 'Lower the reasoning effort',
+    description: `${share >= 0.01 ? `Hidden thinking is about ${shareText(share)}% of this estimate. ` : ''}${suggestion.sentence}`,
+    impact,
+    savingsPercent: pct
+  };
+  return {
+    tip,
+    action: {
+      kind: 'effort',
+      label: suggestion.actionLabel,
+      toast: `Effort set to ${suggestion.targetLabel}`,
+      targetEffort: suggestion.targetEffort,
+      targetLabel: suggestion.targetLabel
+    },
+    savingPercent: pct,
+    computed: true,
+    impact,
+    priority: priorityFor(pct),
+    order
+  };
+}
+
+/**
+ * An output-budget tip's description from where this estimate's energy
+ * actually goes, when hidden thinking outweighs the visible answer and the
+ * analyzer's "output tokens dominate" would be wrong. Null to keep the
+ * analyzer's own words.
+ */
+function outputTipDescription(tip, split, savingPercent, budget) {
+  if (!split || !(split.thinkingWh > split.outputWh)) return null;
+  const visible = `The visible answer is ${shareText(split.share.output)}% of this estimate`;
+  // Hidden thinking is estimated from the answer's length, so a shorter
+  // answer saves more than the answer's own share; say why.
+  const why = savingPercent > Math.round(split.share.output * 100) + 5
+    ? ', since a shorter answer needs less hidden thinking too'
+    : '';
+  const saves = `${savingPercent >= 1 ? `about ${savingPercent}%` : 'less than 1%'}${why}`;
+  if (tip.kind === 'output_budget') {
+    return `${visible}; capping it saves ${saves}. Add "answer in ≤100 words" or "bullet points only".`;
+  }
+  if (tip.kind === 'output_budget_long') {
+    const ask = String(tip.description).replace(/\s*Output tokens dominate the energy bill[^.]*\.\s*$/, '');
+    return `${ask} ${visible}; halving it saves ${saves}.`;
+  }
+  if (tip.kind === 'output_budget_ok') {
+    const phrase = budget && budget.phrase ? `"${budget.phrase}" already caps the response length. ` : '';
+    return `${phrase}${visible}, and hidden thinking about ${shareText(split.share.thinking)}%.`;
+  }
+  return null;
+}
+
+/**
  * The one-click action for a coach tip from analyzePrompt, or null when the
  * tip is advice only. Every surface offers the same actions in the same
  * words:
  *   { kind: 'text', label, toast, apply(text) } — apply gives the new prompt
  *   { kind: 'model', label, toast, model, claim } — switch to `model`
+ * The coach's effort row (coachTips) carries a third kind:
+ *   { kind: 'effort', label, toast, targetEffort, targetLabel } — pick that effort
  * ctx is the coach's inputs, as for impactRequest, plus the engine.
  */
 function tipAction(tip, ctx) {
@@ -5305,21 +5467,27 @@ function priorityFor(percent) {
  *   text actions   the prompt is rewritten and priced again, with the
  *                  answer length re-estimated unless the user set it
  *   model action   the switch's own claim ("at least N% less")
+ *   effort row     a lower reasoning effort (effortSuggestion), its saving
+ *                  the cut in the top of the range
  *   advice only    the analyzer's own estimate, kept as it was
  *
  * A model tip with no clearly greener model is dropped: "right-size the
- * model" with nothing to switch to is noise.
+ * model" with nothing to switch to is noise. When hidden thinking outweighs
+ * the visible answer, the output-budget tips say so from the actual split
+ * instead of "output tokens dominate". A row that saves under 1% carries
+ * minor: true, for a surface to fold away.
  *
  * @param analysis  analyzePrompt(text)
  * @param ctx       the coach's inputs, as for impactRequest, plus engine;
  *                  outputPinned: true when the user set the answer length
  * @param text      the prompt itself
- * @returns {Array<{tip, action, savingPercent, computed, impact, priority}>}
+ * @returns {Array<{tip, action, savingPercent, computed, impact, priority, minor}>}
  */
 function coachTips(analysis, ctx, text) {
   if (!analysis || !Array.isArray(analysis.tips)) return [];
   const engine = ctx && ctx.engine;
   const before = engine ? engine.estimateImpact(impactRequest(ctx)) : null;
+  const split = before ? energySplit(before) : null;
   const rows = [];
   analysis.tips.forEach((tip, order) => {
     const action = tipAction(tip, ctx);
@@ -5349,11 +5517,18 @@ function coachTips(analysis, ctx, text) {
         }
       }
     }
-    rows.push({ tip, action, savingPercent, computed, impact, priority: priorityFor(savingPercent), order });
+    const description = outputTipDescription(tip, split, savingPercent, analysis.outputBudget);
+    const shown = description ? { ...tip, description } : tip;
+    rows.push({ tip: shown, action, savingPercent, computed, impact, priority: priorityFor(savingPercent), order });
   });
+  // A query that shouldn't go to a model at all gets no advice on how hard
+  // the model should think.
+  const special = analysis.tips.some((t) => t.kind === 'special_query');
+  const effort = before && !special ? effortSuggestion(engine, ctx, before) : null;
+  if (effort) rows.push(effortTipRow(effort, analysis.tips.length));
   // Largest saving first; the analyzer's order breaks ties.
   rows.sort((a, b) => (b.savingPercent - a.savingPercent) || (a.order - b.order));
-  return rows.map(({ order, ...row }) => row);
+  return rows.map(({ order, ...row }) => ({ ...row, minor: row.savingPercent < 1 }));
 }
 
 /**
@@ -5617,7 +5792,7 @@ const SMALL_MODEL_TASKS = new Set([
 /**
  * Send-time right-size advice (PLAN.md Step 27):
  * - Silent for code, debugging, image, and agentic workflows.
- * - Suggests lowering effort on simple prompts when thinking can be turned down.
+ * - Suggests a lower effort by the coach's effort-tip rule (effortSuggestion).
  * - Suggests a smaller model on summarization / translation / Q&A (or short
  *   general prompts) using range-honest `savingClaim` (never claiming a
  *   percentage when estimated ranges overlap).
@@ -5632,30 +5807,23 @@ function rightSizeSuggestion(ctx) {
   const current = ctx.engine.estimateImpact(impactRequest(ctx));
   if (!current) return null;
 
-  const activeEffort = ctx.effort || model.defaultEffort || 'standard';
-  const highEfforts = new Set(['standard', 'high', 'xhigh', 'max']);
-
   // "Short" is the whole query, input and output: a one-line request for a
   // 2,000-word essay is not short.
   const isShort = current.category === 'short';
 
-  // 1. Effort downshift on a short query when the model can think less.
-  // Only a saving the ranges support is offered: "probably less" is noise.
-  if (isShort && model.isReasoning && model.thinking !== 'always' && highEfforts.has(activeEffort)) {
-    const targetEffort = model.thinking === 'optional' ? 'none' : 'low';
-    const lighter = ctx.engine.estimateImpact(impactRequest({ ...ctx, effort: targetEffort, thinkingOn: targetEffort !== 'none' }));
-    const claim = lighter ? savingClaim(lighter, current) : null;
-    if (claim && claim.claim === 'percent' && claim.percentage >= SWITCH_MIN_PERCENT) {
-      const option = effortOptions(model).find((o) => o.level === targetEffort);
-      const targetLabel = option ? option.label : (targetEffort === 'none' ? 'Off' : 'Low');
-      return {
-        kind: 'effort',
-        targetEffort,
-        targetLabel,
-        claim,
-        headline: `${targetLabel} ${targetEffort === 'none' ? '(no thinking) ' : ''}uses ${savingPhrase(claim)} on this short query.`
-      };
-    }
+  // 1. A lower reasoning effort, by the same rule and in the same words as
+  // the coach's effort tip (effortSuggestion), so the two never disagree.
+  const effort = effortSuggestion(ctx.engine, ctx, current);
+  if (effort) {
+    return {
+      kind: 'effort',
+      targetEffort: effort.targetEffort,
+      targetLabel: effort.targetLabel,
+      actionLabel: effort.actionLabel,
+      claim: effort.claim,
+      topCutPercent: effort.topCutPercent,
+      headline: effort.sentence
+    };
   }
 
   // 2. Model right-sizing on small-model tasks (or short general queries):
@@ -5797,6 +5965,9 @@ const PresentModule = {
   halveLengthBudget,
   greenerModel,
   effortOptions,
+  energySplit,
+  EFFORT_TIP_MIN_SHARE,
+  effortSuggestion,
   tipAction,
   coachTips,
   TIP_PRIORITY_BANDS,

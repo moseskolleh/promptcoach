@@ -159,10 +159,21 @@ function runCli(argv = process.argv.slice(2)) {
     }
   }
 
-  if (analysis.tips.length) {
+  // Ranked by the saving each makes on this prompt, as every surface ranks them.
+  const tips = core.coachTips(analysis, {
+    engine,
+    modelId: opts.modelId,
+    inTokens: analysis.tokens,
+    outTokens,
+    taskMultiplier: analysis.energyMultiplier,
+    effort: opts.effort,
+    region: opts.region,
+    outputPinned: Number.isFinite(opts.outTokens) && opts.outTokens > 0
+  }, prompt);
+  if (tips.length) {
     lines.push('', 'Coaching tips:');
-    for (const tip of analysis.tips.slice(0, 3)) {
-      lines.push(`  • ${tip.title}: ${tip.description}`);
+    for (const row of tips.slice(0, 3)) {
+      lines.push(`  • ${row.tip.title}: ${row.tip.description}${row.impact ? ` (${row.impact})` : ''}`);
     }
   }
 

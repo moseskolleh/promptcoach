@@ -208,6 +208,12 @@ test('Step 35: ESM wrapper exports match CJS entry and CLI runCli covers text + 
 
   const badModel = runCli(['Hello', '--model', 'unknown-99']);
   assert.equal(badModel.code, 1);
+
+  // The CLI's tips are the coach's (coachTips): ranked by saving, with the
+  // effort tip where hidden thinking is most of the estimate.
+  const tipsRes = runCli(['Can you help me plan a 5 day trip to Lisbon?', '--model', 'gpt-6.2-sol']);
+  assert.match(tipsRes.output, /Coaching tips:\n  • Answer without hidden thinking: .*Instant \(no thinking\) caps this at/);
+  assert.doesNotMatch(tipsRes.output, /Output tokens dominate/);
 });
 
 test('Step 36: SDK withFootprint & impactFromUsage handle OpenAI + Anthropic exact usage and session rollup', async () => {

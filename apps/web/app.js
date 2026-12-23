@@ -636,6 +636,18 @@
     showToast(toast);
   }
 
+  /** Pick a reasoning effort from a tip or the right-size banner, everywhere it is priced. */
+  function setEffortAction(level, toast) {
+    if (!level) return;
+    const before = state.impact;
+    state.reasoningEffort = level;
+    syncReasoningControl();
+    updateCoach();
+    syncCompareContextBar();
+    renderCompare();
+    showToast(toast + EcoPromptCore.changeNote(before, state.impact));
+  }
+
   // The coach's tips (core coachTips): each with its action, the saving it
   // would make on this prompt, and a priority from that saving, largest
   // first. Cached per prompt and inputs: the model tip compares every model.
@@ -657,7 +669,9 @@
       label: action.label,
       onClick: action.kind === 'model'
         ? () => switchModelAction(action.model, action.toast)
-        : () => applyPromptChange(action.apply($('prompt-input').value), action.toast)
+        : action.kind === 'effort'
+          ? () => setEffortAction(action.targetEffort, action.toast)
+          : () => applyPromptChange(action.apply($('prompt-input').value), action.toast)
     };
   }
 
@@ -691,6 +705,7 @@
       if (!tipNodes.has(key)) tipNodes.set(key, tipNode());
       const node = tipNodes.get(key);
       node.item.dataset.priority = row.priority;
+      node.item.dataset.kind = tip.kind;
       setText(node.title, tip.title);
       setText(node.priority, row.priority);
       setText(node.desc, tip.description);
@@ -814,8 +829,9 @@
       rsEl.classList.remove('hidden');
       $('web-rightsize-text').textContent = `💡 ${rs.headline}`;
       const btn = $('web-rightsize-btn');
-      btn.textContent = `Use ${rs.targetLabel}`;
+      btn.textContent = rs.actionLabel || `Use ${rs.targetLabel}`;
       btn.dataset.effort = rs.targetEffort;
+      btn.dataset.label = rs.targetLabel;
     } else {
       rsEl.classList.add('hidden');
       $('web-rightsize-text').textContent = '';
@@ -1064,15 +1080,8 @@
     });
 
     $('web-rightsize-btn').addEventListener('click', (e) => {
-      const level = e.currentTarget.dataset.effort;
-      if (!level) return;
-      const before = state.impact;
-      state.reasoningEffort = level;
-      syncReasoningControl();
-      updateCoach();
-      syncCompareContextBar();
-      renderCompare();
-      showToast(`Effort set to ${e.currentTarget.textContent.replace(/^Use /, '')}` + EcoPromptCore.changeNote(before, state.impact));
+      const btn = e.currentTarget;
+      setEffortAction(btn.dataset.effort, `Effort set to ${btn.dataset.label || btn.textContent.replace(/^Use /, '')}`);
     });
 
     $('reasoning-control').addEventListener('click', (e) => {

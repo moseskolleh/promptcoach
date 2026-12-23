@@ -834,6 +834,30 @@ async function main() {
         assert.strictEqual(roundTrip.libraryGrade, roundTrip.coachGrade,
           `library card grade ${roundTrip.libraryGrade} matches the coach's ${roundTrip.coachGrade}`);
 
+        // Hidden thinking is most of this estimate: the effort tip offers
+        // Instant, worded on the top of the range like the banner, and one
+        // click sets the effort everywhere.
+        const effortTip = await page.evalJs(`(() => {
+          const tip = document.querySelector('#tips-list .tip[data-kind="effort"]');
+          if (!tip) return null;
+          const desc = tip.querySelector('.tip-desc').textContent;
+          const banner = document.getElementById('web-rightsize-text').textContent;
+          const label = tip.querySelector('.tip-action').textContent;
+          const budgetEl = document.querySelector('#tips-list .tip[data-kind="output_budget"] .tip-desc');
+          const budget = budgetEl ? budgetEl.textContent : null;
+          tip.querySelector('.tip-action').click();
+          return {
+            desc, banner, label, budget,
+            checked: document.querySelector('#reasoning-control [aria-checked="true"]').dataset.effort
+          };
+        })()`);
+        assert.ok(effortTip, 'an effort tip is shown');
+        assert.strictEqual(effortTip.label, 'Use Instant');
+        assert.match(effortTip.desc, /Instant \(no thinking\) caps this at [\d.]+ Wh instead of [\d.]+ Wh\.$/);
+        assert.ok(effortTip.banner.endsWith(effortTip.desc.replace(/^Hidden thinking is about \d+% of this estimate\. /, '')), effortTip.banner);
+        if (effortTip.budget) assert.doesNotMatch(effortTip.budget, /dominate/);
+        assert.strictEqual(effortTip.checked, 'none');
+
         // Step 42: Load 3 team files -> per-member table stays hidden (<5 privacy threshold), then 5 -> visible!
         const rollupCheck = await page.evalJs(`(async () => {
           const mkFile = (idx) => {
