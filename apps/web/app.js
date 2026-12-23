@@ -684,9 +684,15 @@
     return def ? def.level : 'standard';
   }
 
-  /** A segment's level as the state stores it: Auto is "none picked". */
-  function effortFromSegment(level) {
-    return level === AUTO_EFFORT ? null : level;
+  /**
+   * A level as the state stores it for a model (core effortFor): Auto, the
+   * model's default, or a level the model doesn't offer is "none picked".
+   * So tapping the default segment prices and compares like no pick, and a
+   * level carried over from another model never leaves the control with no
+   * segment checked.
+   */
+  function storedEffort(model, level) {
+    return level === AUTO_EFFORT ? null : EcoPromptCore.effortFor(model, level);
   }
 
   function syncReasoningControl() {
@@ -695,7 +701,11 @@
     const field = $('reasoning-field');
     field.classList.toggle('hidden', options.length < 2);
     const control = $('reasoning-control');
-    const active = activeEffortLevel();
+    // The default segment stands in if the priced level isn't offered, so
+    // one segment is always checked and reachable with Tab.
+    const active = options.some((o) => o.level === activeEffortLevel())
+      ? activeEffortLevel()
+      : (options.find((o) => o.isDefault) || options[0] || {}).level;
     clearChildren(control);
     for (const o of options) {
       const btn = el('button', '', o.label);
@@ -803,7 +813,7 @@
 
   function selectModel(modelId, effort) {
     state.modelId = modelId;
-    state.reasoningEffort = effort;
+    state.reasoningEffort = storedEffort(state.engine.getModel(modelId), effort);
     $('model-select').value = modelId;
     syncReasoningControl();
     syncSuccessorBanner();
@@ -814,7 +824,9 @@
   function switchModelAction(model, toast) {
     const prev = { modelId: state.modelId, effort: state.reasoningEffort };
     const prevName = state.engine.getModel(prev.modelId).name;
-    // The effort stays as it was: the tip's saving was worked out at it.
+    // The effort carries over where the new model offers it, else the new
+    // model's default: the tip's saving was worked out the same way (core
+    // greenerModel).
     selectModel(model.id, prev.effort);
     showToast(toast, {
       label: 'Undo',
@@ -826,11 +838,10 @@
   }
 
   function applyEffort(level) {
-    state.reasoningEffort = level;
+    state.reasoningEffort = storedEffort(state.engine.getModel(state.modelId), level);
     syncReasoningControl();
+    // updateCoach ends with the Compare context bar and Compare.
     updateCoach();
-    syncCompareContextBar();
-    renderCompare();
   }
 
   /** The effort the coach prices, in the provider's word: "Medium", or "the default (Instant)". */
@@ -1210,6 +1221,7 @@
       $('web-rightsize-text').textContent = '';
       updateStickyPill();
       syncCompareContextBar();
+      renderCompare();
       return;
     }
 
@@ -1515,7 +1527,7 @@
     }
     state.regionKey = clean.region;
     $('region-select').value = state.regionKey;
-    state.reasoningEffort = clean.effort;
+    state.reasoningEffort = storedEffort(state.engine.getModel(state.modelId), clean.effort);
     state.outputTouched = clean.outTokens !== null;
     if (state.outputTouched) {
       state.outputTokens = clean.outTokens;
@@ -1602,28 +1614,21 @@
     $('reasoning-control').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-effort]');
       if (!btn) return;
-      state.reasoningEffort = effortFromSegment(btn.dataset.effort);
-      syncReasoningControl();
-      updateCoach();
-      syncCompareContextBar();
-      renderCompare();
+      applyEffort(btn.dataset.effort);
     });
     $('reasoning-control').addEventListener('keydown', (e) => {
       const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
       if (!keys.includes(e.key)) return;
       e.preventDefault();
       const btns = Array.from($('reasoning-control').querySelectorAll('button[data-effort]'));
-      const idx = btns.findIndex((b) => b.dataset.effort === activeEffortLevel());
-      if (idx < 0 || !btns.length) return;
+      if (!btns.length) return;
+      // From the checked segment (syncReasoningControl always checks one).
+      const idx = Math.max(0, btns.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
       const step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
-      const next = btns[(idx + step + btns.length) % btns.length];
-      state.reasoningEffort = effortFromSegment(next.dataset.effort);
-      syncReasoningControl();
-      const focusBtn = $('reasoning-control').querySelector(`button[data-effort="${next.dataset.effort}"]`);
+      const next = btns[(idx + step + btns.length) % btns.length].dataset.effort;
+      applyEffort(next);
+      const focusBtn = $('reasoning-control').querySelector(`button[data-effort="${next}"]`);
       if (focusBtn) focusBtn.focus();
-      updateCoach();
-      syncCompareContextBar();
-      renderCompare();
     });
 
     const slider = $('output-slider');

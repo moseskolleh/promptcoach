@@ -790,6 +790,8 @@ export interface QueryInputs {
   /** False leaves out the embodied uplift. */
   embodied?: boolean;
 }
+/** The one effort rule: thinkingOn as said, else on for a picked thinking level and off for none, else unknown. */
+export function thinkingFor(effort: ReasoningEffort | string | null | undefined, thinkingOn?: boolean | null): boolean | undefined;
 export function impactOptions(inputs?: QueryInputs): ImpactOptions;
 /** The estimateImpact request for a surface's inputs: the same inputs give the same number everywhere. */
 export function impactRequest(inputs: QueryInputs & { modelId: string; inTokens: number; outTokens: number }): ImpactRequest;
@@ -872,6 +874,8 @@ export interface ImpactExplanation {
 /** A model's reasoning-effort choices in its provider's words, cheapest first. */
 export interface EffortOption { level: string; label: string; isDefault: boolean }
 export function effortOptions(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined): EffortOption[];
+/** The effort a model keeps when a level picked elsewhere carries over: the level if offered and not its default, else null. */
+export function effortFor(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string | null | undefined): string | null;
 /** The coach's tips with actions, savings on this prompt and priorities, largest saving first. */
 export interface CoachTipRow {
   tip: { kind: string; title: string; description: string; impact: string | null; priority: string; savingsPercent: number };

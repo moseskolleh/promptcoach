@@ -139,6 +139,73 @@ test('impactRequest: the default region, a missing effort and embodied mean the 
   assert.strictEqual(core.impactOptions({ thinkingOn: false }).thinkingOn, false);
   assert.strictEqual(core.impactOptions({}).thinkingOn, undefined);
   assert.strictEqual(core.impactOptions({ thinkingOn: 'yes' }).thinkingOn, undefined);
+  // Unsaid, it follows the one effort rule: a picked thinking level means
+  // on, "none" (or an alias for it) means off, a said switch stands.
+  assert.strictEqual(core.impactOptions({ effort: 'high' }).thinkingOn, true);
+  assert.strictEqual(core.impactOptions({ effort: 'medium' }).thinkingOn, true);
+  assert.strictEqual(core.impactOptions({ effort: 'none' }).thinkingOn, false);
+  assert.strictEqual(core.impactOptions({ effort: 'high', thinkingOn: false }).thinkingOn, false);
+  assert.strictEqual(core.impactOptions({ effort: 'banana' }).thinkingOn, undefined);
+  assert.strictEqual(core.thinkingFor('xhigh'), true);
+  assert.strictEqual(core.thinkingFor(undefined), undefined);
+});
+
+test("one effort rule on every path: picking a model's default level prices like picking nothing", () => {
+  // The CLI, the MCP server and the pill pass an effort and no switch; the
+  // web coach and popup pass both. Either way the default level and no pick agree.
+  const cli = require('../bin/ecoprompt.js');
+  const { createMcpHandler } = require('../../mcp/src/server.js');
+  const mcp = createMcpHandler();
+  let checked = 0;
+  for (const m of engine.listModels()) {
+    const model = engine.getModel(m.id);
+    if (model.thinking !== 'optional' || !model.defaultEffort) continue;
+    const at = (effort) => engine.estimateImpact(core.impactRequest({ modelId: m.id, inTokens: 100, outTokens: 300, effort }));
+    assert.deepStrictEqual(at(model.defaultEffort).energy, at(undefined).energy, m.id);
+    const fp = (effort) => mcp.callTool('estimate_footprint', { modelId: m.id, inputTokens: 100, outputTokens: 300, ...(effort ? { reasoningEffort: effort } : {}) }).energy;
+    assert.deepStrictEqual(fp(model.defaultEffort), fp(undefined), `mcp ${m.id}`);
+    const run = (extra) => JSON.parse(cli.runCli(['Plan a 5 day trip to Lisbon', '--model', m.id, '--json', ...extra]).output).impact.energy;
+    assert.deepStrictEqual(run(['--effort', model.defaultEffort]), run([]), `cli ${m.id}`);
+    checked += 1;
+  }
+  assert.ok(checked >= 3, `${checked} optional models with a default`);
+});
+
+test('effortFor: a level carries over only where the model offers it, and its default reads as no pick', () => {
+  for (const m of engine.listModels({ includeReference: true })) {
+    const model = engine.getModel(m.id);
+    for (const o of core.effortOptions(model)) {
+      const kept = core.effortFor(model, o.level);
+      const at = (effort) => engine.estimateImpact(core.impactRequest({ modelId: m.id, inTokens: 100, outTokens: 300, effort }));
+      if (kept === null) assert.deepStrictEqual(at(o.level).energy, at(undefined).energy, `${m.id} ${o.level}`);
+      else assert.strictEqual(kept, o.level, `${m.id} ${o.level}`);
+    }
+  }
+  const gemma = engine.getModel('gemma-4-26b-a4b');
+  assert.strictEqual(core.effortFor(gemma, 'xhigh'), null, 'not offered');
+  assert.strictEqual(core.effortFor(engine.getModel('gpt-6.2-sol'), 'none'), null, "Sol's default");
+  assert.strictEqual(core.effortFor(engine.getModel('gpt-6.2-sol'), 'high'), 'high');
+  assert.strictEqual(core.effortFor(null, 'high'), null);
+  assert.strictEqual(core.effortFor(gemma, null), null);
+});
+
+test('a model switch is priced at the effort it leaves the new model on', () => {
+  // Claude Opus 5.6 at Extra high: a model without that level is priced at
+  // its own default, as the coach leaves it after the switch.
+  const analysis = core.analyzePrompt(PROMPT);
+  const ctx = {
+    engine, modelId: 'claude-opus-5-6', inTokens: analysis.tokens, outTokens: analysis.outputEstimate.estimated,
+    taskMultiplier: analysis.energyMultiplier, effort: 'xhigh'
+  };
+  const greener = core.greenerModel(engine, ctx);
+  assert.ok(greener, 'a greener model');
+  const kept = core.effortFor(engine.getModel(greener.model.id), 'xhigh');
+  const after = engine.estimateImpact(core.impactRequest({ ...ctx, modelId: greener.model.id, effort: kept || undefined }));
+  const before = engine.estimateImpact(core.impactRequest(ctx));
+  assert.deepStrictEqual(greener.claim, core.savingClaim(after, before));
+  // Tapping the default and picking nothing offer the same switch.
+  const sol = { ...ctx, modelId: 'gpt-6.2-sol', effort: undefined };
+  assert.deepStrictEqual(core.greenerModel(engine, { ...sol, effort: 'none' }), core.greenerModel(engine, sol));
 });
 
 test('quick grades are each model at the quick query, with the surface inputs', () => {
@@ -146,8 +213,9 @@ test('quick grades are each model at the quick query, with the surface inputs', 
   const grades = core.quickGrades(engine, models, { effort: 'low' });
   assert.deepStrictEqual(Object.keys(grades), models.map((m) => m.id));
   for (const m of models) {
+    // A picked thinking level switches thinking on (the one effort rule).
     const impact = engine.estimateImpact({
-      modelId: m.id, inputTokens: 100, outputTokens: 300, options: { reasoningEffort: 'low' }
+      modelId: m.id, inputTokens: 100, outputTokens: 300, options: { reasoningEffort: 'low', thinkingOn: true }
     });
     assert.deepStrictEqual(grades[m.id], core.describeImpact(impact), m.id);
   }

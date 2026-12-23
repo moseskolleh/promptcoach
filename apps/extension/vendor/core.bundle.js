@@ -5139,19 +5139,32 @@ function savingPhrase(claim) {
 // ---------------------------------------------------------------------------
 
 /**
+ * The one effort rule, for the thinking switch a surface prices: said
+ * outright (true or false), it stands; otherwise a picked thinking level
+ * means thinking is on and "none" means off. With no effort either it stays
+ * unknown, so the engine prices the model's own default state, and picking
+ * a model's default level prices exactly like picking nothing. The web
+ * coach, popup, pill, CLI, MCP server and SDK all price with it.
+ */
+function thinkingFor(effort, thinkingOn) {
+  if (typeof thinkingOn === 'boolean') return thinkingOn;
+  const level = presentCalculator().effortLevel(effort);
+  return level ? level !== 'none' : undefined;
+}
+
+/**
  * The estimateImpact options for a surface's inputs:
  *   { taskMultiplier, effort, thinkingOn, multiAgent, region, embodied }
  * A missing effort or the 'default' region leaves the engine's own default.
- * thinkingOn passes through as true or false when the surface knows, and
- * stays undefined when it doesn't: with no effort picked either, the engine
- * then prices the model's own default state.
+ * thinkingOn follows the one effort rule (thinkingFor): as the surface says
+ * when it knows, else from the effort picked, else unknown.
  */
 function impactOptions(inputs = {}) {
   const tm = Number(inputs.taskMultiplier);
   const opts = {
     taskMultiplier: Number.isFinite(tm) && tm > 0 ? tm : 1,
     reasoningEffort: inputs.effort || undefined,
-    thinkingOn: typeof inputs.thinkingOn === 'boolean' ? inputs.thinkingOn : undefined,
+    thinkingOn: thinkingFor(inputs.effort, inputs.thinkingOn),
     multiAgent: inputs.multiAgent === true,
     regionKey: inputs.region && inputs.region !== 'default' ? inputs.region : undefined,
     includeEmbodied: inputs.embodied !== false
@@ -5317,20 +5330,25 @@ function describeReceipt({ observed, estimated = null, capped = null, outTokensO
 function greenerModel(engine, inputs, minPercent = SWITCH_MIN_PERCENT) {
   const ids = engine.listModels().filter((m) => m.sizeClass !== 'Nano').map((m) => m.id);
   if (!ids.includes(inputs.modelId)) ids.push(inputs.modelId);
-  const req = impactRequest(inputs);
-  const cmp = engine.compareModels({
-    modelIds: ids,
-    inputTokens: req.inputTokens,
-    outputTokens: req.outputTokens,
-    options: req.options
-  });
-  const current = cmp.results.find((r) => r.model.id === inputs.modelId);
+  // Each model is priced at the effort a switch would leave it on
+  // (effortFor): the level picked when it offers that level, else its own
+  // default. So the saving claimed is the one the user gets. A pick of the
+  // current model's default carries nothing over, as no pick wouldn't.
+  const carried = effortFor(engine.getModel(inputs.modelId), inputs.effort);
+  const results = [];
+  for (const id of ids) {
+    const at = id === inputs.modelId ? inputs : { ...inputs, modelId: id, ...switchedEffort(engine.getModel(id), carried) };
+    const impact = engine.estimateImpact(impactRequest(at));
+    if (impact) results.push(impact);
+  }
+  results.sort((a, b) => a.energy.wh - b.energy.wh);
+  const current = results.find((r) => r.model.id === inputs.modelId);
   if (!current) return null;
   // Every model the ranges say is clearly greener, greenest first (compare
   // order). A switch inside the same provider comes first: the user can make
   // it in the app they already use, without moving their work elsewhere.
   const greener = [];
-  for (const r of cmp.results) {
+  for (const r of results) {
     if (r.model.id === inputs.modelId) continue;
     const claim = savingClaim(r, current);
     if (claim && claim.claim === 'percent' && claim.percentage >= minPercent) greener.push({ model: r.model, claim });
@@ -5381,6 +5399,31 @@ function effortOptions(model) {
   return [...byLevel.entries()]
     .sort((a, b) => levels[a[0]].rank - levels[b[0]].rank)
     .map(([level, label]) => ({ level, label, isDefault: level === defaultLevel }));
+}
+
+/**
+ * The effort to keep when a level picked for one model (its control, a tip,
+ * a setting) carries over to another model: the level when that model
+ * offers it (effortOptions), else null, its own default. A level that
+ * prices exactly like no pick (the model's default, on a model whose
+ * default state is that level) is null too, so picking the default and
+ * picking nothing price and compare alike. A model that can switch
+ * thinking off but names no default keeps every explicit level: there,
+ * picking a level is not the same as leaving it to the model.
+ */
+function effortFor(model, level) {
+  if (!model || !level) return null;
+  const key = presentCalculator().effortLevel(level);
+  const option = key ? effortOptions(model).find((o) => o.level === key) : null;
+  if (!option) return null;
+  const decidesItself = model.thinking === 'optional' && !model.defaultEffort;
+  return option.isDefault && !decidesItself ? null : key;
+}
+
+/** The effort inputs a model gets when a picked level carries over to it (effortFor). */
+function switchedEffort(model, picked) {
+  const level = effortFor(model, picked);
+  return { effort: level || undefined, thinkingOn: level ? level !== 'none' : undefined };
 }
 
 /**
@@ -6328,6 +6371,7 @@ const PresentModule = {
   versusGreenest,
   savingPercent,
   savingPhrase,
+  thinkingFor,
   impactOptions,
   impactRequest,
   QUICK_QUERY,
@@ -6338,6 +6382,7 @@ const PresentModule = {
   halveLengthBudget,
   greenerModel,
   effortOptions,
+  effortFor,
   energySplit,
   EFFORT_TIP_MIN_SHARE,
   effortSuggestion,
@@ -6447,14 +6492,23 @@ if (typeof module !== 'undefined' && module.exports) {
       : 0.25;
     const effectiveInput = usage.uncachedInputTokens + usage.cachedInputTokens * cacheDiscount;
     const exactReasoning = usage.reasoningTokens > 0;
+    const given = opts.options || {};
+    const effort = exactReasoning ? 'none' : given.reasoningEffort;
+    const Core = getCore();
     const impact = engine.estimateImpact({
       modelId,
       inputTokens: effectiveInput,
       outputTokens: exactReasoning ? usage.totalDecodeTokens : usage.outputTokens,
       options: {
-        ...opts.options,
-        regionKey: opts.regionKey || (opts.options && opts.options.regionKey),
-        reasoningEffort: exactReasoning ? 'none' : (opts.options && opts.options.reasoningEffort)
+        ...given,
+        regionKey: opts.regionKey || given.regionKey,
+        reasoningEffort: effort,
+        // The page's effort rule (thinkingFor): a picked thinking level
+        // means thinking is on; reported reasoning tokens are counted once,
+        // as output, with thinking off.
+        thinkingOn: exactReasoning
+          ? false
+          : typeof Core.thinkingFor === 'function' ? Core.thinkingFor(effort, given.thinkingOn) : given.thinkingOn
       }
     });
     if (!impact) return null;

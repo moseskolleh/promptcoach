@@ -930,6 +930,61 @@ async function main() {
           assert.strictEqual(effortDefault.autoAgain, effortDefault.autoBefore);
         }
 
+        // Tapping the default segment changes the tips no more than the
+        // numbers: it reads as no pick. And a model switch from a tip leaves
+        // one segment checked and reachable by Tab, the level the new model
+        // is priced at (its own default when it lacks the old level).
+        const effortSwitch = await page.evalJs(`(() => {
+          const sel = document.getElementById('model-select');
+          const pick = (id) => { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+          const input = document.getElementById('prompt-input');
+          const setPrompt = (t) => { input.value = t; input.dispatchEvent(new Event('input', { bubbles: true })); };
+          const tips = () => [...document.querySelectorAll('#tips-list .tip')].map((t) => t.dataset.kind + ':' + t.textContent).join(' || ');
+          const checked = () => [...document.querySelectorAll('#reasoning-control [aria-checked="true"]')];
+          const seg = (level) => document.querySelector('#reasoning-control button[data-effort="' + level + '"]');
+          return new Promise((resolve) => {
+            pick('gpt-6.2-sol');
+            setPrompt('Can you help me plan a 5 day trip to Lisbon? I like food, history and walking.');
+            setTimeout(() => {
+              const out = { tipsBefore: tips() };
+              document.querySelector('#reasoning-control button[data-default="true"]').click();
+              out.tipsAfter = tips();
+              pick('claude-opus-5-6');
+              setPrompt('Write a detailed 2000 word essay on the history of the Roman Empire, from its founding to its fall.');
+              setTimeout(() => {
+                const top = [...(seg('xhigh') ? ['xhigh'] : []), ...(seg('max') ? ['max'] : [])][0];
+                if (top) seg(top).click();
+                out.picked = top || null;
+                const btn = document.querySelector('#tips-list .tip[data-kind="model"] .tip-action');
+                out.hadSwitch = !!btn;
+                if (btn) btn.click();
+                const now = window.EcoPromptCore;
+                out.model = sel.value;
+                const on = checked();
+                out.checkedCount = on.length;
+                out.checkedTab = on.length ? on[0].tabIndex : null;
+                out.checkedEffort = on.length ? on[0].dataset.effort : null;
+                out.checkedLabel = on.length ? on[0].firstChild.textContent : null;
+                out.offered = [...document.querySelectorAll('#reasoning-control button[data-effort]')].map((b) => b.dataset.effort);
+                out.why = document.getElementById('why-thinking').textContent;
+                out.defaultLevel = (now.effortOptions(now.createBundledEngine().engine.getModel(sel.value)).find((o) => o.isDefault) || {}).label || null;
+                pick(now.DEFAULT_MODEL_ID);
+                resolve(out);
+              }, 400);
+            }, 400);
+          });
+        })()`);
+        assert.strictEqual(effortSwitch.tipsAfter, effortSwitch.tipsBefore, 'tapping the default effort leaves the tips as they were');
+        assert.ok(effortSwitch.hadSwitch, 'a model tip to click');
+        assert.notStrictEqual(effortSwitch.model, 'claude-opus-5-6');
+        assert.strictEqual(effortSwitch.checkedCount, 1, `one checked segment of ${effortSwitch.offered}`);
+        assert.strictEqual(effortSwitch.checkedTab, 0);
+        assert.ok(effortSwitch.offered.includes(effortSwitch.checkedEffort));
+        // The drawer prices the checked level, in the provider's word.
+        if (effortSwitch.why && effortSwitch.checkedEffort !== 'auto') {
+          assert.ok(effortSwitch.why.startsWith(`Reasoning effort ${effortSwitch.checkedLabel}`), `${effortSwitch.why} vs ${effortSwitch.checkedLabel}`);
+        }
+
         // The headline leads with the likeliest figure and keeps the full
         // range under it; the A–E strip fills the grades the estimate spans
         // and marks the provider's measured median; the badge opens what the

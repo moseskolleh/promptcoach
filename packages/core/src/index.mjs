@@ -128,6 +128,8 @@ export const {
   summarizeSavingsLedger,
   evaluateWeeklyGoal,
   effortOptions,
+  effortFor,
+  thinkingFor,
   energySplit,
   EFFORT_TIP_MIN_SHARE,
   effortSuggestion,

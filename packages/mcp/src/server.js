@@ -173,10 +173,9 @@ function createMcpHandler() {
 
     if (name === 'estimate_footprint') {
       const modelId = args.modelId || core.DEFAULT_MODEL_ID;
-      const options = {
-        reasoningEffort: args.reasoningEffort,
-        regionKey: args.regionKey
-      };
+      // The page's effort rule (impactOptions): a picked thinking level
+      // means thinking is on, so the same inputs give the page's figure.
+      const options = core.impactOptions({ effort: args.reasoningEffort, region: args.regionKey });
       const impact = engine.estimateImpact({
         modelId,
         inputTokens: Number(args.inputTokens) || 0,
@@ -238,7 +237,7 @@ function createMcpHandler() {
         modelIds: Array.isArray(args.modelIds) && args.modelIds.length ? args.modelIds : undefined,
         inputTokens: args.inputTokens,
         outputTokens: args.outputTokens,
-        options: { reasoningEffort: args.reasoningEffort, regionKey: args.regionKey }
+        options: core.impactOptions({ effort: args.reasoningEffort, region: args.regionKey })
       });
       return {
         recommendation: cmp.recommendation,
@@ -265,7 +264,7 @@ function createMcpHandler() {
         modelId,
         inputTokens: Number(args.inputTokens) || 150,
         outputTokens: Number(args.outputTokens) || 400,
-        options: { reasoningEffort: args.reasoningEffort, regionKey: args.regionKey }
+        options: core.impactOptions({ effort: args.reasoningEffort, region: args.regionKey })
       });
       return core.explainImpact(impact, engine);
     }
