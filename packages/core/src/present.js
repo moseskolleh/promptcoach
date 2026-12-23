@@ -650,6 +650,24 @@ function effortFor(model, level) {
   return option.isDefault && !decidesItself ? null : key;
 }
 
+/**
+ * Why a level can't be priced on a model, for a tool that takes one model
+ * and one level (the MCP server, the CLI), or null when it can: "Claude
+ * Fable 5.2 has no reasoning effort "none"; it offers low (Low), …". A
+ * level the model doesn't offer would price neither what the user asked
+ * nor what the web and popup show (its default), so it is refused.
+ */
+function effortProblem(model, level) {
+  if (!model || !level) return null;
+  const key = presentCalculator().effortLevel(level);
+  if (!key) return null; // an unknown word is the caller's own error
+  const options = effortOptions(model);
+  if (options.some((o) => o.level === key)) return null;
+  if (!options.length) return `${model.name} has no reasoning-effort setting; leave the effort out`;
+  const offered = options.map((o) => `${o.level} (${o.label}${o.isDefault ? ', default' : ''})`).join(', ');
+  return `${model.name} has no reasoning effort "${level}"; it offers ${offered}`;
+}
+
 /** The effort inputs a model gets when a picked level carries over to it (effortFor). */
 function switchedEffort(model, picked) {
   const level = effortFor(model, picked);
@@ -1659,6 +1677,7 @@ const PresentModule = {
   effortOptions,
   effortFor,
   compareOptionsFor,
+  effortProblem,
   coachTipsData,
   energySplit,
   EFFORT_TIP_MIN_SHARE,

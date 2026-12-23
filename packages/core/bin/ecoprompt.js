@@ -63,6 +63,13 @@ function runCli(argv = process.argv.slice(2)) {
   if (!engine.getModel(opts.modelId)) {
     return { code: 1, output: `Unknown model "${opts.modelId}". Run with a valid catalog id (default: ${core.DEFAULT_MODEL_ID}).` };
   }
+  if (opts.effort && !core.effortLevel(opts.effort)) {
+    return { code: 1, output: `Unknown effort "${opts.effort}" (one of: ${Object.keys(core.EFFORT_LEVELS).join(', ')}).` };
+  }
+  // A level the model doesn't offer is refused, not priced raw: it would
+  // match neither what was asked nor what the web and popup show.
+  const effortProblem = core.effortProblem(engine.getModel(opts.modelId), opts.effort);
+  if (effortProblem) return { code: 1, output: `${effortProblem}.` };
 
   const analysis = core.analyzePrompt(prompt);
   const instant = core.solveInstantQuery(prompt);

@@ -905,6 +905,8 @@ export interface ImpactExplanation {
 /** A model's reasoning-effort choices in its provider's words, cheapest first. */
 export interface EffortOption { level: string; label: string; isDefault: boolean }
 export function effortOptions(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined): EffortOption[];
+/** Why a level can't be priced on a model (it isn't offered), or null when it can. */
+export function effortProblem(model: { name: string; isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string | null | undefined): string | null;
 /** The effort a model keeps when a level picked elsewhere carries over: the level if offered and not its default, else null. */
 export function effortFor(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string | null | undefined): string | null;
 /** The coach's tips with actions, savings on this prompt and priorities, largest saving first. */

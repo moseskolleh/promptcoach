@@ -155,6 +155,13 @@ function argumentProblems(tool, args, engine) {
   }
   if (typeof args.reasoningEffort === 'string' && !core.effortLevel(args.reasoningEffort)) {
     problems.push(`unknown reasoningEffort "${args.reasoningEffort}" (one of: ${EFFORTS.join(', ')})`);
+  } else if (typeof args.reasoningEffort === 'string' && tool.name !== 'compare_models') {
+    // One model, one level: a level the model doesn't offer is refused, not
+    // priced raw (compare_models prices each model at the level where it
+    // offers it, else at its default).
+    const model = engine.getModel(typeof args.modelId === 'string' ? args.modelId : core.DEFAULT_MODEL_ID);
+    const problem = model ? core.effortProblem(model, args.reasoningEffort) : null;
+    if (problem) problems.push(problem);
   }
   if (typeof args.regionKey === 'string' && !REGIONS.includes(args.regionKey)) {
     problems.push(`unknown regionKey "${args.regionKey}" (one of: ${REGIONS.join(', ')})`);

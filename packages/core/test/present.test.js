@@ -200,6 +200,35 @@ test('MCP coach_prompt and the CLI --json give the coach\'s tips, with the savin
   }
 });
 
+test('MCP and the CLI refuse an effort the model does not offer, naming the ones it does', () => {
+  const cli = require('../bin/ecoprompt.js');
+  const { createMcpHandler } = require('../../mcp/src/server.js');
+  const mcp = createMcpHandler();
+  const fable = engine.getModel('claude-fable-5-2');
+  // Claude Fable 5.2 can't switch thinking off: "none" is refused, not
+  // priced as thinking-off (which neither the web nor the popup shows).
+  const problem = core.effortProblem(fable, 'none');
+  assert.match(problem, /^Claude Fable 5\.2 has no reasoning effort "none"; it offers .*high \(High, default\)/);
+  assert.throws(() => mcp.callTool('estimate_footprint', { modelId: fable.id, inputTokens: 100, outputTokens: 300, reasoningEffort: 'none' }), /has no reasoning effort "none"/);
+  assert.throws(() => mcp.callTool('coach_prompt', { prompt: 'Explain tides', modelId: fable.id, reasoningEffort: 'none' }), /has no reasoning effort "none"/);
+  assert.throws(() => mcp.callTool('explain_number', { modelId: fable.id, reasoningEffort: 'none' }), /has no reasoning effort "none"/);
+  const res = cli.runCli(['Explain tides', '--model', fable.id, '--effort', 'none']);
+  assert.strictEqual(res.code, 1);
+  assert.match(res.output, /has no reasoning effort "none"/);
+  assert.strictEqual(cli.runCli(['Explain tides', '--effort', 'turbo']).code, 1);
+  // Every level a model offers is priced as asked, aliases included.
+  for (const m of engine.listModels()) {
+    const model = engine.getModel(m.id);
+    for (const o of core.effortOptions(model)) assert.strictEqual(core.effortProblem(model, o.level), null, `${m.id} ${o.level}`);
+  }
+  assert.strictEqual(core.effortProblem(engine.getModel('gpt-6.2-sol'), 'medium'), null);
+  assert.strictEqual(core.effortProblem(fable, null), null);
+  // compare_models takes any level: each model at it where offered, else its default.
+  const cmp = mcp.callTool('compare_models', { inputTokens: 100, outputTokens: 300, modelIds: [fable.id, 'gpt-6.2-sol'], reasoningEffort: 'none' });
+  const fableRow = cmp.results.find((r) => r.modelId === fable.id);
+  assert.strictEqual(fableRow.whText, core.describeImpact(engine.estimateImpact(core.impactRequest({ modelId: fable.id, inTokens: 100, outTokens: 300 }))).whText);
+});
+
 test('effortFor: a level carries over only where the model offers it, and its default reads as no pick', () => {
   for (const m of engine.listModels({ includeReference: true })) {
     const model = engine.getModel(m.id);

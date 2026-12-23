@@ -282,6 +282,16 @@
   }
 
   /**
+   * The saved effort setting as a model takes it (core effortFor): the
+   * level where the model offers it, else its own default, as the popup
+   * prices it. An effort read off the page is used as read instead.
+   */
+  function settingEffort(modelId) {
+    const model = engine && modelId ? engine.getModel(modelId) : null;
+    return (model && Core.effortFor(model, settings.reasoningEffort)) || undefined;
+  }
+
+  /**
    * What a send is priced from: the history row keeps these, never the
    * text, so it can be re-scored later (PLAN.md Step 11).
    */
@@ -310,7 +320,7 @@
       modelSource,
       // An effort read off the page beats the saved setting; neither means
       // the model's own default.
-      effort: detectedEffort || settings.reasoningEffort || undefined,
+      effort: detectedEffort || settingEffort(modelId),
       taskType: analysis.taskTypeRaw,
       inTokens: analysis.tokens + attachTokens,
       outTokensEst: outEst.estimated,
@@ -897,7 +907,7 @@
       outTokens: lastInputs ? lastInputs.outTokensEst : lastAnalysis.outputEstimate.estimated,
       taskTypeRaw: lastAnalysis.taskTypeRaw,
       taskMultiplier: lastAnalysis.energyMultiplier,
-      effort: detectedEffort || settings.reasoningEffort || undefined,
+      effort: detectedEffort || settingEffort(modelId),
       thinkingOn: detectedEffort ? detectedEffort !== 'none' : undefined,
       multiAgent: detectedMultiAgent,
       floorOnly: detectedFloorOnly,
