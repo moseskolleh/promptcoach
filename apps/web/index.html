@@ -3,26 +3,27 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="EcoPrompt Coach — know what your AI queries really cost the planet, in units you actually understand. Energy, water and carbon estimates built on published 2025/2026 research.">
+  <meta name="description" content="EcoPrompt Coach — see the energy, water and carbon behind every AI prompt, in everyday units. Estimates from published 2025/2026 research, worked out on your device.">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#0a0a0a">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="EcoPrompt Coach">
-  <meta property="og:title" content="EcoPrompt Coach — Know what your AI really costs the planet">
+  <meta property="og:title" content="EcoPrompt Coach — See the energy, water and carbon behind every AI prompt">
   <meta property="og:description" content="Turn AI watt-hours into phone charges, kettle boils, and car meters — 100% local, offline-ready, and grounded in published research.">
   <meta property="og:url" content="https://moseskolleh.github.io/promptcoach/">
   <meta property="og:image" content="https://moseskolleh.github.io/promptcoach/favicon.svg">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="EcoPrompt Coach — Know what your AI really costs the planet">
+  <meta name="twitter:title" content="EcoPrompt Coach — See the energy, water and carbon behind every AI prompt">
   <meta name="twitter:description" content="Turn AI watt-hours into phone charges, kettle boils, and car meters — 100% local, offline-ready, and grounded in published research.">
-  <title>EcoPrompt Coach — Know what your AI really costs the planet</title>
+  <title>EcoPrompt Coach — See the energy, water and carbon behind every AI prompt</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="manifest" href="manifest.webmanifest">
   <script src="theme-init.js"></script>
-  <!-- The hero's two fonts, fetched with the stylesheet rather than after it,
+  <!-- The hero's fonts, fetched with the stylesheet rather than after it,
        so the first screen doesn't reflow when they arrive. -->
   <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/newsreader-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/newsreader-italic-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
   <!-- The core bundle: engine, data and precomputed coefficients, so the page
        needs no fetch and works from file:// (PLAN.md Step 13). Deferred, so
@@ -84,6 +85,12 @@
     <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
       <path d="M7 17 17 7M9 7h8v8"/>
     </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24">
+      <rect x="6.5" y="5" width="3.6" height="14" rx="1"/><rect x="13.9" y="5" width="3.6" height="14" rx="1"/>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24">
+      <path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z"/>
+    </symbol>
   </svg>
 
   <!-- ============================ Header ============================ -->
@@ -142,7 +149,7 @@
       <div class="hero-inner">
         <div>
           <p class="hero-eyebrow">Estimates from published 2025/2026 research · 100% local</p>
-          <h1 id="hero-title">Know what your AI really costs — <span class="ca-accent">in units you actually understand.</span></h1>
+          <h1 id="hero-title">See the energy, water and carbon behind <span class="ca-accent">every AI prompt.</span></h1>
           <p class="hero-sub">OpenAI measured its median ChatGPT query at <strong>0.33&nbsp;Wh</strong> in July 2026 — but the
             average was <strong>2.9&nbsp;Wh</strong>, because long, reasoning-heavy jobs use many times more. EcoPrompt Coach
             turns abstract watt-hours into LED minutes, water drops, and car meters — then coaches you to cut them before
@@ -154,16 +161,16 @@
           </div>
         </div>
 
-        <div class="demo-strip" id="demo-strip" aria-label="Example estimates">
+        <div class="demo-strip" id="demo-strip" aria-label="Examples">
           <div class="demo-strip-head">
-            <span class="mono-label">Example estimates</span>
+            <span class="mono-label">Examples</span>
             <div class="demo-strip-controls">
               <div class="demo-dots" id="demo-dots" aria-label="Select fact"></div>
-              <button type="button" class="demo-pause-btn" id="demo-pause-btn" aria-pressed="false" aria-label="Pause example rotation" title="Pause rotation">⏸</button>
+              <button type="button" class="demo-pause-btn" id="demo-pause-btn" aria-pressed="false" aria-label="Pause example rotation" title="Pause rotation"><svg class="icon icon-solid" aria-hidden="true"><use id="demo-pause-icon" href="#i-pause"/></svg></button>
             </div>
           </div>
           <div class="demo-fact" id="demo-fact">
-            <span class="demo-emoji" id="demo-fact-emoji" aria-hidden="true">BENCH</span>
+            <span class="demo-emoji" id="demo-fact-emoji" aria-hidden="true">MEASURED</span>
             <span class="demo-text" id="demo-fact-text">Loading examples…</span>
           </div>
         </div>

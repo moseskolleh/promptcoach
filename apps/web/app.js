@@ -322,40 +322,60 @@
       (Number.isFinite(m.energyWh.p90) ? ` and 90th percentile of ${m.energyWh.p90} Wh` : '') + '.');
   }
 
+  /**
+   * The hero's rotating facts: what providers measured for questions people
+   * know (ChatGPT, Gemini), next to one estimate for a long answer from a
+   * model that always thinks first, each in an everyday unit.
+   */
   function buildDemoFacts() {
     const engine = state.engine;
     const conv = state.conv;
     const facts = [];
-    const short = { inputTokens: EcoPromptCore.QUICK_QUERY.inTokens, outputTokens: EcoPromptCore.QUICK_QUERY.outTokens };
-    const tag = (impact) => (impact.estimate ? ', estimated' : '');
+    const measured = EcoPromptCore.PROVIDER_MEASUREMENTS || [];
+    const openai = measured.find((m) => m.provider === 'OpenAI');
+    const google = measured.find((m) => m.provider === 'Google');
+    const everyday = (wh) => conv.energy(wh).primary;
 
-    const thinker = firstThinker(engine.listModels());
-    const thinking = thinker && engine.estimateImpact({ modelId: thinker.id, ...short });
-    if (thinking) {
-      const e = conv.forImpact(thinking).energy;
+    if (openai) {
+      const med = openai.energyWh.median;
       facts.push({
-        badge: 'REASONING',
-        text: `One ${thinking.model.name} answer ≈ ${e.primary} (${e.secondary}${tag(thinking)}).`
+        badge: 'MEASURED',
+        text: `A typical ChatGPT question: ${formatWh(med)} (OpenAI's measured median, ${openai.period}) ≈ ${everyday(med)}.`
       });
     }
 
-    const cmp = engine.compareModels({ ...short });
-    const claim = cmp.best && cmp.worst && cmp.best !== cmp.worst ? savingClaim(cmp.best, cmp.worst) : null;
-    if (claim) {
+    // A long answer (1,200 tokens, about 900 words) from a large model that
+    // always thinks first; a familiar one where the catalog has it.
+    const thinkers = engine.listModels().filter((m) => m.thinking === 'always' && m.sizeClass === 'Large');
+    const thinker = thinkers.find((m) => /\bOpus\b/.test(m.name)) || thinkers[0] || firstThinker(engine.listModels());
+    const long = thinker && engine.estimateImpact(EcoPromptCore.impactRequest({ modelId: thinker.id, inTokens: 200, outTokens: 1200 }));
+    if (long) {
+      const r = long.energy.range;
+      const wh = r && r.highWh !== null && r.highWh !== undefined
+        ? EcoPromptCore.formatWhRange(r.lowWh, r.highWh)
+        : formatWh(long.energy.wh);
+      const unit = r && r.highWh !== null && r.highWh !== undefined
+        ? conv.energyRange(r.lowWh, r.highWh).primary
+        : everyday(long.energy.wh);
       facts.push({
-        badge: 'SPREAD',
-        text: `Same question, different model: ${cmp.best.model.name} ` +
-          `${claim.claim === 'probably' ? 'probably uses less energy' : `uses ${savingPhrase(claim)}`} than ${cmp.worst.model.name}.`
+        badge: 'ESTIMATE',
+        text: `A long answer (about 900 words) from ${long.model.name}, which always thinks first: ${wh} ≈ ${unit}.`
       });
     }
 
-    const everyday = modelsByShortQuery((m) => m.sizeClass !== 'Nano')[0];
-    const daily = everyday && engine.estimateImpact({ modelId: everyday.id, ...short });
-    if (daily) {
-      const rel = conv.forImpact(daily, 25);
+    if (google) {
+      const med = google.energyWh.median;
       facts.push({
-        badge: 'DAILY · 25×',
-        text: `25 ${daily.model.name} queries a day: ${rel.energy.primary}, and ${rel.water.primary}.`
+        badge: 'MEASURED',
+        text: `A typical Gemini prompt: ${formatWh(med)} (Google's measured median, ${google.period}) ≈ ${everyday(med)}.`
+      });
+    }
+
+    if (openai) {
+      const day = openai.energyWh.median * 25;
+      facts.push({
+        badge: '25 A DAY',
+        text: `25 typical ChatGPT questions a day: ${formatWh(day)} ≈ ${everyday(day)}.`
       });
     }
 
@@ -367,6 +387,7 @@
     if (!facts.length) return;
     const textEl = $('demo-fact-text');
     const emojiEl = $('demo-fact-emoji');
+    const factEl = $('demo-fact');
     const dotsEl = $('demo-dots');
     const pauseBtn = $('demo-pause-btn');
     clearChildren(dotsEl);
@@ -375,20 +396,35 @@
     const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     let paused = reducedMotion;
 
-    const show = (idx) => {
-      i = idx;
-      const fact = facts[idx];
+    const fill = (fact) => {
       emojiEl.textContent = fact.badge;
       textEl.textContent = fact.text;
+    };
+
+    // Hold the card at its tallest fact, so the rotation never moves the
+    // page below it; measured again whenever the card's width changes.
+    const reserveHeight = () => {
+      factEl.style.minHeight = '';
+      let tallest = 0;
+      for (const fact of facts) {
+        fill(fact);
+        tallest = Math.max(tallest, factEl.getBoundingClientRect().height);
+      }
+      fill(facts[i]);
+      if (tallest > 0) factEl.style.minHeight = `${Math.ceil(tallest)}px`;
+    };
+
+    const show = (idx) => {
+      i = idx;
+      fill(facts[idx]);
       Array.from(dotsEl.children).forEach((d, j) => {
         d.classList.toggle('active', j === idx);
         d.setAttribute('aria-pressed', String(j === idx));
       });
       if (!reducedMotion) {
-        const wrap = $('demo-fact');
-        wrap.classList.remove('fact-swap');
-        void wrap.offsetWidth;
-        wrap.classList.add('fact-swap');
+        factEl.classList.remove('fact-swap');
+        void factEl.offsetWidth;
+        factEl.classList.add('fact-swap');
       }
     };
 
@@ -403,7 +439,7 @@
       pauseBtn.setAttribute('aria-pressed', String(paused));
       pauseBtn.setAttribute('aria-label', paused ? 'Resume example rotation' : 'Pause example rotation');
       pauseBtn.title = paused ? 'Resume rotation' : 'Pause rotation';
-      pauseBtn.textContent = paused ? '▶' : '⏸';
+      $('demo-pause-icon').setAttribute('href', paused ? '#i-play' : '#i-pause');
     };
 
     if (!pauseBtn.dataset.bound) {
@@ -417,7 +453,7 @@
     facts.forEach((f, idx) => {
       const dot = el('button');
       dot.type = 'button';
-      dot.setAttribute('aria-label', `Show fact ${idx + 1}: ${f.badge}`);
+      dot.setAttribute('aria-label', `Show fact ${idx + 1}: ${f.badge.toLowerCase()}`);
       dot.addEventListener('click', () => {
         show(idx);
         syncTimer();
@@ -425,6 +461,17 @@
       dotsEl.appendChild(dot);
     });
 
+    reserveHeight();
+    if ('ResizeObserver' in window && !factEl.dataset.observed) {
+      factEl.dataset.observed = 'true';
+      let lastWidth = factEl.getBoundingClientRect().width;
+      new ResizeObserver(debounce(() => {
+        const w = factEl.getBoundingClientRect().width;
+        if (Math.abs(w - lastWidth) < 1) return;
+        lastWidth = w;
+        reserveHeight();
+      }, 120)).observe(factEl);
+    }
     show(0);
     syncTimer();
   }

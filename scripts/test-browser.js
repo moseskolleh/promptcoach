@@ -770,6 +770,27 @@ async function main() {
           });
           return { skipHref, beforePaused, afterPaused, activeEffort, expectedEffort, pngPrefix: pngUrl.slice(0, 22) };
         })()`);
+        // The hero's facts open with a measured anchor in familiar names, and
+        // the card holds its tallest fact's height so rotating never moves
+        // the page below it.
+        const heroFacts = await page.evalJs(`(() => {
+          const dots = [...document.querySelectorAll('#demo-dots button')];
+          const card = document.getElementById('demo-strip');
+          const texts = [];
+          const heights = new Set();
+          for (const d of dots) {
+            d.click();
+            texts.push(document.getElementById('demo-fact-text').textContent);
+            heights.add(Math.round(card.getBoundingClientRect().height));
+          }
+          return { texts, heights: heights.size, title: document.title, h1: document.querySelector('h1').textContent };
+        })()`);
+        assert.match(heroFacts.texts[0], /^A typical ChatGPT question: [\d.]+ Wh \(OpenAI's measured median, /);
+        assert.ok(heroFacts.texts.some((t) => /^A typical Gemini prompt: /.test(t)), heroFacts.texts.join(' | '));
+        assert.strictEqual(heroFacts.heights, 1, 'every fact leaves the card the same height');
+        assert.strictEqual(heroFacts.h1, 'See the energy, water and carbon behind every AI prompt.');
+        assert.ok(heroFacts.title.endsWith(heroFacts.h1.replace(/\.$/, '')), heroFacts.title);
+
         assert.strictEqual(a11yAndPng.skipHref, '#coach');
         assert.notStrictEqual(a11yAndPng.beforePaused, a11yAndPng.afterPaused);
         // ArrowRight moves to the next effort after the default, in the provider's order.

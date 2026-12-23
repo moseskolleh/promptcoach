@@ -282,6 +282,12 @@ code {
   flex-shrink: 0;
 }
 
+/* Sprite icons drawn as filled shapes (pause, play). */
+.icon.icon-solid {
+  fill: currentColor;
+  stroke: none;
+}
+
 .hidden,
 [hidden] {
   display: none !important;
@@ -758,7 +764,7 @@ code {
   align-items: center;
 }
 
-/* Live Telemetry Fact Ticker */
+/* Rotating example facts */
 .demo-strip {
   background: var(--card-bg);
   border: 1px solid var(--border);
@@ -777,11 +783,29 @@ code {
   gap: 12px;
 }
 
+/* Room for the longest fact before the script measures it (it then holds
+   the card at its tallest fact), so the page below never moves. */
 .demo-fact {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  min-height: 3.2em;
+  min-height: 4.2rem;
+}
+
+@media (max-width: 960px) {
+  .demo-fact {
+    min-height: 5.6rem;
+  }
+}
+
+/* On a phone the label sits above the fact, so the text gets the card's
+   full width and stays at three or four lines. */
+@media (max-width: 600px) {
+  .demo-fact {
+    flex-direction: column;
+    gap: 6px;
+    min-height: 7rem;
+  }
 }
 
 .demo-emoji {
@@ -820,20 +844,24 @@ code {
   gap: 6px;
 }
 
+/* Each dot is a 24px-tall button that paints only a 4px bar
+   (background-clip), so it is easy to hit without looking bigger. */
 .demo-dots button,
 .demo-dots span {
+  box-sizing: content-box;
   width: 22px;
   height: 4px;
   border-radius: var(--radius-pill);
   border: none;
-  padding: 0;
+  padding: 10px 0;
   background: var(--divider);
+  background-clip: content-box;
   cursor: pointer;
   transition: background-color 0.2s ease, width 0.2s ease;
 }
 
 .demo-dots .active {
-  background: var(--primary-green);
+  background-color: var(--primary-green);
   width: 34px;
 }
 
@@ -2846,7 +2874,8 @@ input[type="range"]::-moz-range-thumb {
   border-radius: var(--radius-sm);
   width: 24px;
   height: 24px;
-  font-size: 0.72rem;
+  padding: 0;
+  font-size: 0.78rem;
   line-height: 1;
   cursor: pointer;
   display: inline-flex;
