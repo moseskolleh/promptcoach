@@ -185,12 +185,8 @@
   function populateModelSelect() {
     const select = $('model-select');
     select.textContent = '';
-    const byProvider = new Map();
-    for (const m of state.models) {
-      if (!byProvider.has(m.provider)) byProvider.set(m.provider, []);
-      byProvider.get(m.provider).push(m);
-    }
-    for (const [provider, models] of byProvider) {
+    // Providers A to Z, as every model list orders them.
+    for (const [provider, models] of Core.providerGroups(state.models)) {
       const group = document.createElement('optgroup');
       group.label = provider;
       for (const m of models) {
@@ -585,12 +581,7 @@
   function populateChecklist() {
     const wrap = $('model-checklist');
     wrap.textContent = '';
-    const byProvider = new Map();
-    for (const m of state.models) {
-      if (!byProvider.has(m.provider)) byProvider.set(m.provider, []);
-      byProvider.get(m.provider).push(m);
-    }
-    for (const [provider, models] of byProvider) {
+    for (const [provider, models] of Core.providerGroups(state.models)) {
       const label = document.createElement('div');
       label.className = 'check-group-label';
       label.textContent = provider;

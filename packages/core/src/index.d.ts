@@ -908,6 +908,10 @@ export interface ImpactExplanation {
 /** A model's reasoning-effort choices in its provider's words, cheapest first. */
 export interface EffortOption { level: string; label: string; isDefault: boolean }
 export function effortOptions(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined): EffortOption[];
+/** Two provider names in the order every model list uses: A to Z, case ignored. */
+export function compareProviders(a: string, b: string): number;
+/** Models grouped by provider, providers A to Z (case ignored), each group in catalog order. */
+export function providerGroups<T extends { provider: string }>(models: T[]): Array<[string, T[]]>;
 /** Why a level can't be priced on a model (it isn't offered), or null when it can. */
 export function effortProblem(model: { name: string; isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string | null | undefined): string | null;
 /** The effort a model keeps when a level picked elsewhere carries over: the level if offered and not its default, else null. */

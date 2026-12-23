@@ -1507,6 +1507,16 @@ async function main() {
           };
         })()`;
         const first = await page.evalJs(readCompare);
+        // One provider order in every model list: A to Z, case ignored.
+        const orders = await page.evalJs(`(() => ({
+          select: [...document.querySelectorAll('#model-select optgroup')].map((g) => g.label).filter((l) => !/^Older/.test(l)),
+          picker: [...document.querySelectorAll('#compare-chips .compare-provider-label')].map((l) => l.textContent).filter((l) => l !== 'Older'),
+          explorer: [...document.querySelectorAll('#explorer-provider option')].map((o) => o.value).filter(Boolean)
+        }))()`);
+        const az = orders.select.slice().sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+        assert.deepStrictEqual(orders.select, az);
+        assert.deepStrictEqual(orders.picker, az);
+        assert.deepStrictEqual(orders.explorer, az);
         // Seeded from the coach: its model, tagged, and "Synced" is true.
         assert.ok(first.ids.includes(first.coach), `${first.coach} in ${first.ids}`);
         assert.strictEqual(first.ids.length, 3);

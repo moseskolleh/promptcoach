@@ -568,12 +568,7 @@
     const select = $('model-select');
     clearChildren(select);
     const models = state.engine.listModels();
-
-    const groups = new Map();
-    for (const m of models) {
-      if (!groups.has(m.provider)) groups.set(m.provider, []);
-      groups.get(m.provider).push(m);
-    }
+    const groups = EcoPromptCore.providerGroups(models);
     // Name and the grades a short query spans, "Claude Opus 5.6 · D–E":
     // short enough that the closed select shows the grade at every width.
     // The selected model's likeliest grade is said under the select
@@ -1938,12 +1933,9 @@
       .filter((m) => m && m.status !== 'current');
     const all = [...state.engine.listModels(), ...older];
 
-    const groups = new Map();
-    for (const m of all) {
-      const groupName = m.status === 'current' ? m.provider : 'Older';
-      if (!groups.has(groupName)) groups.set(groupName, []);
-      groups.get(groupName).push(m);
-    }
+    // Providers A to Z, as every model list orders them; older models last.
+    const groups = EcoPromptCore.providerGroups(all.filter((m) => m.status === 'current'));
+    if (older.length) groups.push(['Older', older]);
 
     for (const [provider, list] of groups) {
       const row = el('div', 'compare-provider-row');
@@ -2449,7 +2441,7 @@
   function initExplorerToolbar() {
     const providerSelect = $('explorer-provider');
     const listed = state.engine.listModels();
-    const providers = [...new Set(listed.map((m) => m.provider))].sort();
+    const providers = [...new Set(listed.map((m) => m.provider))].sort(EcoPromptCore.compareProviders);
     for (const p of providers) {
       const opt = document.createElement('option');
       opt.value = p;
@@ -2597,7 +2589,7 @@
     } else if (state.explorerSort === 'name-asc') {
       models.sort((a, b) => a.meta.name.localeCompare(b.meta.name));
     } else if (state.explorerSort === 'provider') {
-      models.sort((a, b) => a.meta.provider.localeCompare(b.meta.provider) || byShort(a, b));
+      models.sort((a, b) => EcoPromptCore.compareProviders(a.meta.provider, b.meta.provider) || byShort(a, b));
     } else {
       models.sort(byShort);
     }

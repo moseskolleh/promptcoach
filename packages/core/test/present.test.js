@@ -229,6 +229,19 @@ test('MCP and the CLI refuse an effort the model does not offer, naming the ones
   assert.strictEqual(fableRow.whText, core.describeImpact(engine.estimateImpact(core.impactRequest({ modelId: fable.id, inTokens: 100, outTokens: 300 }))).whText);
 });
 
+test('every model list orders providers A to Z, case ignored, each in catalog order', () => {
+  const models = engine.listModels();
+  const groups = core.providerGroups(models);
+  const names = groups.map(([p]) => p);
+  assert.deepStrictEqual(names, [...new Set(models.map((m) => m.provider))].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())));
+  // "xAI" sits among the X's, not after "Z.ai".
+  assert.ok(names.indexOf('xAI') < names.indexOf('Z.ai'), names.join(', '));
+  for (const [provider, list] of groups) {
+    assert.deepStrictEqual(list.map((m) => m.id), models.filter((m) => m.provider === provider).map((m) => m.id));
+  }
+  assert.deepStrictEqual(core.providerGroups([]), []);
+});
+
 test('effortFor: a level carries over only where the model offers it, and its default reads as no pick', () => {
   for (const m of engine.listModels({ includeReference: true })) {
     const model = engine.getModel(m.id);

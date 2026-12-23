@@ -130,6 +130,8 @@ export const {
   effortOptions,
   effortFor,
   compareOptionsFor,
+  compareProviders,
+  providerGroups,
   effortProblem,
   coachTipsData,
   thinkingFor,

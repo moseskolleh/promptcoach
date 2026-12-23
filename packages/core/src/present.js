@@ -412,6 +412,26 @@ function impactRequest(inputs) {
 // Quick per-model grades
 // ---------------------------------------------------------------------------
 
+/** Two provider names in the order every model list uses: A to Z, case ignored ("xAI" among the X's). */
+function compareProviders(a, b) {
+  return String(a).localeCompare(String(b), 'en', { sensitivity: 'base' });
+}
+
+/**
+ * Models grouped by provider for a picker: [[provider, models], …], the
+ * providers A to Z (compareProviders), each group in catalog order. The
+ * web's model select, Compare picker and Explorer, and the popup's model
+ * select and checklist all list providers this way.
+ */
+function providerGroups(models) {
+  const groups = new Map();
+  for (const m of Array.isArray(models) ? models : []) {
+    if (!groups.has(m.provider)) groups.set(m.provider, []);
+    groups.get(m.provider).push(m);
+  }
+  return [...groups.entries()].sort((a, b) => compareProviders(a[0], b[0]));
+}
+
 /** The typical short query a model's quick grade is taken at. */
 const QUICK_QUERY = Object.freeze({ inTokens: 100, outTokens: 300 });
 
@@ -1677,6 +1697,8 @@ const PresentModule = {
   effortOptions,
   effortFor,
   compareOptionsFor,
+  compareProviders,
+  providerGroups,
   effortProblem,
   coachTipsData,
   energySplit,
