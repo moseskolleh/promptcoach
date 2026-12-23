@@ -390,10 +390,14 @@ code {
   transition: color 0.2s ease, background-color 0.2s ease;
 }
 
-.nav-links a:hover {
-  color: var(--text-primary);
-  background: var(--primary-soft);
-  text-decoration: none;
+/* Hover fills only where a pointer can hover: on touch, a tap left the
+   last-tapped control filled as if selected. */
+@media (hover: hover) {
+  .nav-links a:hover {
+    color: var(--text-primary);
+    background: var(--primary-soft);
+    text-decoration: none;
+  }
 }
 
 .nav-links a[aria-current="true"],
@@ -413,10 +417,12 @@ code {
   color: var(--primary-green);
 }
 
-.nav-links a.nav-external:hover {
-  background: var(--primary-green);
-  color: var(--primary-on);
-  border-color: var(--primary-green);
+@media (hover: hover) {
+  .nav-links a.nav-external:hover {
+    background: var(--primary-green);
+    color: var(--primary-on);
+    border-color: var(--primary-green);
+  }
 }
 
 .nav-count {
@@ -456,10 +462,12 @@ code {
   transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
 }
 
-.theme-toggle:hover {
-  background: var(--primary-green);
-  color: var(--primary-on);
-  border-color: var(--primary-green);
+@media (hover: hover) {
+  .theme-toggle:hover {
+    background: var(--primary-green);
+    color: var(--primary-on);
+    border-color: var(--primary-green);
+  }
 }
 
 .theme-toggle svg {
@@ -555,10 +563,12 @@ code {
   border-color: var(--primary-green);
 }
 
-.btn-primary:hover {
-  background: var(--primary-hover);
-  border-color: var(--primary-hover);
-  color: var(--primary-on);
+@media (hover: hover) {
+  .btn-primary:hover {
+    background: var(--primary-hover);
+    border-color: var(--primary-hover);
+    color: var(--primary-on);
+  }
 }
 
 .btn-secondary {
@@ -567,10 +577,12 @@ code {
   border-color: var(--border-strong);
 }
 
-.btn-secondary:hover {
-  background: var(--primary-green);
-  color: var(--primary-on);
-  border-color: var(--primary-green);
+@media (hover: hover) {
+  .btn-secondary:hover {
+    background: var(--primary-green);
+    color: var(--primary-on);
+    border-color: var(--primary-green);
+  }
 }
 
 .btn-ghost {
@@ -579,10 +591,12 @@ code {
   border-color: var(--border);
 }
 
-.btn-ghost:hover {
-  color: var(--text-primary);
-  background: var(--primary-soft);
-  border-color: var(--primary-green);
+@media (hover: hover) {
+  .btn-ghost:hover {
+    color: var(--text-primary);
+    background: var(--primary-soft);
+    border-color: var(--primary-green);
+  }
 }
 
 .btn-sm {
@@ -624,10 +638,12 @@ code {
   font-weight: 600;
 }
 
-.icon-btn.danger:hover {
-  border-color: var(--text-primary);
-  color: var(--text-primary);
-  background: var(--card-bg-2);
+@media (hover: hover) {
+  .icon-btn.danger:hover {
+    border-color: var(--text-primary);
+    color: var(--text-primary);
+    background: var(--card-bg-2);
+  }
 }
 
 /* ============================ Status Overlays ============================ */
@@ -1013,9 +1029,11 @@ input[type="range"]::-moz-range-thumb {
   transition: color 0.15s ease, background-color 0.15s ease;
 }
 
-.slider-tick:hover {
-  color: var(--primary-green);
-  background: var(--primary-soft);
+@media (hover: hover) {
+  .slider-tick:hover {
+    color: var(--primary-green);
+    background: var(--primary-soft);
+  }
 }
 
 .slider-tick .tick-value {
@@ -1109,10 +1127,12 @@ input[type="range"]::-moz-range-thumb {
   transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
 }
 
-.prompt-clear-btn:hover {
-  color: var(--text-primary);
-  border-color: var(--text-primary);
-  background: var(--card-bg-2);
+@media (hover: hover) {
+  .prompt-clear-btn:hover {
+    color: var(--text-primary);
+    border-color: var(--text-primary);
+    background: var(--card-bg-2);
+  }
 }
 
 .field-meta {
@@ -1155,10 +1175,12 @@ input[type="range"]::-moz-range-thumb {
   transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 }
 
-.example-chip:hover {
-  background: var(--primary-green);
-  color: var(--primary-on);
-  border-color: var(--primary-green);
+@media (hover: hover) {
+  .example-chip:hover {
+    background: var(--primary-green);
+    color: var(--primary-on);
+    border-color: var(--primary-green);
+  }
 }
 
 .successor-banner {
@@ -1263,9 +1285,11 @@ input[type="range"]::-moz-range-thumb {
   transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
-.quick-starter-btn:hover {
-  border-color: var(--primary-green);
-  background: var(--primary-soft);
+@media (hover: hover) {
+  .quick-starter-btn:hover {
+    border-color: var(--primary-green);
+    background: var(--primary-soft);
+  }
 }
 
 .quick-starter-tag {
@@ -2066,10 +2090,12 @@ button.info-chip[aria-expanded="true"] {
   transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 }
 
-.preset-pill:hover {
-  background: var(--primary-green);
-  color: var(--primary-on);
-  border-color: var(--primary-green);
+@media (hover: hover) {
+  .preset-pill:hover {
+    background: var(--primary-green);
+    color: var(--primary-on);
+    border-color: var(--primary-green);
+  }
 }
 
 .compare-groups {
@@ -2902,6 +2928,10 @@ button.info-chip[aria-expanded="true"] {
   transform: translateY(-2px);
 }
 
+.sticky-go {
+  display: none;
+}
+
 .sticky-grade {
   min-width: 28px;
   height: 28px;
@@ -3056,14 +3086,49 @@ button.info-chip[aria-expanded="true"] {
   .grade-headline {
     font-size: 1.12rem;
   }
-  .sticky-pill {
-    right: 12px;
-    bottom: 12px;
+  /* Allowed to wrap into a card shape. */
+  .toast {
+    border-radius: var(--radius-lg);
   }
-  /* Above the sticky pill, and allowed to wrap into a card shape. */
+}
+
+/* Phones: the sticky grade docks as a full-width bar at the bottom. While it
+   shows, the page gets room under it, so the last controls scroll clear of
+   it and a focused field is kept above it. */
+@media (max-width: 760px) {
+  .sticky-pill {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    min-height: 56px;
+    border-radius: 0;
+    border-width: 1px 0 0;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+    font-size: 0.88rem;
+  }
+  .sticky-pill:hover {
+    transform: none;
+  }
+  /* The bar's arrow: which way the result is. */
+  .sticky-go {
+    display: inline-block;
+    margin-left: auto;
+    transform: rotate(180deg);
+    color: var(--primary-green);
+  }
+  .sticky-pill.result-below .sticky-go {
+    transform: none;
+  }
+  html.has-sticky-pill {
+    scroll-padding-bottom: 72px;
+  }
+  html.has-sticky-pill body {
+    padding-bottom: 64px;
+  }
+  /* Above the bar. */
   .toast {
     bottom: 72px;
-    border-radius: var(--radius-lg);
   }
 }
 

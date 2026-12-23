@@ -299,7 +299,12 @@ async function launchChrome(chromeBin) {
       await send('Target.closeTarget', { targetId }).catch(() => {});
     }
 
-    return { evalJs, waitFor, close };
+    /** Render at a phone's size (or another viewport). */
+    async function emulate(width, height, mobile = true) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }, sessionId);
+    }
+
+    return { evalJs, waitFor, close, emulate };
   }
 
   async function close() {
@@ -1057,6 +1062,28 @@ async function main() {
         assert.match(rollupCheck.summaryAt3, /Your team's \d+ queries used the energy of /);
         assert.strictEqual(rollupCheck.visibleAt5, true);
         assert.strictEqual(rollupCheck.rowsAt5, 5);
+
+        // On a phone the sticky grade docks as a full-width bar with room
+        // under the page for it, and steps aside while a field is edited.
+        await page.emulate(390, 844);
+        await page.evalJs('window.scrollTo(0, document.getElementById("compare").offsetTop + 600)');
+        await page.waitFor('!document.getElementById("sticky-pill").classList.contains("hidden")');
+        const bar = await page.evalJs(`(() => {
+          const r = document.getElementById('sticky-pill').getBoundingClientRect();
+          return { left: r.left, width: r.width, bottom: r.bottom, vw: innerWidth, vh: innerHeight, pad: parseFloat(getComputedStyle(document.body).paddingBottom) };
+        })()`);
+        assert.strictEqual(bar.left, 0);
+        assert.strictEqual(bar.width, bar.vw);
+        assert.strictEqual(Math.round(bar.bottom), bar.vh);
+        assert.ok(bar.pad >= 56, `the page has room under the bar (padding-bottom ${bar.pad}px)`);
+        await page.evalJs('document.getElementById("compare-output-slider").focus()');
+        await page.waitFor('document.getElementById("sticky-pill").classList.contains("hidden")');
+        await page.evalJs('document.activeElement.blur()');
+        await page.waitFor('!document.getElementById("sticky-pill").classList.contains("hidden")');
+
+        // The hero's "Coach a prompt" lands on the prompt, ready to type.
+        await page.evalJs('window.scrollTo(0, 0); document.querySelector(".hero-ctas a[href=\\"#coach\\"]").click()');
+        await page.waitFor('document.activeElement === document.getElementById("prompt-input")', 4000);
       } finally {
         await page.close();
       }

@@ -1225,10 +1225,20 @@
 
   const updateCoachDebounced = debounce(updateCoach, 220);
 
+  // A select, a slider or the prompt being edited: the sticky grade stays out
+  // of the way (on a phone it would sit over the controls being changed).
+  const EDITING_FIELDS = 'select, input[type="range"], textarea';
+  let editingField = false;
+
+  function showStickyPill(show) {
+    $('sticky-pill').classList.toggle('hidden', !show);
+    document.documentElement.classList.toggle('has-sticky-pill', show);
+  }
+
   function updateStickyPill() {
     const pill = $('sticky-pill');
     if (!state.impact) {
-      pill.classList.add('hidden');
+      showStickyPill(false);
       return;
     }
     if (state.instant) {
@@ -1241,21 +1251,69 @@
         ? state.conv.energyRange(range.lowWh, range.highWh).primary
         : state.conv.energy(state.impact.energy.wh).primary;
     }
-    pill.classList.toggle('hidden', state.coachInView);
+    showStickyPill(!state.coachInView && !editingField);
   }
 
   function initStickyPill() {
+    document.addEventListener('focusin', (e) => {
+      const editing = !!(e.target.matches && e.target.matches(EDITING_FIELDS));
+      if (editing !== editingField) {
+        editingField = editing;
+        updateStickyPill();
+      }
+    });
+    document.addEventListener('focusout', () => {
+      // Focus moving to another field arrives as focusin; leaving the page's
+      // fields altogether doesn't, so look once focus has settled.
+      setTimeout(() => {
+        const active = document.activeElement;
+        const editing = !!(active && active.matches && active.matches(EDITING_FIELDS));
+        if (editing !== editingField) {
+          editingField = editing;
+          updateStickyPill();
+        }
+      }, 0);
+    });
+    // The hero's "Coach a prompt" lands on the prompt, ready to type, once
+    // the page has scrolled there.
+    document.querySelectorAll('.hero-ctas a[href="#coach"]').forEach((a) => {
+      a.addEventListener('click', focusPromptAfterScroll);
+    });
     $('sticky-pill').addEventListener('click', () => {
       $('coach-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     if (!('IntersectionObserver' in window)) return;
-    // The pill appears whenever the footprint itself is off screen — on a
-    // phone that includes typing in the prompt, with the results below.
+    // The pill appears whenever the footprint itself is off screen, except
+    // while a field is being edited (EDITING_FIELDS).
+    // Which way the result is, for the bar's arrow on a phone: kept on
+    // scroll, since a jump can pass the result without crossing it.
+    let arrowFrame = 0;
+    const pointArrow = () => {
+      arrowFrame = 0;
+      $('sticky-pill').classList.toggle('result-below', $('coach-results').getBoundingClientRect().top > 0);
+    };
+    window.addEventListener('scroll', () => {
+      if (!arrowFrame && !$('sticky-pill').classList.contains('hidden')) arrowFrame = requestAnimationFrame(pointArrow);
+    }, { passive: true });
     const observer = new IntersectionObserver((entries) => {
-      state.coachInView = entries[0].isIntersecting;
+      state.coachInView = entries[entries.length - 1].isIntersecting;
+      pointArrow();
       updateStickyPill();
     }, { rootMargin: '-64px 0px 0px 0px' });
     observer.observe($('coach-results'));
+  }
+
+  function focusPromptAfterScroll() {
+    let done = false;
+    const focus = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('scrollend', focus);
+      $('prompt-input').focus({ preventScroll: true });
+    };
+    if ('onscrollend' in window) window.addEventListener('scrollend', focus);
+    // No scroll at all (already there), or no scrollend event: a fallback.
+    setTimeout(focus, 1000);
   }
 
   function loadExamplePrompt(index) {
