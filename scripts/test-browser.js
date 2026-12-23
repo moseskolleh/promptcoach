@@ -143,12 +143,20 @@ function connectWs(wsUrl) {
   });
 }
 
+// While true, the server drops every /demo/ request, as if the network
+// were gone, so the PWA's offline playground page can be tested.
+let demoOffline = false;
+
 function startStaticServer() {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       const u = new URL(req.url, 'http://127.0.0.1');
       let rel = decodeURIComponent(u.pathname);
       let base = path.join(root, 'apps', 'web');
+      if (demoOffline && (rel === '/demo' || rel.startsWith('/demo/'))) {
+        req.socket.destroy();
+        return;
+      }
       if (rel === '/demo' || rel.startsWith('/demo/')) {
         base = path.join(root, 'apps', 'demo');
         rel = rel.slice('/demo'.length) || '/';
@@ -995,6 +1003,36 @@ async function main() {
         assert.match(svgText, /Claude Sonnet 5\.6/);
       } finally {
         await svgPage.close();
+      }
+
+      // Installed PWA, offline: the service worker answers a visit to the
+      // playground (left to the network) with a page that says it needs a
+      // connection, instead of the browser's error.
+      const sw = await browser.newPage(`http://127.0.0.1:${port}/index.html`);
+      try {
+        await sw.waitFor('navigator.serviceWorker && navigator.serviceWorker.controller !== null', 15000)
+          .catch(async () => {
+            // First visit: the worker claims the page once it activates.
+            await sw.evalJs('navigator.serviceWorker.ready.then(() => true)');
+            await sw.waitFor('navigator.serviceWorker.controller !== null', 15000);
+          });
+      } finally {
+        await sw.close();
+      }
+      demoOffline = true;
+      try {
+        const offlineDemo = await browser.newPage(`http://127.0.0.1:${port}/demo/index.html`);
+        try {
+          const text = await offlineDemo.evalJs('document.body.textContent');
+          assert.match(text, /The playground needs a connection/);
+          assert.match(text, /Everything else works offline/);
+          const back = await offlineDemo.evalJs('document.querySelector("a").getAttribute("href")');
+          assert.strictEqual(back, '/');
+        } finally {
+          await offlineDemo.close();
+        }
+      } finally {
+        demoOffline = false;
       }
 
       const priv = await browser.newPage(`http://127.0.0.1:${port}/privacy.html`);

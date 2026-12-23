@@ -2718,6 +2718,22 @@
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
     if (location.protocol !== 'https:' && location.protocol !== 'http:') return;
+    // A new version takes over at once (skipWaiting + clients.claim), but
+    // this page still runs the old files: say so, with a Reload. The very
+    // first install also changes controller, so only a page that already
+    // had one is told.
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      showToast('EcoPrompt Coach was updated', {
+        label: 'Reload',
+        onClick: () => {
+          reloading = true;
+          location.reload();
+        }
+      });
+    });
     navigator.serviceWorker.register('sw.js').catch(() => {
       /* non-fatal in restricted contexts */
     });
