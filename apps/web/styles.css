@@ -2566,6 +2566,168 @@ input[type="range"]::-moz-range-thumb {
   margin-top: 6px;
 }
 
+/* ============================ Use it where you work ============================ */
+
+.get-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.get-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.get-card h3 {
+  font-size: 1.32rem;
+}
+
+.get-card p,
+.get-card li {
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.get-card strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.get-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary-green);
+  background: var(--primary-soft);
+}
+
+.get-note .icon {
+  margin-top: 0.25em;
+  color: var(--primary-green);
+}
+
+.get-note span {
+  color: var(--text-primary);
+}
+
+.get-steps {
+  margin: 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.get-fine {
+  font-size: 0.82rem !important;
+}
+
+.get-tools {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.get-tools li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.get-setup {
+  display: block;
+}
+
+.get-setup > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 36px;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--primary-green);
+  border-top: 1px solid var(--divider);
+  padding-top: 8px;
+}
+
+.get-setup > summary::-webkit-details-marker {
+  display: none;
+}
+
+.get-chevron {
+  transition: transform 0.2s ease;
+}
+
+.get-setup[open] .get-chevron {
+  transform: rotate(180deg);
+}
+
+.get-setup[open] > summary {
+  margin-bottom: 10px;
+}
+
+.get-setup > p,
+.get-setup > ol,
+.get-setup > .code-block {
+  margin-bottom: 12px;
+}
+
+.get-setup > :last-child {
+  margin-bottom: 0;
+}
+
+.get-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* A copyable snippet: wraps rather than scrolls, and the Copy button
+   copies the exact text. */
+.code-block {
+  background: var(--darker-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 6px 4px 14px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 10px 14px 12px;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  line-height: 1.55;
+  color: var(--primary-green);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ============================ Privacy Policy Page ============================ */
 
 .prose-shell {
@@ -2827,9 +2989,10 @@ input[type="range"]::-moz-range-thumb {
   }
 }
 
-@media (max-width: 760px) {
+/* Seven sections and the playground link need about 1,000px in a row;
+   below that the nav folds into the menu button. */
+@media (max-width: 1000px) {
   .header-inner {
-    padding: 8px 16px;
     flex-wrap: wrap;
   }
   .nav-burger {
@@ -2853,6 +3016,12 @@ input[type="range"]::-moz-range-thumb {
   .nav-links a.nav-external {
     margin-left: 0;
     align-self: flex-start;
+  }
+}
+
+@media (max-width: 760px) {
+  .header-inner {
+    padding: 8px 16px;
   }
   .section {
     padding: 36px 0;

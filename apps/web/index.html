@@ -108,6 +108,7 @@
       <div class="nav-links" id="nav-links">
         <a href="#coach" data-nav-section="coach">Coach</a>
         <a href="#compare" data-nav-section="compare">Compare</a>
+        <a href="#get-it" data-nav-section="get-it">Get it</a>
         <a href="#library" data-nav-section="library">Library <span class="nav-count hidden" id="nav-library-count">0</span></a>
         <a href="#models" data-nav-section="models">Models</a>
         <a href="#teams" data-nav-section="teams">Teams</a>
@@ -156,7 +157,7 @@
             hitting send.</p>
           <div class="hero-ctas">
             <a class="btn btn-primary btn-lg" href="#coach">Coach a prompt</a>
-            <a class="btn btn-secondary btn-lg" href="demo/index.html">Extension playground</a>
+            <a class="btn btn-secondary btn-lg" href="#get-it">Get the extension &amp; tools</a>
             <a class="btn btn-ghost btn-lg" href="https://github.com/moseskolleh/promptcoach" target="_blank" rel="noopener">GitHub <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
           </div>
         </div>
@@ -486,12 +487,106 @@
       </div>
     </section>
 
-    <!-- ============================ 4. Library ============================ -->
-    <section class="section" id="library" aria-labelledby="library-title">
+    <!-- ============================ 3. Use it where you work ============================ -->
+    <section class="section" id="get-it" aria-labelledby="get-it-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">
             <span class="section-num">03</span>
+            <h2 id="get-it-title">Use it where <span class="ca-accent">you work</span></h2>
+          </div>
+          <p class="section-sub">The same estimates as this page, next to your AI chats, inside your coding assistant, or in your own scripts. All of them work things out on your machine.</p>
+        </header>
+
+        <div class="get-grid">
+          <article class="card get-card" aria-labelledby="get-ext-title">
+            <span class="mono-label">Browser extension</span>
+            <h3 id="get-ext-title">A grade as you type</h3>
+            <p>A small pill on ChatGPT, Claude, Gemini, Copilot and six more chat sites shows each prompt’s grade and footprint before you send it, with one-click trims.</p>
+            <p class="get-note"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+              <span>The store listing is still pending. Until then you can load it yourself in four steps. It runs in desktop Chrome and other Chromium browsers (Edge, Brave), not on phones, and not yet in Firefox.</span></p>
+            <details class="get-setup" data-phone-fold open>
+              <summary><span>Load it in four steps</span><svg class="icon get-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+              <ol class="get-steps">
+                <li>Download the code from GitHub (<strong>Code → Download ZIP</strong>) and unzip it.</li>
+                <li>Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.</li>
+                <li>Click <strong>Load unpacked</strong> and choose the <code>apps/extension</code> folder.</li>
+                <li>Open a supported chat site and start typing.</li>
+              </ol>
+              <p class="get-fine">An early version: its hooks into each chat site are still being checked on the live sites, and the popup tells you when it couldn’t attach.</p>
+            </details>
+            <div class="get-actions">
+              <a class="btn btn-secondary btn-sm" href="https://github.com/moseskolleh/promptcoach/tree/main/apps/extension" target="_blank" rel="noopener">Extension on GitHub <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
+              <a class="btn btn-ghost btn-sm" href="demo/index.html">Try it in the playground</a>
+            </div>
+          </article>
+
+          <article class="card get-card" aria-labelledby="get-mcp-title">
+            <span class="mono-label">MCP server</span>
+            <h3 id="get-mcp-title">Ask your assistant what a prompt costs</h3>
+            <p>A Model Context Protocol server for Claude Code, Claude Desktop, Cursor and other MCP clients, with five tools:</p>
+            <ul class="get-tools">
+              <li><code>estimate_footprint</code><span>energy, water, carbon and grade for a prompt</span></li>
+              <li><code>coach_prompt</code><span>tips and a trimmed rewrite</span></li>
+              <li><code>compare_models</code><span>current models, lowest energy first</span></li>
+              <li><code>instant_answer</code><span>sums, units and time zones at 0&nbsp;Wh</span></li>
+              <li><code>explain_number</code><span>where a figure comes from</span></li>
+            </ul>
+            <details class="get-setup" data-phone-fold open>
+              <summary><span>Set it up</span><svg class="icon get-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+              <p>It needs Node 20 or later and nothing else. Clone the repository:</p>
+              <div class="code-block">
+                <div class="code-head"><span class="mono-label">Terminal</span><button type="button" class="btn btn-ghost btn-sm copy-btn" data-copy-target="get-clone-cmd" aria-label="Copy the clone command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy</button></div>
+                <pre id="get-clone-cmd">git clone https://github.com/moseskolleh/promptcoach.git</pre>
+              </div>
+              <p>Then add this to your client’s MCP settings, with <code>/path/to</code> changed to where you cloned it:</p>
+              <div class="code-block">
+                <div class="code-head"><span class="mono-label">MCP settings (JSON)</span><button type="button" class="btn btn-ghost btn-sm copy-btn" data-copy-target="get-mcp-config" aria-label="Copy the MCP settings"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy</button></div>
+                <pre id="get-mcp-config">{
+  "mcpServers": {
+    "ecoprompt": {
+      "command": "node",
+      "args": ["/path/to/promptcoach/packages/mcp/src/server.js"]
+    }
+  }
+}</pre>
+              </div>
+            </details>
+          </article>
+
+          <article class="card get-card" aria-labelledby="get-cli-title">
+            <span class="mono-label">CLI &amp; SDK</span>
+            <h3 id="get-cli-title">Estimates in your terminal and code</h3>
+            <p>The <code>ecoprompt</code> command prices a prompt, compares models and explains a figure. The <code>withFootprint</code> wrapper adds a footprint to every OpenAI or Anthropic SDK response, from the token counts the API reports. Neither is on npm yet: run them from a clone of the repository.</p>
+            <details class="get-setup" data-phone-fold open>
+              <summary><span>Show the commands</span><svg class="icon get-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+              <div class="code-block">
+                <div class="code-head"><span class="mono-label">Terminal</span><button type="button" class="btn btn-ghost btn-sm copy-btn" data-copy-target="get-cli-cmd" aria-label="Copy the CLI command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy</button></div>
+                <pre id="get-cli-cmd">npm run cli -- "Summarize this report in 100 words" --compare</pre>
+              </div>
+              <p>Add <code>--explain</code> for where each figure comes from, or <code>--json</code> for scripts.</p>
+              <div class="code-block">
+                <div class="code-head"><span class="mono-label">Node</span><button type="button" class="btn btn-ghost btn-sm copy-btn" data-copy-target="get-sdk-code" aria-label="Copy the SDK example"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy</button></div>
+                <pre id="get-sdk-code">const { withFootprint } = require('./promptcoach/packages/core');
+const client = withFootprint(new OpenAI());
+const res = await client.chat.completions.create({ /* … */ });
+console.log(res.ecoprompt.relatable.energy.primary);</pre>
+              </div>
+            </details>
+            <div class="get-actions">
+              <a class="btn btn-secondary btn-sm" href="https://github.com/moseskolleh/promptcoach#quick-start" target="_blank" rel="noopener">Quick start on GitHub <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ 5. Library ============================ -->
+    <section class="section section-alt" id="library" aria-labelledby="library-title">
+      <div class="section-inner">
+        <header class="section-head">
+          <div class="section-head-top">
+            <span class="section-num">04</span>
             <h2 id="library-title">Prompt <span class="ca-accent">Library</span></h2>
           </div>
           <p class="section-sub">Your saved prompts stay in local browser storage and re-price automatically against the latest model catalog.</p>
@@ -532,12 +627,12 @@
       </div>
     </section>
 
-    <!-- ============================ 5. Model explorer ============================ -->
-    <section class="section section-alt" id="models" aria-labelledby="models-title">
+    <!-- ============================ 6. Model explorer ============================ -->
+    <section class="section" id="models" aria-labelledby="models-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">
-            <span class="section-num">04</span>
+            <span class="section-num">05</span>
             <h2 id="models-title">Model <span class="ca-accent">Explorer</span></h2>
           </div>
           <p class="section-sub">Every current model in the catalog graded at a standard short query (100 in / 300 out tokens). Jump any model straight into Coach, Compare, or copy its static eco-label badge.</p>
@@ -583,12 +678,12 @@
       </div>
     </section>
 
-    <!-- ============================ 6. Teams & Personal History ============================ -->
-    <section class="section" id="teams" aria-labelledby="teams-title">
+    <!-- ============================ 7. Teams & Personal History ============================ -->
+    <section class="section section-alt" id="teams" aria-labelledby="teams-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">
-            <span class="section-num">05</span>
+            <span class="section-num">06</span>
             <h2 id="teams-title">Team &amp; Personal <span class="ca-accent">Rollup</span></h2>
           </div>
           <p class="section-sub">Drop in 1+ <strong>Team file</strong> summaries (or your own extension JSON export) to view totals, trends, a recap PNG, and a sustainability-report CSV — 100% in your browser.</p>
@@ -681,19 +776,19 @@
       </div>
     </section>
 
-    <!-- ============================ 7. Methodology ============================ -->
-    <section class="section section-alt" id="methodology" aria-labelledby="methodology-title">
+    <!-- ============================ 8. Methodology ============================ -->
+    <section class="section" id="methodology" aria-labelledby="methodology-title">
       <div class="section-inner methodology">
         <header class="section-head">
           <div class="section-head-top">
-            <span class="section-num">06</span>
+            <span class="section-num">07</span>
             <h2 id="methodology-title">Transparent <span class="ca-accent">Methodology</span></h2>
           </div>
           <p class="section-sub">Every formula, every uncertainty range, and every published source behind the numbers.</p>
         </header>
 
         <div class="method-grid">
-          <details class="card method-card method-fold" open>
+          <details class="card method-card method-fold" data-phone-fold open>
             <summary class="method-summary"><h3><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg> Energy</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
             <div class="method-body">
               <p class="formula" aria-label="Energy formula">E = E<sub>fixed</sub> + e<sub>in</sub>·T<sub>in</sub> + e<sub>out</sub>·T<sub>out</sub></p>
@@ -705,7 +800,7 @@
                 requested length roughly halves it.</p>
             </div>
           </details>
-          <details class="card method-card method-fold" open>
+          <details class="card method-card method-fold" data-phone-fold open>
             <summary class="method-summary"><h3><svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg> Water</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
             <div class="method-body">
               <p class="formula" aria-label="Water formula">W = (E / PUE)·WUE<sub>site</sub> + E·WUE<sub>source</sub></p>
@@ -714,7 +809,7 @@
                 earlier provider disclosures counted only on-site water.</p>
             </div>
           </details>
-          <details class="card method-card method-fold" open>
+          <details class="card method-card method-fold" data-phone-fold open>
             <summary class="method-summary"><h3><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg> Carbon</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
             <div class="method-body">
               <p class="formula" aria-label="Carbon formula">C = E · CIF · 1.15</p>
@@ -726,7 +821,7 @@
           </details>
         </div>
 
-        <details class="card method-card method-fold" open>
+        <details class="card method-card method-fold" data-phone-fold open>
           <summary class="method-summary"><h3>EU-style Eco-grades</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="method-body">
             <p>Bands on per-query energy, anchored so a median assistant query as the providers measure it (Google
@@ -747,7 +842,7 @@
           </div>
         </details>
 
-        <details class="card method-card method-fold method-limits" open>
+        <details class="card method-card method-fold method-limits" data-phone-fold open>
           <summary class="method-summary"><h3><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg> Known limitations</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="method-body">
             <p>Per-query AI footprints carry genuine uncertainty: providers measure their whole fleet, not one model or one
@@ -759,7 +854,7 @@
           </div>
         </details>
 
-        <details class="card method-card method-fold" open>
+        <details class="card method-card method-fold" data-phone-fold open>
           <summary class="method-summary"><h3>What the providers measured</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="method-body">
             <p>Per-query figures from the providers’ own fleets. They mix every model and query size a provider served, so we
@@ -785,7 +880,7 @@
           </div>
         </details>
 
-        <details class="card method-card method-fold" open>
+        <details class="card method-card method-fold" data-phone-fold open>
           <summary class="method-summary"><h3>Primary sources</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="method-body">
             <ul class="sources-list">

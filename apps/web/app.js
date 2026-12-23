@@ -2548,7 +2548,7 @@
       navItems.set(a.dataset.navSection, a);
     });
     const visible = new Set();
-    const sectionIds = ['coach', 'compare', 'library', 'models', 'teams', 'methodology'];
+    const sectionIds = ['coach', 'compare', 'get-it', 'library', 'models', 'teams', 'methodology'];
 
     const spy = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -2568,16 +2568,29 @@
     }
   }
 
+  /** Copy buttons beside the install snippets ("Use it where you work"). */
+  function initCopyButtons() {
+    document.querySelectorAll('button[data-copy-target]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const target = document.getElementById(btn.dataset.copyTarget);
+        if (!target) return;
+        const ok = await copyToClipboard(target.textContent);
+        showToast(ok ? 'Copied' : 'Copy failed — select the text and copy it instead');
+      });
+    });
+  }
+
   /**
-   * Methodology cards are <details>, open in the HTML. On a phone they
-   * start folded to their headings: the section was 3,500px tall there.
-   * #methodology still lands on the section, and the browser opens a
-   * folded card itself when a link or find-in-page points inside it.
+   * Long reference blocks (the Methodology cards, the install steps) are
+   * <details>, open in the HTML. On a phone they start folded to their
+   * headings: Methodology alone was 3,500px tall there. #methodology still
+   * lands on its section, and the browser opens a folded block itself when
+   * a link or find-in-page points inside it.
    */
-  function initMethodology() {
+  function initPhoneFolds() {
     if (!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches)) return;
-    document.querySelectorAll('#methodology details.method-fold').forEach((card) => {
-      card.open = false;
+    document.querySelectorAll('details[data-phone-fold]').forEach((block) => {
+      block.open = false;
     });
   }
 
@@ -2624,7 +2637,8 @@
 
   function init() {
     initNav();
-    initMethodology();
+    initPhoneFolds();
+    initCopyButtons();
     initToastHold();
     initModal();
     registerServiceWorker();

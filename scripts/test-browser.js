@@ -800,6 +800,27 @@ async function main() {
         assert.deepStrictEqual(order.nav, order.sections.filter((id) => id !== 'hero'));
         assert.ok(order.sections.indexOf('library') < order.sections.indexOf('models'), order.sections.join(','));
 
+        // "Use it where you work": the hero's second button leads there, the
+        // MCP snippet is valid JSON that starts the repo's real server, and
+        // all five MCP tools are named.
+        const getIt = await page.evalJs(`(() => ({
+          heroCta: document.querySelector('.hero-ctas .btn-secondary').getAttribute('href'),
+          config: document.getElementById('get-mcp-config').textContent,
+          text: document.getElementById('get-it').textContent,
+          copyButtons: document.querySelectorAll('#get-it button[data-copy-target]').length
+        }))()`);
+        assert.strictEqual(getIt.heroCta, '#get-it');
+        const mcp = JSON.parse(getIt.config).mcpServers.ecoprompt;
+        assert.strictEqual(mcp.command, 'node');
+        assert.match(mcp.args[0], /\/packages\/mcp\/src\/server\.js$/);
+        assert.ok(fs.existsSync(path.join(root, 'packages', 'mcp', 'src', 'server.js')));
+        const { TOOLS: mcpTools } = require(path.join(root, 'packages', 'mcp', 'src', 'server.js'));
+        assert.strictEqual(mcpTools.length, 5);
+        for (const { name } of mcpTools) {
+          assert.ok(getIt.text.includes(name), `Get it names the MCP tool ${name}`);
+        }
+        assert.strictEqual(getIt.copyButtons, 4);
+
         assert.strictEqual(a11yAndPng.skipHref, '#coach');
         assert.notStrictEqual(a11yAndPng.beforePaused, a11yAndPng.afterPaused);
         // ArrowRight moves to the next effort after the default, in the provider's order.
