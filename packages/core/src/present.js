@@ -299,6 +299,10 @@ function savingClaim(better, worse) {
  *
  *   greenest  the first row: "Greenest", or "Likely greenest" when another
  *             row's range overlaps it
+ *   tie       the first row, when no other row is clearly or even probably
+ *             above it (the same figure, or identical ranges): no greenest
+ *             is named, and the text is empty; each other row says "No
+ *             clear difference from …" or "Same as …"
  *   times     clear of the greenest (savingClaim gives a percentage): the
  *             ratio of the two likeliest figures (describeImpact likelyWh),
  *             "≈ 30× Gemini 3.5 Flash-Lite"; two measured figures drop the ≈
@@ -317,10 +321,12 @@ function versusGreenest(results) {
   const best = list[0];
   const b = describeImpact(best);
   const name = best.model.name;
+  let anyAbove = false;
   const rows = list.map((r, i) => {
     if (i === 0) return null;
     const d = describeImpact(r);
     const claim = savingClaim(best, r);
+    if (claim) anyAbove = true;
     if (claim && claim.claim === 'percent') {
       const floor = d.floor;
       const ratio = floor ? d.lowWh / b.highWh : d.likelyWh / b.likelyWh;
@@ -339,6 +345,11 @@ function versusGreenest(results) {
     }
     return { kind: 'overlap', ratio: null, ratioText: null, text: `No clear difference from ${name}` };
   });
+  // Nothing even probably above the first row: no row is the greenest.
+  if (list.length > 1 && !anyAbove) {
+    rows[0] = { kind: 'tie', ratio: null, ratioText: null, text: '' };
+    return rows;
+  }
   const clear = rows.slice(1).every((row) => row.kind === 'times' || row.kind === 'atLeast');
   rows[0] = { kind: 'greenest', ratio: null, ratioText: null, text: clear ? 'Greenest' : 'Likely greenest' };
   return rows;
@@ -412,6 +423,26 @@ function impactRequest(inputs) {
 // Quick per-model grades
 // ---------------------------------------------------------------------------
 
+/** Two provider names in the order every model list uses: A to Z, case ignored ("xAI" among the X's). */
+function compareProviders(a, b) {
+  return String(a).localeCompare(String(b), 'en', { sensitivity: 'base' });
+}
+
+/**
+ * Models grouped by provider for a picker: [[provider, models], …], the
+ * providers A to Z (compareProviders), each group in catalog order. The
+ * web's model select, Compare picker and Explorer, and the popup's model
+ * select and checklist all list providers this way.
+ */
+function providerGroups(models) {
+  const groups = new Map();
+  for (const m of Array.isArray(models) ? models : []) {
+    if (!groups.has(m.provider)) groups.set(m.provider, []);
+    groups.get(m.provider).push(m);
+  }
+  return [...groups.entries()].sort((a, b) => compareProviders(a[0], b[0]));
+}
+
 /** The typical short query a model's quick grade is taken at. */
 const QUICK_QUERY = Object.freeze({ inTokens: 100, outTokens: 300 });
 
@@ -420,11 +451,17 @@ function quickImpact(engine, modelId, inputs = {}) {
   return engine.estimateImpact(impactRequest({ ...inputs, ...QUICK_QUERY, modelId }));
 }
 
-/** describeImpact at the quick query for each model, by id; null when a model can't be priced. */
+/**
+ * describeImpact at the quick query for each model, by id; null when a model
+ * can't be priced. Each model is priced at the effort picking it would leave
+ * it on (effortFor of inputs.effort): the level where it offers it, else its
+ * own default. So a model list's grade is the one picking the model gives.
+ */
 function quickGrades(engine, models, inputs = {}) {
   const out = {};
   for (const m of models) {
-    const impact = quickImpact(engine, m.id, inputs);
+    const model = engine.getModel(m.id);
+    const impact = model ? quickImpact(engine, m.id, { ...inputs, ...switchedEffort(model, inputs.effort) }) : null;
     out[m.id] = impact ? describeImpact(impact) : null;
   }
   return out;
@@ -553,8 +590,12 @@ function greenerModel(engine, inputs, minPercent = SWITCH_MIN_PERCENT) {
   // Each model is priced at the effort a switch would leave it on
   // (effortFor): the level picked when it offers that level, else its own
   // default. So the saving claimed is the one the user gets. A pick of the
-  // current model's default carries nothing over, as no pick wouldn't.
-  const carried = effortFor(engine.getModel(inputs.modelId), inputs.effort);
+  // current model's default carries nothing over, as no pick wouldn't,
+  // unless the surface keeps a wanted level apart from the model's
+  // (inputs.carriedEffort: the popup keeps its saved level across models).
+  const carried = inputs.carriedEffort !== undefined
+    ? inputs.carriedEffort
+    : effortFor(engine.getModel(inputs.modelId), inputs.effort);
   const results = [];
   for (const id of ids) {
     const at = id === inputs.modelId ? inputs : { ...inputs, modelId: id, ...switchedEffort(engine.getModel(id), carried) };
@@ -640,10 +681,39 @@ function effortFor(model, level) {
   return option.isDefault && !decidesItself ? null : key;
 }
 
+/**
+ * Why a level can't be priced on a model, for a tool that takes one model
+ * and one level (the MCP server, the CLI), or null when it can: "Claude
+ * Fable 5.2 has no reasoning effort "none"; it offers low (Low), …". A
+ * level the model doesn't offer would price neither what the user asked
+ * nor what the web and popup show (its default), so it is refused.
+ */
+function effortProblem(model, level) {
+  if (!model || !level) return null;
+  const key = presentCalculator().effortLevel(level);
+  if (!key) return null; // an unknown word is the caller's own error
+  const options = effortOptions(model);
+  if (options.some((o) => o.level === key)) return null;
+  if (!options.length) return `${model.name} has no reasoning-effort setting; leave the effort out`;
+  const offered = options.map((o) => `${o.level} (${o.label}${o.isDefault ? ', default' : ''})`).join(', ');
+  return `${model.name} has no reasoning effort "${level}"; it offers ${offered}`;
+}
+
 /** The effort inputs a model gets when a picked level carries over to it (effortFor). */
 function switchedEffort(model, picked) {
   const level = effortFor(model, picked);
   return { effort: level || undefined, thinkingOn: level ? level !== 'none' : undefined };
+}
+
+/**
+ * compareModels' optionsFor for a surface's inputs (as impactOptions takes
+ * them): each model priced at the effort picking it would leave it on
+ * (effortFor), the picked level where the model offers it, else its own
+ * default. So a Compare row prices a model as the coach's model tip does
+ * (greenerModel), and as the coach would after a switch to it.
+ */
+function compareOptionsFor(inputs = {}) {
+  return (model) => impactOptions({ ...inputs, ...switchedEffort(model, inputs.effort) });
 }
 
 /**
@@ -958,6 +1028,40 @@ function coachTips(analysis, ctx, text) {
   // Largest saving first; the analyzer's order breaks ties.
   rows.sort((a, b) => (b.savingPercent - a.savingPercent) || (a.order - b.order));
   return rows.map(({ order, ...row }) => ({ ...row, minor: row.savingPercent < 1 }));
+}
+
+/**
+ * coachTips rows as plain data, for JSON (the MCP server, the CLI's
+ * --json): each tip's kind, words, saving on this prompt and priority, and
+ * its action as what it would do: the rewritten prompt for a text action,
+ * the model for a switch, the level for an effort change.
+ *
+ * @param rows  coachTips(analysis, ctx, text)
+ * @param text  the prompt the rows were made for
+ */
+function coachTipsData(rows, text) {
+  return (Array.isArray(rows) ? rows : []).map((row) => {
+    const a = row.action;
+    let action = null;
+    if (a && a.kind === 'text') {
+      action = { kind: 'text', label: a.label, rewrittenPrompt: typeof text === 'string' ? a.apply(text) : null };
+    } else if (a && a.kind === 'model') {
+      action = { kind: 'model', label: a.label, modelId: a.model.id, modelName: a.model.name };
+    } else if (a && a.kind === 'effort') {
+      action = { kind: 'effort', label: a.label, effort: a.targetEffort, effortLabel: a.targetLabel };
+    }
+    return {
+      kind: row.tip.kind,
+      title: row.tip.title,
+      description: row.tip.description,
+      savingPercent: row.savingPercent,
+      computed: row.computed,
+      impact: row.impact,
+      priority: row.priority,
+      minor: row.minor,
+      action
+    };
+  });
 }
 
 /**
@@ -1603,6 +1707,11 @@ const PresentModule = {
   greenerModel,
   effortOptions,
   effortFor,
+  compareOptionsFor,
+  compareProviders,
+  providerGroups,
+  effortProblem,
+  coachTipsData,
   energySplit,
   EFFORT_TIP_MIN_SHARE,
   effortSuggestion,

@@ -63,6 +63,13 @@ function runCli(argv = process.argv.slice(2)) {
   if (!engine.getModel(opts.modelId)) {
     return { code: 1, output: `Unknown model "${opts.modelId}". Run with a valid catalog id (default: ${core.DEFAULT_MODEL_ID}).` };
   }
+  if (opts.effort && !core.effortLevel(opts.effort)) {
+    return { code: 1, output: `Unknown effort "${opts.effort}" (one of: ${Object.keys(core.EFFORT_LEVELS).join(', ')}).` };
+  }
+  // A level the model doesn't offer is refused, not priced raw: it would
+  // match neither what was asked nor what the web and popup show.
+  const effortProblem = core.effortProblem(engine.getModel(opts.modelId), opts.effort);
+  if (effortProblem) return { code: 1, output: `${effortProblem}.` };
 
   const analysis = core.analyzePrompt(prompt);
   const instant = core.solveInstantQuery(prompt);
@@ -90,16 +97,38 @@ function runCli(argv = process.argv.slice(2)) {
       })
     : null;
   const explanation = opts.explain ? core.explainImpact(impact, engine) : null;
+  // Each model at the effort it offers (compareOptionsFor), as the web's Compare.
   const comparison = opts.compare
-    ? engine.compareModels({ inputTokens: analysis.tokens, outputTokens: outTokens, options: req.options })
+    ? engine.compareModels({
+        inputTokens: analysis.tokens,
+        outputTokens: outTokens,
+        optionsFor: core.compareOptionsFor({ taskMultiplier: analysis.energyMultiplier, effort: opts.effort, region: opts.region })
+      })
     : null;
 
+  // Ranked by the saving each makes on this prompt, as every surface ranks them.
+  const tips = core.coachTips(analysis, {
+    engine,
+    modelId: opts.modelId,
+    inTokens: analysis.tokens,
+    outTokens,
+    taskMultiplier: analysis.energyMultiplier,
+    effort: opts.effort,
+    region: opts.region,
+    outputPinned: Number.isFinite(opts.outTokens) && opts.outTokens > 0
+  }, prompt);
+
   if (opts.json) {
+    // The tips are the coach's (coachTips), with the saving worked out on
+    // this prompt, as the text output lists them; the analyzer's own tips
+    // (fixed priors) are left out of the analysis.
+    const { tips: _priors, ...analysisOut } = analysis;
     return {
       code: 0,
       output: JSON.stringify({
         instant,
-        analysis,
+        analysis: analysisOut,
+        tips: core.coachTipsData(tips, prompt),
         impact,
         description: desc,
         relatable: rel,
@@ -159,17 +188,6 @@ function runCli(argv = process.argv.slice(2)) {
     }
   }
 
-  // Ranked by the saving each makes on this prompt, as every surface ranks them.
-  const tips = core.coachTips(analysis, {
-    engine,
-    modelId: opts.modelId,
-    inTokens: analysis.tokens,
-    outTokens,
-    taskMultiplier: analysis.energyMultiplier,
-    effort: opts.effort,
-    region: opts.region,
-    outputPinned: Number.isFinite(opts.outTokens) && opts.outTokens > 0
-  }, prompt);
   if (tips.length) {
     lines.push('', 'Coaching tips:');
     for (const row of tips.slice(0, 3)) {

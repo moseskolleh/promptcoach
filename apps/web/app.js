@@ -60,7 +60,9 @@
     };
   }
 
-  const {
+  // Core's figure helpers. Bound again once the bundle has run (loadData),
+  // so "Try again" after a failed load brings them in too.
+  let {
     formatWh,
     formatMl,
     formatG,
@@ -169,6 +171,8 @@
     outputTouched: false,
     analysis: null,
     impact: null,
+    // The coach's everyday figures for state.impact (coachRelatable).
+    coachRel: null,
 
     compareIds: [],
     // True once the user picks Compare's models (chips, a preset, the
@@ -224,6 +228,7 @@
 
   async function loadData() {
     if (!window.EcoPromptCore || !EcoPromptCore.createBundledEngine) throw new Error('vendor/core.bundle.js did not load');
+    ({ formatWh, formatMl, formatG, describeImpact, savingClaim, savingPhrase } = EcoPromptCore);
     const { engine, converters } = EcoPromptCore.createBundledEngine();
     state.modelsRaw = EcoPromptCore.data.models;
     referenceImpactCache.clear();
@@ -268,7 +273,10 @@
    * greener model the coach's tip would offer for this prompt (core
    * greenerModel), or else the lowest-energy model likely below it; and one
    * frontier peer, the large model from another provider whose short-query
-   * estimate sits closest to the coach model's.
+   * estimate sits closest to the coach model's. The peer is a well-known
+   * frontier model (priced by tier, as the big closed labs' are) where one
+   * fits, and never one whose range spans three grades or more, which would
+   * only overlap everything and let the first banner claim nothing.
    */
   function defaultCompareIds() {
     const coachId = state.modelId;
@@ -286,8 +294,14 @@
     const alt = greener
       ? greener.model
       : modelsByShortQuery((m) => m.sizeClass !== 'Nano' && m.id !== coachId).find((m) => likely(m.id) < coachWh);
-    const peer = state.engine.listModels()
+    const peers = state.engine.listModels()
       .filter((m) => m.sizeClass === 'Large' && m.id !== coachId && m.provider !== coach.provider && (!alt || m.id !== alt.id))
+      .filter((m) => describeImpact(shortQueryImpact(m.id)).gradeSpan.length < 3);
+    const byTier = peers.filter((m) => {
+      const record = state.engine.getModel(m.id);
+      return !record.estimate || record.estimate.method === 'tier';
+    });
+    const peer = (byTier.length ? byTier : peers)
       .map((m) => ({ m, gap: Math.abs(Math.log(likely(m.id) / coachWh)) }))
       .sort((a, b) => a.gap - b.gap || (alt && a.m.provider === alt.provider) - (alt && b.m.provider === alt.provider))[0];
     const ids = [...new Set([coachId, alt && alt.id, peer && peer.m.id].filter(Boolean))];
@@ -534,34 +548,46 @@
 
   /* ============================ 5. Coach ============================ */
 
+  /**
+   * Under the model select, the selected model's grade at a short query:
+   * the grade it most likely gets and the other end of its range ("Most
+   * likely E at a short query, from D"), so a range never reads as one grade.
+   */
+  function syncModelGradeNote() {
+    const impact = shortQueryImpact(state.modelId);
+    const note = $('model-grade-note');
+    if (!impact) {
+      note.classList.add('hidden');
+      return;
+    }
+    const desc = describeImpact(impact);
+    paintGrade($('model-grade-pill'), desc);
+    let text = 'at a short query';
+    if (desc.gradeSpan.length >= 2 && desc.likelyWh !== null) {
+      const likely = state.engine.gradeFor(desc.likelyWh).grade;
+      text = likely === desc.gradeHigh
+        ? `most likely ${likely} at a short query, from ${desc.gradeLow}`
+        : `most likely ${likely} at a short query, up to ${desc.gradeHigh}`;
+    }
+    $('model-grade-text').textContent = capitalize(text);
+    note.classList.remove('hidden');
+  }
+
   function populateModelSelect() {
     const select = $('model-select');
     clearChildren(select);
     const models = state.engine.listModels();
-
-    const groups = new Map();
-    for (const m of models) {
-      if (!groups.has(m.provider)) groups.set(m.provider, []);
-      groups.get(m.provider).push(m);
-    }
-    // The grade a short query most likely gets, and the other end of its
-    // range: "Grade D · up to E" says more than "Grade B–E", and fits the
-    // select. Likeliest at the top end, the low end is said instead
-    // ("Grade E · from D"), so a range never reads as one grade.
-    const gradeText = (desc) => {
-      if (!desc) return 'Grade ?';
-      if (desc.gradeSpan.length < 2 || desc.likelyWh === null) return `Grade ${desc.gradeText}`;
-      const likely = state.engine.gradeFor(desc.likelyWh).grade;
-      return likely === desc.gradeHigh ? `Grade ${likely} · from ${desc.gradeLow}` : `Grade ${likely} · up to ${desc.gradeHigh}`;
-    };
+    const groups = EcoPromptCore.providerGroups(models);
+    // Name and the grades a short query spans, "Claude Opus 5.6 · D–E":
+    // short enough that the closed select shows the grade at every width.
+    // The selected model's likeliest grade is said under the select
+    // (syncModelGradeNote).
     const option = (m) => {
       const impact = shortQueryImpact(m.id);
       const desc = impact ? describeImpact(impact) : null;
       const opt = document.createElement('option');
       opt.value = m.id;
-      // Name and grade only: every current model reasons and is estimated,
-      // so those words carried nothing and pushed the grade out of view.
-      opt.textContent = `${m.name} — ${gradeText(desc)}`;
+      opt.textContent = `${m.name} · ${desc ? desc.gradeText : '?'}`;
       return opt;
     };
     for (const [provider, list] of groups) {
@@ -582,7 +608,10 @@
     syncSuccessorBanner();
   }
 
+  // Everything under the model select that follows the model: its grade
+  // note, and the banner for an older model.
   function syncSuccessorBanner() {
+    syncModelGradeNote();
     const banner = $('successor-banner');
     const model = state.engine.getModel(state.modelId);
     if (!model || model.status === 'current') {
@@ -970,6 +999,14 @@
     });
     if (minor.length) items.push(tidyNode(minor));
     syncChildren($('tips-list'), items);
+    // No tips: one line says why, rather than a heading over nothing.
+    const empty = $('tips-empty');
+    empty.classList.toggle('hidden', items.length > 0);
+    if (!items.length) {
+      empty.textContent = state.instant
+        ? 'Nothing to shrink: this was answered on your device, at 0 Wh.'
+        : 'Nothing to shrink: this prompt is already lean for this model.';
+    }
   }
 
   /**
@@ -1203,6 +1240,7 @@
 
     if (!analysis) {
       state.impact = null;
+      state.coachRel = null;
       state.instant = null;
       state.outputTouched = false;
       emptyEl.classList.remove('hidden');
@@ -1266,6 +1304,8 @@
     renderEstimateChips(impact, instant ? { estimated: false } : desc);
 
     const rel = coachRelatable(impact, text);
+    // The floating grade bar says the energy as this card does.
+    state.coachRel = rel;
     $('energy-primary').textContent = rel.energy.primary;
     $('energy-secondary').textContent = rel.energy.secondary;
     $('energy-range').textContent = desc.estimated
@@ -1381,10 +1421,14 @@
       $('sticky-text').textContent = '0 Wh · answered on this device';
     } else {
       paintGrade($('sticky-grade'), describeImpact(state.impact));
+      // The energy card's own words, so the bar and the card name the
+      // same everyday thing for the same estimate.
       const range = state.impact.energy.range;
-      $('sticky-text').textContent = range
-        ? state.conv.energyRange(range.lowWh, range.highWh).primary
-        : state.conv.energy(state.impact.energy.wh).primary;
+      $('sticky-text').textContent = state.coachRel
+        ? state.coachRel.energy.primary
+        : range
+          ? state.conv.energyRange(range.lowWh, range.highWh).primary
+          : state.conv.energy(state.impact.energy.wh).primary;
     }
     showStickyPill(!state.coachInView && !editingField);
   }
@@ -1402,10 +1446,25 @@
     // Leaving the page's fields altogether fires no focusin: look again
     // once focus has settled.
     document.addEventListener('focusout', () => setTimeout(syncEditing, 0));
-    // The hero's "Coach a prompt" lands on the prompt, ready to type, once
-    // the page has scrolled there.
-    document.querySelectorAll('.hero-ctas a[href="#coach"]').forEach((a) => {
-      a.addEventListener('click', focusPromptAfterScroll);
+    // The hero's prompt field: a prompt goes to the coach, which grades it;
+    // an empty one lands on the coach's prompt, ready to type.
+    $('hero-try').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = $('hero-prompt').value.trim();
+      if (!text) {
+        scrollToEl($('coach'), { block: 'start' });
+        focusPromptAfterScroll();
+        return;
+      }
+      $('prompt-input').value = text;
+      state.outputTouched = false;
+      updateCoach();
+      $('hero-prompt').value = '';
+      $('hero-prompt').blur();
+      // On a phone the result sits under the inputs, so go straight to it;
+      // elsewhere the coach shows both side by side.
+      const phone = !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+      scrollToEl(phone ? $('coach-results') : $('coach'), { block: 'start' });
     });
     $('sticky-pill').addEventListener('click', () => {
       scrollToEl($('coach-results'), { block: 'start' });
@@ -1539,23 +1598,24 @@
     requestAnimationFrame(() => scrollToEl($('coach')));
   }
 
-  // The #share? link last opened. Coming Back to it (after the save toast's
-  // View, or a nav link) must not put its prompt back over the user's edits.
-  let openedShareHash = null;
-
-  function applySharedLink({ fromHashChange = false } = {}) {
+  function applySharedLink() {
     if (location.hash.startsWith('#share?')) {
-      if (fromHashChange && location.hash === openedShareHash) return false;
       const params = new URLSearchParams(location.hash.slice('#share?'.length));
       const p = params.get('p');
       if (!p) return false;
-      openedShareHash = location.hash;
       openInCoach(p, {
         modelId: params.get('m'),
         region: params.get('r'),
         effort: params.get('e'),
         outTokens: Number(params.get('o'))
       });
+      // Once opened, the link becomes #coach, as a shared text does below:
+      // Back (after the save toast's View, or a nav link) then never puts
+      // its prompt over the user's edits, and opening the same link again
+      // is a real change of address that opens it again.
+      if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(null, '', location.pathname + location.search + '#coach');
+      }
       return true;
     }
     // PWA Web Share Target intake (PLAN.md Step 38): ?text=…&title=…&url=…
@@ -1784,7 +1844,7 @@
       ? EcoPromptCore.effortOptions(state.engine.getModel(state.modelId)).find((o) => o.level === state.reasoningEffort)
       : null;
     envEl.textContent = state.reasoningEffort
-      ? `${regionName} · ${effortOpt ? effortOpt.label : state.reasoningEffort} effort for every model`
+      ? `${regionName} · ${effortOpt ? effortOpt.label : state.reasoningEffort} effort where offered, else each model's default`
       : `${regionName} · each model at its default effort`;
 
     if (state.compareTouched) {
@@ -1862,6 +1922,7 @@
     $('compare-picker-names').textContent = state.compareIds
       .map((id) => (state.engine.getModel(id) || { name: id }).name)
       .join(' · ');
+    renderCompareSelected();
     $('compare-chips').querySelectorAll('.chip').forEach((chip) => {
       chip.setAttribute('aria-pressed', String(state.compareIds.includes(chip.dataset.modelId)));
     });
@@ -1881,12 +1942,9 @@
       .filter((m) => m && m.status !== 'current');
     const all = [...state.engine.listModels(), ...older];
 
-    const groups = new Map();
-    for (const m of all) {
-      const groupName = m.status === 'current' ? m.provider : 'Older';
-      if (!groups.has(groupName)) groups.set(groupName, []);
-      groups.get(groupName).push(m);
-    }
+    // Providers A to Z, as every model list orders them; older models last.
+    const groups = EcoPromptCore.providerGroups(all.filter((m) => m.status === 'current'));
+    if (older.length) groups.push(['Older', older]);
 
     for (const [provider, list] of groups) {
       const row = el('div', 'compare-provider-row');
@@ -1909,6 +1967,48 @@
     }
     syncCompareChipStates();
     filterCompareChips();
+  }
+
+  // The chosen models at the top of the open picker, each a tap to remove,
+  // so they needn't be found among every provider's.
+  function renderCompareSelected() {
+    const wrap = $('compare-selected');
+    const focusedId = wrap.contains(document.activeElement) ? document.activeElement.dataset.modelId : null;
+    clearChildren(wrap);
+    wrap.appendChild(el('span', 'compare-selected-label', 'Chosen'));
+    for (const id of state.compareIds) {
+      const m = state.engine.getModel(id) || { name: id };
+      const chip = el('button', 'chip');
+      chip.type = 'button';
+      chip.dataset.modelId = id;
+      chip.setAttribute('aria-label', `Remove ${m.name}`);
+      const impact = shortQueryImpact(id);
+      const dot = el('span', 'chip-grade-dot');
+      if (impact) dot.dataset.grade = impact.grade.grade;
+      const x = el('span', 'chip-remove', '×');
+      x.setAttribute('aria-hidden', 'true');
+      chip.append(dot, document.createTextNode(m.name), x);
+      chip.addEventListener('click', () => {
+        if (!toggleCompareModel(id)) return;
+        // Focus stays in the row after the chip it was on goes.
+        const next = wrap.querySelector('button');
+        if (next) next.focus();
+      });
+      wrap.appendChild(chip);
+    }
+    if (focusedId) {
+      const again = wrap.querySelector(`button[data-model-id="${CSS.escape(focusedId)}"]`);
+      if (again) again.focus();
+    }
+  }
+
+  // "Done": fold the picker and bring the results into view, with focus on
+  // the picker's summary so the keyboard stays where the user was.
+  function closeComparePicker() {
+    const picker = $('compare-picker');
+    picker.open = false;
+    picker.querySelector('summary').focus({ preventScroll: true });
+    scrollToEl($('compare-results'), { block: 'start' });
   }
 
   // The picker's search: chips whose model or provider matches, and the
@@ -1949,6 +2049,7 @@
   // versusGreenest), "≈ 30× Gemini 3.5 Flash-Lite", or the greenest's tag.
   function compareLead(vs) {
     if (vs.kind === 'greenest') return el('span', 'best-tag', vs.text);
+    if (!vs.text) return document.createDocumentFragment();
     const lead = el('span', 'compare-vs', vs.text);
     lead.dataset.kind = vs.kind;
     return lead;
@@ -1973,11 +2074,14 @@
   }
 
   function drawCompare() {
+    // Each model at the effort picking it would leave it on (core
+    // compareOptionsFor): the coach's level where offered, else its own
+    // default, as the coach's model tip prices a switch.
     const cmp = state.engine.compareModels({
       modelIds: state.compareIds,
       inputTokens: state.compareInput,
       outputTokens: state.compareOutput,
-      options: EcoPromptCore.impactOptions({
+      optionsFor: EcoPromptCore.compareOptionsFor({
         taskMultiplier: state.compareTaskMultiplier,
         ...effortInputs(),
         region: state.regionKey
@@ -2014,9 +2118,11 @@
     } else {
       banner.classList.add('hidden');
     }
-    $('compare-live-summary').textContent = cmp.best
-      ? `Compared ${results.length} models: ${cmp.best.model.name} is lowest energy.`
-      : '';
+    $('compare-live-summary').textContent = !cmp.best
+      ? ''
+      : versus[0].kind === 'tie'
+        ? `Compared ${results.length} models: no clear difference in energy.`
+        : `Compared ${results.length} models: ${cmp.best.model.name} is lowest energy.`;
 
     const wrap = $('compare-results');
     clearChildren(wrap);
@@ -2027,7 +2133,7 @@
     const cards = el('div', 'compare-cards');
     results.forEach((r, idx) => {
       const desc = descs[idx];
-      const card = el('div', 'compare-card' + (idx === 0 ? ' is-best' : ''));
+      const card = el('div', 'compare-card' + (idx === 0 && versus[0].kind === 'greenest' ? ' is-best' : ''));
       const head = el('div', 'compare-card-head');
       const nameWrap = el('div');
       const nameRow = el('div', 'compare-card-name', r.model.name);
@@ -2063,7 +2169,7 @@
 
     const tbody = el('tbody');
     results.forEach((r, idx) => {
-      const tr = el('tr', idx === 0 ? 'is-best' : '');
+      const tr = el('tr', idx === 0 && versus[0].kind === 'greenest' ? 'is-best' : '');
       const tdModel = el('th');
       tdModel.scope = 'row';
       const nameLine = el('span', 'cell-model-line');
@@ -2195,9 +2301,11 @@
       svg.appendChild(tick);
     }
 
+    // No row is marked greenest when none is even probably lower (core versusGreenest).
+    const named = EcoPromptCore.versusGreenest(results)[0];
     rows.forEach((row, i) => {
       const y = i * rowH;
-      const best = i === 0 ? ' is-best' : '';
+      const best = i === 0 && named && named.kind === 'greenest' ? ' is-best' : '';
       const label = svgEl('text', { x: 0, y: y + labelH - 5 }, 'chart-label');
       label.textContent = row.r.model.name;
       svg.appendChild(label);
@@ -2250,6 +2358,7 @@
     // summary of names are enough to change them, and the results stay in view.
     $('compare-picker').open = state.compareIds.length < 2;
     $('compare-search').addEventListener('input', debounce(filterCompareChips, 100));
+    $('compare-picker-done').addEventListener('click', closeComparePicker);
     renderCompareChips();
     syncCompareSliders();
     syncCompareContextBar();
@@ -2346,7 +2455,7 @@
   function initExplorerToolbar() {
     const providerSelect = $('explorer-provider');
     const listed = state.engine.listModels();
-    const providers = [...new Set(listed.map((m) => m.provider))].sort();
+    const providers = [...new Set(listed.map((m) => m.provider))].sort(EcoPromptCore.compareProviders);
     for (const p of providers) {
       const opt = document.createElement('option');
       opt.value = p;
@@ -2356,6 +2465,10 @@
     $('explorer-more-btn').addEventListener('click', () => {
       state.explorerShowAll = !state.explorerShowAll;
       renderExplorer();
+      // "Show fewer" shortens the list by thousands of pixels: bring the
+      // button, which keeps focus, back into view at the list's new end,
+      // rather than leave the reader in the sections below.
+      if (!state.explorerShowAll) $('explorer-more-btn').scrollIntoView({ block: 'center', behavior: 'instant' });
     });
     if (window.matchMedia) {
       const mq = window.matchMedia(EXPLORER_COMPACT);
@@ -2406,13 +2519,48 @@
   }
 
   /**
-   * A short-query range drawn on one log axis that every Explorer row
-   * shares (0.01–100 Wh, as the measured card's), so ranges compare by eye:
-   * where a range sits and how wide it is. Its colours run between the
-   * grades it spans. Decorative: the figures are in the text beside it.
+   * The log axis every Explorer row shares: 0.01–100 Wh, as the measured
+   * card's, widened a decade at a time until it holds every current model's
+   * short-query range, so no bar is cut off at an end. Taken from the whole
+   * catalog, not the filtered rows, so a filter never moves the bars.
    */
-  function explorerRangeBar(desc) {
-    const { minLog, maxLog } = MEASURED_SCALE;
+  const explorerScaleMemo = {};
+  function explorerScale(query = 'short') {
+    if (explorerScaleMemo[query]) return explorerScaleMemo[query];
+    const figures = [];
+    for (const m of state.engine.listModels()) {
+      const impact = explorerImpact(m.id, query);
+      if (!impact) continue;
+      const d = describeImpact(impact);
+      figures.push(d.lowWh, d.highWh, impact.energy.wh);
+    }
+    const shown = figures.filter((v) => Number.isFinite(v) && v > 0);
+    explorerScaleMemo[query] = {
+      minLog: Math.min(MEASURED_SCALE.minLog, Math.floor(Math.log10(Math.min(...shown)))),
+      maxLog: Math.max(MEASURED_SCALE.maxLog, Math.ceil(Math.log10(Math.max(...shown))))
+    };
+    return explorerScaleMemo[query];
+  }
+
+  /** A model's Explorer figure: at the short query, or the long one (10,000 in / 1,500 out). */
+  function explorerImpact(modelId, query) {
+    return query === 'long' ? referenceImpact(modelId, 10000, 1500) : shortQueryImpact(modelId);
+  }
+
+  /** The Explorer note's words for its axis: "0.01 Wh to 10 kWh". */
+  function explorerScaleText(query = 'short') {
+    const { minLog, maxLog } = explorerScale(query);
+    return `${decadeLabel(minLog, true)} to ${decadeLabel(maxLog, true)}`;
+  }
+
+  /**
+   * A short-query range drawn on one log axis that every Explorer row
+   * shares (explorerScale), so ranges compare by eye: where a range sits
+   * and how wide it is. Its colours run between the grades it spans.
+   * Decorative: the figures are in the text beside it.
+   */
+  function explorerRangeBar(desc, query = 'short') {
+    const { minLog, maxLog } = explorerScale(query);
     const pos = (wh) => Math.min(100, Math.max(0, ((Math.log10(wh) - minLog) / (maxLog - minLog)) * 100));
     const bar = el('span', 'explorer-range');
     bar.setAttribute('aria-hidden', 'true');
@@ -2455,7 +2603,7 @@
     } else if (state.explorerSort === 'name-asc') {
       models.sort((a, b) => a.meta.name.localeCompare(b.meta.name));
     } else if (state.explorerSort === 'provider') {
-      models.sort((a, b) => a.meta.provider.localeCompare(b.meta.provider) || byShort(a, b));
+      models.sort((a, b) => EcoPromptCore.compareProviders(a.meta.provider, b.meta.provider) || byShort(a, b));
     } else {
       models.sort(byShort);
     }
@@ -2465,6 +2613,11 @@
     const capped = !state.explorerShowAll && !explorerFiltered() && models.length > first + 2;
     const shown = capped ? models.slice(0, first) : models;
     $('explorer-count').textContent = `Showing ${shown.length} of ${allModels.length} current models`;
+    // The bars and a phone row's figure follow the sort: the long query's
+    // when sorted by it, else the short query's.
+    const query = state.explorerSort === 'long-asc' ? 'long' : 'short';
+    $('explorer-scale-query').textContent = query === 'long' ? 'long-query' : 'short-query';
+    $('explorer-scale').textContent = explorerScaleText(query);
     $('explorer-sorted').textContent = `Sorted by ${EXPLORER_SORT_WORDS[state.explorerSort] || EXPLORER_SORT_WORDS['short-asc']}`;
     $('explorer-no-match').classList.toggle('hidden', models.length > 0);
     const moreBtn = $('explorer-more-btn');
@@ -2484,7 +2637,8 @@
       }
       const card = el('article', compact ? 'explorer-card is-compact' : 'explorer-card');
       const desc = describeImpact(short);
-      const bar = explorerRangeBar(desc);
+      const sorted = query === 'long' && long ? long : short;
+      const bar = explorerRangeBar(describeImpact(sorted), sorted === long ? 'long' : 'short');
       const whOf = (impact) => (impact.energy.range ? describeImpact(impact).rangeText : formatWh(impact.energy.wh));
       const kind = (EXPLORER_KINDS.find(([k]) => k === explorerKindOf(meta)) || [null, null])[1];
       const metaLine = [meta.host, meta.sizeClass, kind].filter(Boolean).join(' · ');
@@ -2505,7 +2659,7 @@
         const main = el('span', 'explorer-row-main');
         main.appendChild(el('span', 'explorer-name', meta.name));
         if (state.explorerSort !== 'provider') main.appendChild(el('span', 'explorer-provider', meta.provider));
-        row.append(pill, main, el('span', 'explorer-row-range', whOf(short)));
+        row.append(pill, main, el('span', 'explorer-row-range', whOf(sorted)));
         const chevron = el('span', 'explorer-row-chevron');
         chevron.setAttribute('aria-hidden', 'true');
         row.append(chevron, bar);
@@ -2539,9 +2693,10 @@
         return s;
       };
       const shortStat = mkStat('Short query', whOf(short));
-      if (!compact) shortStat.appendChild(bar);
+      const longStat = long ? mkStat('Long query', whOf(long)) : null;
+      if (!compact) (sorted === long && longStat ? longStat : shortStat).appendChild(bar);
       stats.appendChild(shortStat);
-      if (long) stats.appendChild(mkStat('Long query', whOf(long)));
+      if (longStat) stats.appendChild(longStat);
       body.appendChild(stats);
 
       // The estimate caveat is said once, in the section note; a card
@@ -3384,6 +3539,26 @@
     });
   }
 
+  // "Try again" after the core bundle failed to load: a page never asks
+  // for a failed script again by itself, so this does, with a fresh
+  // address past any cached failure, and starts once it has run (or
+  // failed again, which shows the card again).
+  let bundleRetries = 0;
+  function retryLoad() {
+    if (window.EcoPromptCore && EcoPromptCore.createBundledEngine) {
+      boot();
+      return;
+    }
+    $('app-error').classList.add('hidden');
+    $('app-loading').classList.remove('hidden');
+    const script = document.createElement('script');
+    bundleRetries += 1;
+    script.src = `vendor/core.bundle.js?retry=${bundleRetries}`;
+    script.addEventListener('load', boot, { once: true });
+    script.addEventListener('error', boot, { once: true });
+    document.head.appendChild(script);
+  }
+
   async function boot() {
     // The page's own text is already on screen (the scripts are deferred);
     // only the figures wait for the engine.
@@ -3452,9 +3627,9 @@
     initToastHold();
     initModal();
     registerServiceWorker();
-    $('retry-load').addEventListener('click', boot);
+    $('retry-load').addEventListener('click', retryLoad);
     window.addEventListener('hashchange', () => {
-      if (state.engine) applySharedLink({ fromHashChange: true });
+      if (state.engine) applySharedLink();
     });
     boot();
   }

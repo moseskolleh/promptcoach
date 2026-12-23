@@ -146,6 +146,8 @@ function connectWs(wsUrl) {
 // While true, the server drops every /demo/ request, as if the network
 // were gone, so the PWA's offline playground page can be tested.
 let demoOffline = false;
+// The core bundle answers 404 while this is set (the page's error state).
+let bundleMissing = false;
 
 function startStaticServer() {
   return new Promise((resolve) => {
@@ -155,6 +157,11 @@ function startStaticServer() {
       let base = path.join(root, 'apps', 'web');
       if (demoOffline && (rel === '/demo' || rel.startsWith('/demo/'))) {
         req.socket.destroy();
+        return;
+      }
+      if (bundleMissing && rel === '/vendor/core.bundle.js') {
+        res.writeHead(404);
+        res.end('Not found');
         return;
       }
       if (rel === '/demo' || rel.startsWith('/demo/')) {
@@ -636,6 +643,18 @@ async function main() {
 
         await gemini.evalJs('document.querySelector(".epc-pill").click()');
         await gemini.waitFor('document.querySelector(".epc-instant") !== null');
+        // The card's grade is the 0 Wh answer's; the model's estimate folds
+        // under "If you asked … instead".
+        const answeredCard = await gemini.evalJs(`(() => ({
+          grade: document.querySelector('.epc-card-grade').textContent,
+          ask: document.querySelector('.epc-ask > summary') ? document.querySelector('.epc-ask > summary').textContent : null,
+          folded: document.querySelector('.epc-ask') ? !document.querySelector('.epc-ask').open : null,
+          metricsInFold: !!document.querySelector('.epc-ask .epc-metrics')
+        }))()`);
+        assert.strictEqual(answeredCard.grade, 'A');
+        assert.match(answeredCard.ask, /^If you asked .+ instead: /);
+        assert.strictEqual(answeredCard.folded, true);
+        assert.strictEqual(answeredCard.metricsInFold, true);
         const cleared = await gemini.evalJs(`(() => {
           document.querySelector('.epc-instant .epc-tip-btn').click();
           return document.querySelector('[data-demo-composer]').value;
@@ -754,6 +773,30 @@ async function main() {
     });
 
     await run('Web app: Coach + PWA Share Target + A11y + Simulated-run spread + PNG Recap + SVG Eco-Labels + Team Rollup', async () => {
+      // The estimates didn't load: the error card, the page's own text in
+      // one column, and "Try again" fetching the bundle afresh once it's back.
+      bundleMissing = true;
+      try {
+        const broken = await browser.newPage(`http://127.0.0.1:${port}/index.html#get-it`);
+        try {
+          await broken.viewport(1280, 900);
+          await broken.waitFor('!document.getElementById("app-error").classList.contains("hidden")');
+          const down = await broken.evalJs(`(() => ({
+            missing: document.documentElement.classList.contains('engine-missing'),
+            heroColumns: getComputedStyle(document.querySelector('.hero-inner')).gridTemplateColumns.split(' ').length
+          }))()`);
+          assert.deepStrictEqual(down, { missing: true, heroColumns: 1 });
+          bundleMissing = false;
+          await broken.evalJs('document.getElementById("retry-load").click()');
+          await broken.waitFor('document.getElementById("model-select").options.length > 10 && !document.documentElement.classList.contains("engine-missing")');
+          assert.strictEqual(await broken.evalJs('document.getElementById("app-error").classList.contains("hidden")'), true);
+        } finally {
+          await broken.close();
+        }
+      } finally {
+        bundleMissing = false;
+      }
+
       // Step 38: PWA Share Target GET query params pre-fill Coach!
       const page = await browser.newPage(`http://127.0.0.1:${port}/index.html?text=How+many+km+is+26.2+miles%3F`);
       try {
@@ -792,6 +835,21 @@ async function main() {
         assert.strictEqual(instantView.metricsFolded, true);
         assert.strictEqual(instantView.metricsOpened, true);
         assert.strictEqual(instantView.expanded, 'true');
+        // An answer with no tips says why, under the tips heading.
+        await page.evalJs(`(() => {
+          const input = document.getElementById('prompt-input');
+          input.value = '12% of 250';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('!document.getElementById("tips-empty").classList.contains("hidden")');
+        assert.strictEqual(await page.evalJs('document.querySelectorAll("#tips-list .tip").length'), 0);
+        assert.match(await page.evalJs('document.getElementById("tips-empty").textContent'), /^Nothing to shrink: this was answered on your device/);
+        await page.evalJs(`(() => {
+          const input = document.getElementById('prompt-input');
+          input.value = 'How many km is 26.2 miles?';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('document.getElementById("tips-empty").classList.contains("hidden")');
         const whyDist = await page.evalJs('document.getElementById("why-distribution").textContent');
         assert.match(whyDist, /^Spread across simulated runs \(10th–90th percentile\): .*headline range/);
         assert.doesNotMatch(whyDist, /QMC/);
@@ -916,10 +974,26 @@ async function main() {
           pick(window.EcoPromptCore.DEFAULT_MODEL_ID);
           return out;
         })()`);
-        // The model list leads with the grade a short query most likely gets.
+        // The model list: name and the grades a short query spans, short
+        // enough to show in the closed select; under it, the selected
+        // model's likeliest grade and the other end of its range.
         const optionText = await page.evalJs(`[...document.querySelectorAll('#model-select option')].map((o) => o.textContent)`);
-        assert.ok(optionText.every((t) => / — Grade [^ ]+( · (up to|from) [A-E])?$/.test(t)), optionText.join(' | '));
-        assert.ok(optionText.some((t) => / · up to [A-E]$/.test(t)));
+        assert.ok(optionText.every((t) => / · [A-E](–[A-E])?$/.test(t)), optionText.join(' | '));
+        const gradeNote = await page.evalJs(`(() => {
+          const s = document.getElementById('model-select');
+          const cs = getComputedStyle(s);
+          const c = document.createElement('canvas').getContext('2d');
+          c.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+          const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 22;
+          return {
+            note: document.getElementById('model-grade-note').textContent.trim(),
+            hidden: document.getElementById('model-grade-note').classList.contains('hidden'),
+            clipped: [...s.options].map((o) => o.textContent).filter((t) => c.measureText(t).width > room)
+          };
+        })()`);
+        assert.strictEqual(gradeNote.hidden, false);
+        assert.match(gradeNote.note, /^[A-E](–[A-E])? (At a short query|Most likely [A-E] at a short query, (up to|from) [A-E])$/);
+        assert.deepStrictEqual(gradeNote.clipped, [], 'every option fits the closed select');
         assert.match(effortDefault.label, / · default/);
         assert.strictEqual(effortDefault.defaultChecked, true);
         assert.strictEqual(effortDefault.after, effortDefault.before, 'tapping the default effort leaves the grade and range as they were');
@@ -1152,15 +1226,16 @@ async function main() {
 
         const heatPrompt = await page.evalJs('document.getElementById("prompt-input").value');
         // "Compare with <successor>" says Compare no longer follows the
-        // coach; Back to a shared link already opened doesn't put its
-        // prompt back over the user's edits.
+        // coach; an opened shared link becomes #coach, so Back doesn't put
+        // its prompt over the user's edits, and opening it again does.
+        const shareLink = '#share?p=' + encodeURIComponent('Please explain photosynthesis') + '&m=claude-opus-5-5';
         const shareBack = await page.evalJs(`new Promise((resolve) => {
           const input = document.getElementById('prompt-input');
           const sel = document.getElementById('model-select');
           const edited = 'My own edited prompt about tides and the moon';
-          location.hash = '#share?p=' + encodeURIComponent('Please explain photosynthesis') + '&m=claude-opus-5-5';
+          location.hash = ${JSON.stringify(shareLink)};
           setTimeout(() => {
-            const out = { opened: input.value, model: sel.value };
+            const out = { opened: input.value, model: sel.value, openedHash: location.hash };
             const succ = document.getElementById('successor-compare-btn');
             out.successorShown = !document.getElementById('successor-banner').classList.contains('hidden') && !succ.classList.contains('hidden');
             if (out.successorShown) {
@@ -1184,11 +1259,18 @@ async function main() {
         })`);
         assert.strictEqual(shareBack.opened, 'Please explain photosynthesis');
         assert.strictEqual(shareBack.model, 'claude-opus-5-5');
+        assert.strictEqual(shareBack.openedHash, '#coach');
         assert.ok(shareBack.successorShown, 'an older model offers its successor');
         assert.notStrictEqual(shareBack.status, 'Synced with Coach prompt');
         assert.strictEqual(shareBack.resetShown, true);
-        assert.ok(shareBack.hash.startsWith('#share?'), shareBack.hash);
-        assert.strictEqual(shareBack.kept, true, 'Back to the opened link keeps the edited prompt');
+        assert.strictEqual(shareBack.hash, '#coach');
+        assert.strictEqual(shareBack.kept, true, 'Back keeps the edited prompt');
+        // Opening the same link again (pasting it in this tab) opens it.
+        const reopened = await page.evalJs(`new Promise((resolve) => {
+          location.hash = ${JSON.stringify(shareLink)};
+          setTimeout(() => resolve({ prompt: document.getElementById('prompt-input').value, model: document.getElementById('model-select').value }), 400);
+        })`);
+        assert.deepStrictEqual(reopened, { prompt: 'Please explain photosynthesis', model: 'claude-opus-5-5' });
         // Back to the heat pump prompt at High, which the next checks use.
         await page.evalJs(`(() => {
           const sel = document.getElementById('model-select');
@@ -1322,14 +1404,25 @@ async function main() {
         assert.strictEqual(bar.width, bar.vw);
         assert.strictEqual(Math.round(bar.bottom), bar.vh);
         assert.ok(bar.pad >= 56, `the page has room under the bar (padding-bottom ${bar.pad}px)`);
+        // The bar says the energy in the energy card's own words.
+        const said = await page.evalJs(`[document.getElementById('sticky-text').textContent, document.getElementById('energy-primary').textContent, document.getElementById('results-body').classList.contains('is-instant')]`);
+        if (!said[2]) assert.strictEqual(said[0], said[1]);
         await page.evalJs('document.getElementById("compare-output-slider").focus()');
         await page.waitFor('document.getElementById("sticky-pill").classList.contains("hidden")');
         await page.evalJs('document.activeElement.blur()');
         await page.waitFor('!document.getElementById("sticky-pill").classList.contains("hidden")');
 
-        // The hero's "Coach a prompt" lands on the prompt, ready to type.
-        await page.evalJs('window.scrollTo(0, 0); document.querySelector(".hero-ctas a[href=\\"#coach\\"]").click()');
+        // The hero's prompt field: empty, it lands on the coach's prompt,
+        // ready to type; with a prompt, the coach grades it.
+        await page.evalJs('window.scrollTo(0, 0); document.getElementById("hero-try").requestSubmit()');
         await page.waitFor('document.activeElement === document.getElementById("prompt-input")', 4000);
+        await page.evalJs(`(() => {
+          window.scrollTo(0, 0);
+          document.getElementById('hero-prompt').value = 'What is 15% of 84.50?';
+          document.getElementById('hero-try').requestSubmit();
+        })()`);
+        await page.waitFor('document.getElementById("prompt-input").value === "What is 15% of 84.50?" && !document.getElementById("results-body").classList.contains("hidden")');
+        assert.strictEqual(await page.evalJs('document.getElementById("hero-prompt").value'), '');
       } finally {
         await page.close();
       }
@@ -1394,12 +1487,11 @@ async function main() {
         await page.waitFor('document.querySelectorAll(".compare-table tbody tr").length >= 2');
         const readCompare = `(() => {
           const rows = [...document.querySelectorAll('.compare-table tbody tr')];
-          // Numbers out, plurals folded, the steps of one thing's ladder
-          // (seconds to days of an LED bulb, meters and km, drops to
-          // glasses of water) as one: what is left of a cell is its thing.
+          // Numbers out and plurals folded: what is left of a cell is its
+          // unit, scale included ("minutes of an LED bulb" and "hours of an
+          // LED bulb" differ), so a column must keep one.
           const unitOf = (t) => t.replace(/^(about|at least) /, '').replace(/ about (?=\\d)/, ' ').replace(/\\d[\\d.,]*(–\\d[\\d.,]*)?/g, '#')
-            .replace(/# (seconds?|minutes?|hours?|days?) of /, '# [time] of ').replace(/# (meters?|km)$/, '# [distance]')
-            .replace(/# (drops?|teaspoons?|glass(es)?) of (drinking )?water$/, '# [water]').replace(/(\\w)s\\b/g, '$1');
+            .replace(/(\\w)s\\b/g, '$1');
           return {
             coach: document.getElementById('model-select').value,
             ids: [...document.querySelectorAll('#compare-chips .chip[aria-pressed="true"]')].map((c) => c.dataset.modelId),
@@ -1415,6 +1507,16 @@ async function main() {
           };
         })()`;
         const first = await page.evalJs(readCompare);
+        // One provider order in every model list: A to Z, case ignored.
+        const orders = await page.evalJs(`(() => ({
+          select: [...document.querySelectorAll('#model-select optgroup')].map((g) => g.label).filter((l) => !/^Older/.test(l)),
+          picker: [...document.querySelectorAll('#compare-chips .compare-provider-label')].map((l) => l.textContent).filter((l) => l !== 'Older'),
+          explorer: [...document.querySelectorAll('#explorer-provider option')].map((o) => o.value).filter(Boolean)
+        }))()`);
+        const az = orders.select.slice().sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+        assert.deepStrictEqual(orders.select, az);
+        assert.deepStrictEqual(orders.picker, az);
+        assert.deepStrictEqual(orders.explorer, az);
         // Seeded from the coach: its model, tagged, and "Synced" is true.
         assert.ok(first.ids.includes(first.coach), `${first.coach} in ${first.ids}`);
         assert.strictEqual(first.ids.length, 3);
@@ -1470,6 +1572,30 @@ async function main() {
         })()`);
         await page.waitFor('[...document.querySelectorAll("#compare-chips .chip")].filter((c) => !c.classList.contains("hidden")).length === 1');
         await page.evalJs('document.querySelector("#compare-chips .chip:not(.hidden)").click()');
+        // The open picker: the chosen models first, each a tap to remove;
+        // every model in a box about half a screen tall; "Done" folds it.
+        await page.evalJs(`(() => {
+          const search = document.getElementById('compare-search');
+          search.value = '';
+          search.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('[...document.querySelectorAll("#compare-chips .chip")].every((c) => !c.classList.contains("hidden"))');
+        const picker = await page.evalJs(`(() => {
+          const box = document.getElementById('compare-groups-scroll');
+          return {
+            chosen: [...document.querySelectorAll('#compare-selected .chip')].map((c) => c.dataset.modelId),
+            ids: [...document.querySelectorAll('#compare-chips .chip[aria-pressed="true"]')].map((c) => c.dataset.modelId),
+            boxHeight: box.getBoundingClientRect().height,
+            scrolls: box.scrollHeight > box.clientHeight,
+            viewport: window.innerHeight
+          };
+        })()`);
+        assert.deepStrictEqual(picker.chosen.slice().sort(), picker.ids.slice().sort());
+        assert.ok(picker.chosen.includes('gemini-helium'));
+        assert.ok(picker.scrolls, 'every model, in a scroll box');
+        assert.ok(picker.boxHeight <= picker.viewport * 0.5 + 1, `${picker.boxHeight}px of ${picker.viewport}`);
+        await page.evalJs('document.getElementById("compare-picker-done").click()');
+        assert.strictEqual(await page.evalJs('document.getElementById("compare-picker").open'), false);
         await page.evalJs(`(() => {
           const sel = document.getElementById('model-select');
           sel.value = 'gpt-6.2-sol';
@@ -1518,6 +1644,42 @@ async function main() {
         assert.deepStrictEqual(phone.after, { expanded: 'true', hidden: false, actions: 3 });
         assert.strictEqual(phone.rows, desk.total);
         assert.strictEqual(phone.more, 'Show fewer');
+        // Every bar fits the shared axis, none cut off at its high end, so a
+        // wider range draws as a wider bar (Kimi K3.1 Pro's 37× against
+        // Claude Opus 5.6's 2.3×); the note names the axis it draws.
+        const bars = await page.evalJs(`(() => {
+          const C = window.EcoPromptCore;
+          const { engine } = C.createBundledEngine();
+          const byName = new Map(engine.listModels().map((m) => [m.name, m.id]));
+          return {
+            scale: document.getElementById('explorer-scale').textContent,
+            rows: [...document.querySelectorAll('#explorer-grid .explorer-card')].map((c) => {
+              const f = c.querySelector('.explorer-range-fill');
+              const name = c.querySelector('.explorer-name').textContent;
+              const d = C.describeImpact(engine.estimateImpact({ modelId: byName.get(name), inputTokens: 100, outputTokens: 300 }));
+              return { name, ratio: d.highWh / d.lowWh, right: parseFloat(f.style.left) + parseFloat(f.style.width), width: parseFloat(f.style.width) };
+            })
+          };
+        })()`);
+        assert.strictEqual(bars.rows.length, desk.total);
+        for (const b of bars.rows) assert.ok(b.right < 100, `${b.name} ends at ${b.right}%`);
+        const barOf = (name) => bars.rows.find((b) => b.name === name);
+        assert.ok(barOf('Kimi K3.1 Pro').ratio > barOf('Claude Opus 5.6').ratio);
+        assert.ok(barOf('Kimi K3.1 Pro').width > barOf('Claude Opus 5.6').width, `${barOf('Kimi K3.1 Pro').width} vs ${barOf('Claude Opus 5.6').width}`);
+        assert.strictEqual(bars.scale, '0.01 Wh to 10 kWh');
+        // "Show fewer" from the end of the long list brings its button back
+        // into view, rather than leaving the reader sections further down.
+        const fewer = await page.evalJs(`(() => {
+          const btn = document.getElementById('explorer-more-btn');
+          btn.scrollIntoView({ block: 'end' });
+          btn.click();
+          const r = btn.getBoundingClientRect();
+          const out = { text: btn.textContent, top: r.top, bottom: r.bottom, vh: innerHeight };
+          btn.click();
+          return out;
+        })()`);
+        assert.match(fewer.text, /^Show all \d+ models$/);
+        assert.ok(fewer.top >= 0 && fewer.bottom <= fewer.vh, `button at ${fewer.top}–${fewer.bottom} of ${fewer.vh}`);
         // Grouped by provider, with a heading per provider.
         const grouped = await page.evalJs(`(() => {
           const sort = document.getElementById('explorer-sort');

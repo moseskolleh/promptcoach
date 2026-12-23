@@ -157,8 +157,13 @@
             average was <strong>2.9&nbsp;Wh</strong>: long, reasoning-heavy jobs use many times more. EcoPrompt Coach puts
             a prompt’s footprint in everyday units, like phone charges and drops of water, and helps you cut it before
             you send.</p>
+          <!-- Try it here: the prompt goes to the coach, which grades it. -->
+          <form class="hero-try" id="hero-try" action="#coach" data-needs-engine>
+            <label class="visually-hidden" for="hero-prompt">A prompt to grade</label>
+            <input type="text" id="hero-prompt" placeholder="Paste or type a prompt" autocomplete="off" enterkeyhint="go">
+            <button type="submit" class="btn btn-primary">Grade it</button>
+          </form>
           <div class="hero-ctas">
-            <a class="btn btn-primary btn-lg" href="#coach" data-needs-engine>Coach a prompt</a>
             <a class="btn btn-secondary btn-lg" href="#get-it">Get the extension</a>
             <a class="btn btn-ghost btn-lg" href="https://github.com/moseskolleh/promptcoach" target="_blank" rel="noopener">GitHub <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
           </div>
@@ -207,10 +212,11 @@
               <div class="example-chips" id="example-chips" role="group" aria-label="Example prompts to try"></div>
             </div>
 
-            <div class="field-row">
+            <div class="field-row field-row-stack">
               <div class="field">
                 <label for="model-select">Model</label>
-                <select id="model-select"><option value="">Loading models…</option></select>
+                <select id="model-select" aria-describedby="model-grade-note"><option value="">Loading models…</option></select>
+                <p class="model-grade-note hidden" id="model-grade-note"><span class="grade-pill" id="model-grade-pill"></span> <span id="model-grade-text"></span></p>
               </div>
               <div class="field">
                 <label for="region-select">Electricity grid <span class="label-hint">(carbon)</span></label>
@@ -438,6 +444,7 @@
               <div class="tips-panel" id="tips-panel">
                 <h3>How to shrink this footprint</h3>
                 <div class="tips-list" id="tips-list"></div>
+                <p class="tips-empty hidden" id="tips-empty"></p>
               </div>
 
               <div class="coach-actions">
@@ -496,12 +503,19 @@
           <details class="compare-picker" id="compare-picker">
             <summary><span class="compare-picker-names" id="compare-picker-names"></span><span class="compare-picker-action">Change models</span></summary>
             <div class="compare-picker-body">
+              <!-- The models chosen, first, each a tap to remove; then the search over a scroll box of every model, so an open picker stays about half a screen tall. -->
+              <div class="compare-selected" id="compare-selected" role="group" aria-label="Chosen models"></div>
               <div class="field compare-search-field">
                 <label class="visually-hidden" for="compare-search">Find a model to compare</label>
                 <input type="search" id="compare-search" placeholder="Find a model or provider…" autocomplete="off">
               </div>
-              <div class="compare-groups" id="compare-chips" role="group" aria-labelledby="compare-chips-label"></div>
-              <p class="explorer-note hidden" id="compare-no-match">No models match that search.</p>
+              <div class="compare-groups-scroll" id="compare-groups-scroll">
+                <div class="compare-groups" id="compare-chips" role="group" aria-labelledby="compare-chips-label"></div>
+                <p class="explorer-note hidden" id="compare-no-match">No models match that search.</p>
+              </div>
+              <div class="compare-picker-foot">
+                <button type="button" class="btn btn-primary btn-sm" id="compare-picker-done">Done</button>
+              </div>
             </div>
           </details>
 
@@ -710,8 +724,8 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
           <div class="field explorer-wide-field">
             <label class="visually-hidden" for="explorer-sort">Sort models</label>
             <select id="explorer-sort">
-              <option value="short-asc">Sort: Lowest energy</option>
-              <option value="long-asc">Sort: Lowest energy, long query</option>
+              <option value="short-asc">Sort: Short query</option>
+              <option value="long-asc">Sort: Long query</option>
               <option value="provider">Sort: By provider</option>
               <option value="name-asc">Sort: Name A–Z</option>
             </select>
@@ -721,8 +735,8 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
         <p class="explorer-caveat">Every figure here is an estimate from published research, shown as a range and
           probably an overestimate: no 2026 model has published its own measurements, so each is priced from 2025 models
           on 2025 hardware, by <strong>tier</strong> for a closed model and by <strong>active parameters</strong> for open
-          weights. Each model’s bar is its short-query range on one shared scale (0.01 to 100&nbsp;Wh, a mark per ×10),
-          so where it sits and how wide it is compare at a glance.</p>
+          weights. Each model’s bar is its <span id="explorer-scale-query">short-query</span> range on one shared log scale (<span id="explorer-scale">0.01&nbsp;Wh to 10&nbsp;kWh</span>,
+          a mark per ×10), wide enough for every model, so where it sits and how wide it is compare at a glance.</p>
 
         <div class="explorer-status-row">
           <span class="mono-label" id="explorer-count"></span>

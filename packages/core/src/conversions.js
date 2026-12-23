@@ -209,8 +209,24 @@ function createConverters(equivalents) {
     const hi = convert(high);
     const secondary = joinRange(lo.secondary, hi.secondary);
     if (lo.primary === hi.primary) return { primary: lo.primary, secondary };
-    const oneUnit = pickRangeLabel(low, high, convert.candidates());
+    const oneUnit = singleRangeLabel(low, high, convert.candidates());
     return { primary: oneUnit || `between ${lo.primary} and ${hi.primary}`, secondary };
+  }
+
+  // A range in one everyday unit (pickRangeLabel). One that would count
+  // 1,000 or more of it takes a larger step of a thing's ladder instead, as
+  // a Compare column does ("34.4–15,403 seconds of an LED bulb" reads
+  // "0.57–257 minutes of an LED bulb"); when no step holds both ends, the
+  // one unit stays.
+  function singleRangeLabel(low, high, items) {
+    const pick = pickRangeItem(low, high, items);
+    if (pick && high / pick.item.perUnit < SHARED_UNIT_MAX_COUNT) return pick.label;
+    for (const item of pick ? [pick.item, ...items] : items) {
+      const step = columnStep(item, low, high);
+      const label = step ? rangeLabel(step.item, low / step.item.perUnit, high / step.item.perUnit) : null;
+      if (label) return label;
+    }
+    return pick ? pick.label : null;
   }
 
   energy.candidates = energyCandidates;
@@ -269,38 +285,35 @@ function createConverters(equivalents) {
    * everyday unit per metric across the whole set, so the rows can be read
    * against each other. Every figure a row shows (a range's two ends, an
    * estimate's "about" point, a floor's least, a measured model's number) is
-   * pooled per metric, and one unit is chosen for the pool the way a single
-   * range picks its unit. A row that counts 1,000 or more of it steps up
-   * to a larger unit of the same thing (seconds → minutes → hours → days of
-   * an LED bulb, drops → teaspoons → glasses of water). When no unit counts
-   * every figure as at least one of the thing, or a row would still count
-   * 1,000 or more, every row shows its technical figure instead (the "≈ N×"
-   * beside each row carries the comparison); `everyday` says which. The
-   * secondary (technical) text is forImpact's. A null impact gives null.
+   * pooled per metric, and one thing is chosen for the pool the way a single
+   * range picks its unit. The whole column then takes one step of that
+   * thing's ladder (seconds → minutes → hours → days of an LED bulb, drops
+   * → teaspoons → glasses of water): the smallest at which every count is
+   * under 1,000 and every low end at least 0.1, and a larger one while every
+   * figure there still counts one or more and the largest counts 100 or
+   * more. So a bigger number always means a bigger footprint. When no step
+   * holds every row, another thing's ladder is tried; when none does, every
+   * row shows its technical figure instead (the "≈ N×" beside each row
+   * carries the comparison); `everyday` says which. The secondary
+   * (technical) text is forImpact's. A null impact gives null.
    * opts.unitFrom: other impacts to take the thing from, instead of the set
-   * itself (a row that would count under one of it reads technical).
+   * itself (the coach keeps the thing it showed while only the effort
+   * changes); a row that can't be read in it reads technical.
    */
   function forImpacts(impacts, opts = {}) {
     const list = Array.isArray(impacts) ? impacts : [];
     const shown = list.map((impact) => (impact ? shownFigures(impact) : null));
     const singles = list.map((impact) => (impact ? forImpact(impact) : null));
     const out = list.map((impact) => (impact ? {} : null));
-    // The thing can come from other impacts (opts.unitFrom): the coach keeps
-    // the one it showed while only the effort or answer length changes. A
-    // row must then count at least one of it, as the pool's rows always do.
-    const from = Array.isArray(opts.unitFrom) ? opts.unitFrom.map((x) => (x ? shownFigures(x) : null)) : shown;
+    const from = Array.isArray(opts.unitFrom) ? opts.unitFrom.map((x) => (x ? shownFigures(x) : null)) : null;
     for (const [key, convert] of Object.entries(METRICS)) {
-      const pick = sharedPick(from, key, convert);
-      const fits = (s) => from === shown ||
-        s[key].values.every((v) => !(v > 0) || v / pick.item.perUnit >= Math.max(1, pick.item.min ?? 1));
-      const labels = shown.map((s) => (s && pick && fits(s) ? inUnit(pick.item, s[key]) : null));
-      // One row that can't be read in the shared thing at a glance puts the
-      // whole column on its technical figures, rather than mixing the two.
-      const everyRow = shown.every((s, i) => !s || labels[i]);
+      const unit = columnUnit(shown, key, convert, from);
       shown.forEach((s, i) => {
         if (!s) return;
         const secondary = singles[i][key].secondary;
-        out[i][key] = { primary: everyRow ? labels[i] : technical(s[key], secondary, convert), secondary, everyday: everyRow };
+        out[i][key] = unit
+          ? { primary: inUnit(unit.item, s[key]), secondary, everyday: true }
+          : { primary: technical(s[key], secondary, convert), secondary, everyday: false };
       });
     }
     return out;
@@ -308,23 +321,46 @@ function createConverters(equivalents) {
 
   const METRICS = { energy, water, carbon };
 
-  // The unit forImpacts gives one metric across a set: chosen from every
-  // figure the rows show, as a single range picks its unit. Null when none
-  // counts every figure as at least one of the thing.
-  function sharedPick(shown, key, convert) {
+  // Every positive figure the rows show for one metric.
+  function pooled(shown, key) {
     const pool = [];
     for (const s of shown) {
       if (!s) continue;
       for (const v of s[key].values) if (v > 0) pool.push(v);
     }
-    return pool.length ? pickRangeItem(Math.min(...pool), Math.max(...pool), convert.candidates()) : null;
+    return pool;
   }
 
-  // Up to this count a figure in the shared unit still reads at a glance.
+  // The unit forImpacts gives one metric across a set, a step of one
+  // thing's ladder ({ item, stepped }), or null when the column reads
+  // technical. The thing is
+  // chosen from `from` (default: the rows themselves) as a single range
+  // picks its unit; without `from`, another thing whose ladder holds every
+  // row is tried when the first one's can't.
+  function columnUnit(shown, key, convert, from = null) {
+    const pool = pooled(shown, key);
+    if (!pool.length) return null;
+    const lo = Math.min(...pool);
+    const hi = Math.max(...pool);
+    const basis = from ? pooled(from, key) : pool;
+    const pick = basis.length ? pickRangeItem(Math.min(...basis), Math.max(...basis), convert.candidates()) : null;
+    const first = pick ? columnStep(pick.item, lo, hi) : null;
+    if (first || from) return first;
+    for (const item of convert.candidates()) {
+      const step = columnStep(item, lo, hi);
+      if (step) return step;
+    }
+    return null;
+  }
+
+  // Up to this count a figure still reads at a glance.
   const SHARED_UNIT_MAX_COUNT = 1000;
+  // A low end may read as a fraction, down to this, once a column steps up
+  // ("0.57–17.5 minutes" beside "42–97 minutes").
+  const STEPPED_LOW_MIN = 0.1;
   // From this count a time or distance steps up to its next unit, while
-  // that still counts at least one: "550,800 seconds of an LED bulb" reads
-  // as "6.4 days of an LED bulb", "708 minutes" as "11.8 hours".
+  // every figure there still counts at least one: "708 minutes" reads as
+  // "11.8 hours", "550,800 seconds of an LED bulb" as "6.4 days".
   const STEP_UP_FROM = 100;
   const LARGER_STEP = { second: [60, 'minute'], minute: [60, 'hour'], hour: [24, 'day'], meter: [1000, 'km'] };
 
@@ -347,45 +383,48 @@ function createConverters(equivalents) {
     };
   }
 
-  // A count (or a low–high pair) in the shared unit, stepped up through
-  // larger units of the same thing once it reaches `from`: while it still
-  // counts 1,000 or more (the low end may then read as a fraction, down to
-  // 0.1: "0.57–17.5 minutes"), and further while it counts 100 or more and
-  // the low end stays at least one ("11.5–784 hours", not "0.48–32.7
-  // days"). Null when it still counts SHARED_UNIT_MAX_COUNT or more: past
-  // that, a number can't be read at a glance, and the caller shows another
-  // figure.
-  function onLadder(item, nLow, nHigh, from) {
-    let cur = { item, lo: nLow, hi: nHigh };
-    if (nHigh >= from) {
-      for (let next = largerUnit(cur.item); next; next = largerUnit(cur.item)) {
-        const lo = cur.lo / next.factor;
-        const must = cur.hi >= SHARED_UNIT_MAX_COUNT && lo >= 0.1;
-        const may = cur.hi >= STEP_UP_FROM && lo >= 1;
-        if (!must && !may) break;
-        cur = { item: next.item, lo, hi: cur.hi / next.factor };
-      }
+  // The step of an item's ladder that reads figures from lo to hi (in the
+  // metric's own unit) at a glance: { item, stepped }, or null. The item
+  // itself must count lo as at least lowMin of it (one, or the item's own
+  // least, as a single range does); a larger step may count a fraction down
+  // to 0.1. The smallest step that keeps every count under 1,000 wins, then
+  // it steps further up while the largest counts 100 or more and every
+  // figure still counts at least one ("11.5–784 hours", not "0.48–32.7
+  // days"; "1.7–9.7 hours", not "101–580 minutes").
+  function columnStep(item, lo, hi, lowMin = Math.max(1, item.min ?? 1)) {
+    if (lo / item.perUnit < lowMin) return null;
+    let cur = item;
+    let stepped = false;
+    let fits = hi / item.perUnit < SHARED_UNIT_MAX_COUNT;
+    for (let next = largerUnit(cur); next; next = largerUnit(cur)) {
+      const nLo = lo / next.item.perUnit;
+      if (fits && !(hi / cur.perUnit >= STEP_UP_FROM && nLo >= 1)) break;
+      if (!fits && nLo < STEPPED_LOW_MIN) return null;
+      cur = next.item;
+      stepped = true;
+      fits = hi / cur.perUnit < SHARED_UNIT_MAX_COUNT;
     }
-    return cur.hi < SHARED_UNIT_MAX_COUNT ? cur : null;
+    return fits ? { item: cur, stepped } : null;
   }
 
-  // A label in the shared unit, stepped up to a larger unit of the same
-  // thing where it has one; null when it still counts 1,000 or more.
-  function steppedLabel(item, n) {
-    const at = onLadder(item, n, n, STEP_UP_FROM);
-    return at ? at.item.label(at.hi) : null;
+  // A label for one amount in a column's unit, stepped up as a column would
+  // be; null when it still counts 1,000 or more, or too little to count.
+  function steppedLabel(unit, amount) {
+    const step = columnStep(unit.item, amount, amount, unit.stepped ? STEPPED_LOW_MIN : undefined);
+    return step ? step.item.label(amount / step.item.perUnit) : null;
   }
 
   /**
    * An amount of one metric ('energy', 'water' or 'carbon') beside a set of
    * impacts shown with forImpacts, such as Compare's saving per 100 queries,
-   * in the same everyday thing the set's rows use for that metric, so it can
-   * be read against them: "6.4 days of an LED bulb" beside rows in seconds
-   * of an LED bulb. From 100 of a time or distance it steps up (seconds,
-   * minutes, hours, days; meters, km) while the next unit counts at least
-   * one. It must count at least one of the thing and under 1,000; when it
-   * can't, or no unit is shared, the amount reads in its own everyday unit,
-   * as energy/water/carbon pick one. sameUnit says which.
+   * in the same everyday thing the set's column uses for that metric, so it
+   * can be read against the rows: "6.4 days of an LED bulb" beside rows in
+   * minutes of an LED bulb. From 100 of a time or distance it steps up
+   * (seconds, minutes, hours, days; meters, km) while the next unit counts
+   * at least one. It must count at least one of the thing (0.1 of a larger
+   * step) and under 1,000; when it can't, or the column reads technical, the
+   * amount reads in its own everyday unit, as energy/water/carbon pick one.
+   * sameUnit says which.
    * @returns {{primary: string, secondary: string, sameUnit: boolean}}
    */
   function inSharedUnit(impacts, metric, amount) {
@@ -393,12 +432,9 @@ function createConverters(equivalents) {
     if (!convert) throw new Error(`inSharedUnit: unknown metric ${metric}`);
     const own = convert(amount);
     const list = Array.isArray(impacts) ? impacts : [];
-    const pick = sharedPick(list.map((impact) => (impact ? shownFigures(impact) : null)), metric, convert);
-    if (pick && amount > 0) {
-      const n = amount / pick.item.perUnit;
-      const label = n >= Math.max(1, pick.item.min ?? 1) ? steppedLabel(pick.item, n) : null;
-      if (label) return { primary: label, secondary: own.secondary, sameUnit: true };
-    }
+    const unit = columnUnit(list.map((impact) => (impact ? shownFigures(impact) : null)), metric, convert);
+    const label = unit && amount > 0 ? steppedLabel(unit, amount) : null;
+    if (label) return { primary: label, secondary: own.secondary, sameUnit: true };
     return { primary: own.primary, secondary: own.secondary, sameUnit: false };
   }
 
@@ -421,24 +457,18 @@ function createConverters(equivalents) {
     return out;
   }
 
-  // A shown figure in the chosen unit: "1.5–141 seconds of a microwave",
+  // A shown figure in the column's unit: "1.5–141 seconds of a microwave",
   // "about 3 seconds of a microwave", "at least 2 seconds of a microwave".
-  // A figure that counts 1,000 or more steps up to a larger unit of the same
-  // thing ("43–97 minutes of an LED bulb" beside rows in seconds); null
-  // when even that can't be read at a glance (the row shows its technical
-  // figure, and its "≈ N×" carries the comparison).
-  function inUnit(chosen, f) {
-    const raw = f.values.map((v) => v / chosen.perUnit);
-    const at = onLadder(chosen, raw[0], raw[raw.length - 1], SHARED_UNIT_MAX_COUNT);
-    if (!at) return null;
-    const item = at.item;
-    const n = [at.lo, at.hi];
+  function inUnit(unit, f) {
+    const n = f.values.map((v) => v / unit.perUnit);
     if (f.kind === 'range') {
-      const label = n[0] === n[1] ? item.label(n[1]) : rangeLabel(item, n[0], n[1]);
+      const lo = n[0];
+      const hi = n[n.length - 1];
+      const label = lo === hi ? unit.label(hi) : rangeLabel(unit, lo, hi);
       if (label) return label;
-      return `between ${item.label(n[0])} and ${item.label(n[1])}`;
+      return `between ${unit.label(lo)} and ${unit.label(hi)}`;
     }
-    const text = item.label(n[0]);
+    const text = unit.label(n[0]);
     if (f.kind === 'floor') return `at least ${text}`;
     if (f.kind === 'about') return about(text);
     return text;

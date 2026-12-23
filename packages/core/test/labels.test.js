@@ -118,21 +118,31 @@ test('a floor reads "at least", with no high end', () => {
   }
 });
 
-test('ranges read in one everyday unit when one fits, and never in fractions of a thing', () => {
+test('ranges read in one everyday unit when one fits, never in a sliver of a thing nor in thousands of it', () => {
   assert.strictEqual(conv.energyRange(8.93, 16.7).primary, '6.9–12.8 minutes of video streaming');
   assert.strictEqual(conv.energyRange(0.05, 0.2).primary, '18–72 seconds of an LED bulb');
-  // Too wide for one unit's comfortable span: still one unit, the largest
-  // whose low end counts at least one, so the two ends can be compared.
-  assert.strictEqual(conv.energyRange(2, 2000).primary, '1.5–1,538 minutes of video streaming');
+  // Too wide for one unit's comfortable span: still one unit, so the two
+  // ends can be compared, taken up a thing's ladder until neither end
+  // counts 1,000 or more (as a Compare column is): "0.2–200 hours of an
+  // LED bulb", not "1.5–1,538 minutes of video streaming".
+  assert.strictEqual(conv.energyRange(2, 2000).primary, '0.2–200 hours of an LED bulb');
+  // "34.2–1,049 seconds of an LED bulb" reads in minutes.
+  assert.strictEqual(conv.energyRange(0.095, 2.91).primary, '0.57–17.5 minutes of an LED bulb');
+  // Where no larger unit holds both ends, the one unit stays.
+  assert.match(conv.waterRange(0.2, 98.8).primary, /^4–1,976 drops of water$/);
   // Ends that read the same are one figure.
   assert.strictEqual(conv.waterRange(7, 7.01).primary, conv.water(7).primary);
-  const awkward = /^0(?:\.\d+)?\s|\b0\.\d+[ –]/;
+  // No zero, and no low end under 0.1 of a thing ("0.05 minutes"); a
+  // fraction of one only on a larger step of a ladder.
+  const awkward = /^0(?:\.\d+)?\s(?!(minute|hour|day|teaspoon|glass|km)s?\b)|(^|\s)0(\.0\d*)?[ –]|\b0\.\d+[ –](?!.*(minutes|hours|days|teaspoons|glasses|km)\b)/;
+  const counts = (text) => (text.match(/\d[\d.,]*/g) || []).map((x) => Number(x.replace(/,/g, '')));
   for (const id of ESTIMATED) {
     for (const [tIn, tOut] of SHAPES) {
       for (const options of [{}, { multiAgent: true }, { reasoningEffort: 'max' }]) {
         const rel = conv.forImpact(at(id, tIn, tOut, options));
         for (const dim of ['energy', 'water', 'carbon']) {
           assert.ok(!awkward.test(rel[dim].primary), `${id} ${tIn}/${tOut} ${dim}: ${rel[dim].primary}`);
+          assert.ok(counts(rel[dim].primary).every((n) => n < 1000), `${id} ${tIn}/${tOut} ${dim}: ${rel[dim].primary}`);
           assert.ok(!/^between /.test(rel[dim].primary), `two units: ${id} ${tIn}/${tOut} ${dim}: ${rel[dim].primary}`);
           assert.ok(!/about (under|less than)/.test(rel[dim].primary), rel[dim].primary);
         }
@@ -245,16 +255,14 @@ test('day totals add up to what their rows add up to', () => {
 });
 
 test('a set of impacts reads in one everyday thing per metric, so the rows compare', () => {
-  // Numbers out, plurals folded, and the steps of one thing's ladder
-  // (seconds, minutes, hours, days of an LED bulb; meters and km of a car;
-  // drops, teaspoons, glasses of water) as one: what is left is the thing.
+  // Numbers out and plurals folded: what is left is the thing and its
+  // scale. "minutes of an LED bulb" and "hours of an LED bulb" are two
+  // units, so a column that mixed them would fail here: there, a bigger
+  // number could mean a smaller footprint.
   const unitOf = (text) => text
     .replace(/^(about|at least) /, '')
     .replace(/ about (?=\d)/, ' ')
     .replace(/\d[\d.,]*(–\d[\d.,]*)?/g, '#')
-    .replace(/# (seconds?|minutes?|hours?|days?) of /, '# [time] of ')
-    .replace(/# (meters?|km)$/, '# [distance]')
-    .replace(/# (drops?|teaspoons?|glass(es)?) of (drinking )?water$/, '# [water]')
     .replace(/(glass|flush)es\b/g, '$1')
     .replace(/(\w)s\b/g, '$1');
   // Every count a row shows reads at a glance: under 1,000.
@@ -308,12 +316,38 @@ test('a set of impacts reads in one everyday thing per metric, so the rows compa
     if (!fellBack.includes(k)) assert.strictEqual(new Set(wide.map((r) => unitOf(r[k].primary))).size, 1, k);
   }
   assert.ok(fellBack.length > 0, 'a span this wide leaves at least one metric technical');
-  // A heavy row beside a light one steps up its own ladder rather than
-  // count thousands: seconds to minutes or hours of an LED bulb, drops to
-  // teaspoons or glasses of water.
+  // A heavy row beside a light one takes the whole column up its ladder
+  // rather than count thousands, or reads technical: seconds to minutes or
+  // hours of an LED bulb, drops to teaspoons or glasses of water, and the
+  // light row in that unit too.
   const heavy = conv.forImpacts([at('small', 100, 300), at('always', 2000, 1500, { reasoningEffort: 'max' })]);
   assert.match(heavy[1].energy.primary, /(minutes|hours) of an LED bulb$|Wh$/, heavy[1].energy.primary);
-  for (const k of ['energy', 'water', 'carbon']) assert.ok(counts(heavy[1][k].primary).every((n) => n < 1000), heavy[1][k].primary);
+  for (const k of ['energy', 'water', 'carbon']) {
+    assert.strictEqual(heavy[0][k].everyday, heavy[1][k].everyday, k);
+    if (!heavy[0][k].everyday) continue;
+    assert.strictEqual(unitOf(heavy[0][k].primary), unitOf(heavy[1][k].primary), `${k}: ${heavy[0][k].primary} | ${heavy[1][k].primary}`);
+    for (const r of heavy) assert.ok(counts(r[k].primary).every((n) => n < 1000 && n >= 0.1), r[k].primary);
+  }
+  // Across the catalog, every pair of models at a short and a long query
+  // gives one unit per column, every count under 1,000 and every low end
+  // at least 0.1: in each column, the bigger number is the bigger footprint.
+  const catalogIds = engine.listModels().map((m) => m.id);
+  for (const [tIn, tOut] of [[100, 300], [2000, 1500]]) {
+    for (let a = 0; a < catalogIds.length; a++) {
+      for (let b = a + 1; b < catalogIds.length; b++) {
+        const pairRows = conv.forImpacts([at(catalogIds[a], tIn, tOut), at(catalogIds[b], tIn, tOut)]);
+        for (const k of ['energy', 'water', 'carbon']) {
+          const cells = pairRows.map((r) => r[k].primary);
+          const label = `${catalogIds[a]} | ${catalogIds[b]} ${k}: ${cells.join(' | ')}`;
+          // A column is everyday or technical (Wh, mL, g) as a whole.
+          assert.strictEqual(pairRows[0][k].everyday, pairRows[1][k].everyday, label);
+          if (!pairRows[0][k].everyday) continue;
+          assert.strictEqual(new Set(cells.map(unitOf)).size, 1, label);
+          for (const c of cells) assert.ok(counts(c).every((n) => n < 1000 && n >= 0.1), c);
+        }
+      }
+    }
+  }
   // Drops and emails count whole at both ends.
   for (const r of conv.forImpacts([at('small', 100, 300), at('adaptive', 100, 300)])) {
     if (/drops? of water$/.test(r.water.primary)) assert.doesNotMatch(r.water.primary, /\d\.\d/, r.water.primary);
@@ -325,8 +359,14 @@ test('a set of impacts reads in one everyday thing per metric, so the rows compa
   const thinksHard = at('always', 100, 300, { reasoningEffort: 'high' });
   const kept = conv.forImpacts([thinksHard], { unitFrom: [plainOne] })[0];
   const alone = conv.forImpacts([plainOne])[0];
+  // The thing stays; its scale may step up as a column's would (minutes
+  // of an LED bulb to hours of an LED bulb).
+  const thingOf = (text) => unitOf(text)
+    .replace(/# (second|minute|hour|day) of /, '# [time] of ')
+    .replace(/# (meter|km)$/, '# [distance]')
+    .replace(/# (drop|teaspoon|glass) of (drinking )?water$/, '# [water]');
   for (const k of ['energy', 'water', 'carbon']) {
-    if (kept[k].everyday) assert.strictEqual(unitOf(kept[k].primary), unitOf(alone[k].primary), `${k}: ${kept[k].primary} vs ${alone[k].primary}`);
+    if (kept[k].everyday) assert.strictEqual(thingOf(kept[k].primary), thingOf(alone[k].primary), `${k}: ${kept[k].primary} vs ${alone[k].primary}`);
     else assert.strictEqual(kept[k].primary, kept[k].secondary, k);
   }
   assert.ok(['energy', 'water', 'carbon'].some((k) => kept[k].everyday), 'at least one metric keeps its thing');
@@ -363,12 +403,21 @@ test('an amount beside a set reads in the same everyday thing as its rows', () =
   // Exact steps: 36,000 seconds of a 10 W LED bulb (100 Wh) is 10 hours;
   // 4.32 MWh-worth of seconds is 18 days.
   const led = [at('small', 100, 300), at('always', 100, 300)];
-  // The rows count an LED bulb's time; a row past 1,000 seconds reads in minutes.
-  assert.match(conv.forImpacts(led)[0].energy.primary, /seconds of an LED bulb$/);
+  // The rows count an LED bulb's time; one row past 1,000 seconds takes
+  // the whole column to minutes, the lighter row's fraction of one included.
+  assert.match(conv.forImpacts(led)[0].energy.primary, /^about 0\.\d+ minutes of an LED bulb$/);
   assert.match(conv.forImpacts(led)[1].energy.primary, /^[\d.]+–[\d.]+ minutes of an LED bulb$/);
   assert.strictEqual(conv.inSharedUnit(led, 'energy', 100).primary, '10 hours of an LED bulb');
   assert.strictEqual(conv.inSharedUnit(led, 'energy', 4320).primary, '18 days of an LED bulb');
-  assert.strictEqual(conv.inSharedUnit(led, 'energy', 0.2).primary, '72 seconds of an LED bulb');
+  assert.strictEqual(conv.inSharedUnit(led, 'energy', 0.2).primary, '1.2 minutes of an LED bulb');
+  // A column that reads technical gives the amount its own everyday unit,
+  // and says it isn't the column's.
+  const apart = [at('open-thinks', 100, 300, { reasoningEffort: 'max' }), at('llama-3.2-1b', 10, 5)];
+  const apartRows = conv.forImpacts(apart);
+  assert.strictEqual(apartRows[0].energy.everyday, false, apartRows[0].energy.primary);
+  const beside = conv.inSharedUnit(apart, 'energy', 50);
+  assert.strictEqual(beside.sameUnit, false);
+  assert.strictEqual(beside.primary, conv.energy(50).primary);
   // No shared unit, or an amount below one of the thing: its own unit.
   const alone = conv.inSharedUnit([], 'energy', 42);
   assert.deepStrictEqual(alone, { ...conv.energy(42), sameUnit: false });
@@ -415,4 +464,12 @@ test('each Compare row against the greenest: a multiplier only where the ranges 
   assert.ok(Math.abs(f[1].ratio - describeImpact(floors[1]).lowWh / describeImpact(floors[0]).highWh) < 1e-9);
   assert.match(f[1].text, /^at least \d[\d.]*× small$/);
   assert.deepStrictEqual(versusGreenest([]), []);
+  // The same estimate twice (a model and its successor with one range):
+  // no row is the greenest, and the other says there is no difference.
+  const twins = [at('always', 100, 300), at('always', 100, 300)];
+  const t = versusGreenest(twins);
+  assert.deepStrictEqual(t[0], { kind: 'tie', ratio: null, ratioText: null, text: '' });
+  assert.strictEqual(t[1].text, 'No clear difference from always');
+  // One row on its own is still the greenest.
+  assert.strictEqual(versusGreenest([twins[0]])[0].kind, 'greenest');
 });

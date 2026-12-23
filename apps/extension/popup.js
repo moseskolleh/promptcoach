@@ -22,6 +22,9 @@
   }
 
   const DEFAULT_SETTINGS = globalThis.EcoPromptDefaults;
+  // Effort labels that read as a level ("High effort"); any other label is
+  // a provider's named mode and reads alone ("Instant", "Expert").
+  const EFFORT_WORDS = new Set(['Minimal', 'Light', 'Low', 'Medium', 'Standard', 'High', 'Extra high', 'Max']);
   const SettingsHelper = globalThis.EcoPromptSettings;
   const Days = globalThis.EcoPromptDays;
   const History = globalThis.EcoPromptHistory;
@@ -39,7 +42,12 @@
     rightSizeKind: null,
     inputTokens: 100,
     outputTokens: 300,
-    compareIds: []
+    compareIds: [],
+    // The effort level the user wants ('' for each model's default), kept
+    // apart from the select: the select shows what the current model makes
+    // of it (core effortFor), so a level one model offers only as its
+    // default, or not at all, still reaches the next model.
+    wantedEffort: ''
   };
 
   const $ = (id) => document.getElementById(id);
@@ -106,7 +114,7 @@
         eco_popup_state: {
           prompt: state.prompt,
           modelId: $('model-select').value,
-          effort: $('effort-select').value,
+          effort: state.wantedEffort,
           compareIds: state.compareIds
         }
       });
@@ -127,6 +135,9 @@
       thinkingOn: effort ? effort !== 'none' : undefined,
       region: state.settings.regionKey,
       embodied: state.settings.includeEmbodied,
+      // A model switch (a tip) carries the wanted level, so the switched
+      // model is priced as picking it leaves it (core greenerModel).
+      carriedEffort: state.wantedEffort || null,
       ...extra
     };
   }
@@ -154,26 +165,37 @@
   // Coach tab
   // --------------------------------------------------------------------------
 
+  // Each model's grade at the effort picking it would leave it on (core
+  // quickGrades: the wanted level where offered, else its default), so the
+  // list's label is the grade the coach then shows.
   function refreshQuickGrades() {
-    state.modelDescs = Core.quickGrades(state.engine, state.models, popupInputs());
+    state.modelDescs = Core.quickGrades(state.engine, state.models, popupInputs({ effort: state.wantedEffort || undefined }));
+  }
+
+  /** Keep a new wanted level; the model list's grades follow it. */
+  function setWantedEffort(level) {
+    state.wantedEffort = level || '';
+    const selected = $('model-select').value;
+    refreshQuickGrades();
+    populateModelSelect();
+    $('model-select').value = selected;
+    populateChecklist();
   }
 
   function populateModelSelect() {
     const select = $('model-select');
     select.textContent = '';
-    const byProvider = new Map();
-    for (const m of state.models) {
-      if (!byProvider.has(m.provider)) byProvider.set(m.provider, []);
-      byProvider.get(m.provider).push(m);
-    }
-    for (const [provider, models] of byProvider) {
+    // Providers A to Z, as every model list orders them.
+    for (const [provider, models] of Core.providerGroups(state.models)) {
       const group = document.createElement('optgroup');
       group.label = provider;
       for (const m of models) {
         const desc = state.modelDescs[m.id];
         const opt = document.createElement('option');
         opt.value = m.id;
-        opt.textContent = `${m.name} · ${desc ? desc.gradeText : '?'}${desc && desc.estimated ? ' · est.' : ''}`;
+        // Name and grades only: every current model is estimated, so
+        // "· est." said nothing and pushed the grade out of view.
+        opt.textContent = `${m.name} · ${desc ? desc.gradeText : '?'}`;
         opt.dataset.grade = desc ? desc.gradeLow : '?';
         group.appendChild(opt);
       }
@@ -191,14 +213,19 @@
    * level the model doesn't offer, or its default, reads as no pick.
    * Returns true when the choice changed.
    */
-  function syncEffortOptions(modelId, wanted = $('effort-select').value) {
+  function syncEffortOptions(modelId, wanted = state.wantedEffort) {
     const select = $('effort-select');
     const before = select.value;
     const model = state.engine.getModel(modelId);
     const options = model ? Core.effortOptions(model) : [];
     const decides = !!(model && model.thinking === 'optional' && !model.defaultEffort);
     const def = options.find((o) => o.isDefault);
-    const text = (o) => (o.level === 'none' ? (o.label === 'Off' ? 'Thinking off' : o.label) : `${o.label} effort`);
+    // "High effort", but a provider's named mode reads alone ("Instant",
+    // "Fast", "Expert", "Thinking"), as on the web's segments.
+    const text = (o) => {
+      if (o.level === 'none') return o.label === 'Off' ? 'Thinking off' : o.label;
+      return EFFORT_WORDS.has(o.label) ? `${o.label} effort` : o.label;
+    };
     select.textContent = '';
     const add = (value, label) => {
       const opt = document.createElement('option');
@@ -218,21 +245,38 @@
 
   function onModelChange() {
     const id = $('model-select').value;
-    const model = state.models.find((m) => m.id === id);
-    // A level the new model doesn't offer falls back to its default; the
-    // quick grades price every model at the choice, so they follow it.
-    if (syncEffortOptions(id)) {
-      refreshQuickGrades();
-      populateModelSelect();
-      $('model-select').value = id;
-      populateChecklist();
-    }
+    // The wanted level where the new model offers it, else its default.
+    // The quick grades already price every model that way.
+    syncEffortOptions(id);
     const desc = state.modelDescs[id];
     setGradeAttrs($('model-grade-dot'), desc);
     $('model-grade-dot').title = desc ? `${desc.gradeLabel} for a typical short query` : '';
-    $('effort-select').classList.toggle('hidden', !(model && model.isReasoning));
+    // A model with one effort (or none) has nothing to choose.
+    $('effort-select').classList.toggle('hidden', Core.effortOptions(state.engine.getModel(id)).length < 2);
     renderCoach();
     saveSession();
+  }
+
+  /**
+   * With an answer from the local solver, the model's estimate is what the
+   * prompt would cost if sent anyway: one line ("If you asked Claude Sonnet
+   * 5.6 instead: most likely about 4.1 Wh (1.5–17.8 Wh)") over the metrics,
+   * folded until opened. Otherwise the metrics show as they are.
+   */
+  function syncAskFold(instant, impact, desc) {
+    const fold = $('popup-ask-fold');
+    const metrics = $('coach-metrics');
+    if (!instant) {
+      fold.classList.add('hidden');
+      metrics.classList.remove('hidden');
+      return;
+    }
+    const figure = !desc.estimated
+      ? desc.whText
+      : desc.floor ? `at least ${Core.formatWh(desc.lowWh)}` : `${desc.likelyText} (${desc.rangeText})`;
+    fold.textContent = `If you asked ${impact.model.name} instead: ${figure}`;
+    fold.classList.remove('hidden');
+    metrics.classList.toggle('hidden', fold.getAttribute('aria-expanded') !== 'true');
   }
 
   let coachTimer = null;
@@ -316,12 +360,23 @@
 
     const desc = Core.describeImpact(impact);
     const badge = $('grade-badge');
-    badge.textContent = desc.gradeText;
-    setGradeAttrs(badge, desc);
-    badge.classList.toggle('is-span', desc.gradeText.length > 1);
-    badge.title = desc.estimated ? desc.gradeLabel : `Eco-score ${impact.grade.score}/100`;
+    if (instant) {
+      // Answered on this device: the grade is 0 Wh's, and the model's
+      // estimate folds under "If you asked … instead", as on the web.
+      const zero = state.engine.gradeFor(0).grade;
+      badge.textContent = zero;
+      setGradeAttrs(badge, { gradeLow: zero, gradeHigh: zero });
+      badge.classList.remove('is-span');
+      badge.title = `Eco-grade ${zero}: 0 Wh, answered on this device`;
+    } else {
+      badge.textContent = desc.gradeText;
+      setGradeAttrs(badge, desc);
+      badge.classList.toggle('is-span', desc.gradeText.length > 1);
+      badge.title = desc.estimated ? desc.gradeLabel : `Eco-score ${impact.grade.score}/100`;
+    }
+    syncAskFold(instant, impact, desc);
     const estChip = $('chip-est');
-    estChip.classList.toggle('hidden', !desc.estimated);
+    estChip.classList.toggle('hidden', !desc.estimated || !!instant);
     estChip.textContent = desc.chipText || '';
     estChip.title = desc.estimated ? desc.noteReason : '';
     $('chip-tokens').textContent = `${analysis.tokens} in`;
@@ -526,12 +581,7 @@
   function populateChecklist() {
     const wrap = $('model-checklist');
     wrap.textContent = '';
-    const byProvider = new Map();
-    for (const m of state.models) {
-      if (!byProvider.has(m.provider)) byProvider.set(m.provider, []);
-      byProvider.get(m.provider).push(m);
-    }
-    for (const [provider, models] of byProvider) {
+    for (const [provider, models] of Core.providerGroups(state.models)) {
       const label = document.createElement('div');
       label.className = 'check-group-label';
       label.textContent = provider;
@@ -645,13 +695,16 @@
     }
     empty.classList.add('hidden');
 
+    // Each model at the effort picking it would leave it on (core
+    // compareOptionsFor), as the coach's model tip prices a switch.
     const comparison = state.engine.compareModels({
       modelIds: state.compareIds,
       inputTokens: state.inputTokens,
       outputTokens: state.outputTokens,
-      options: Core.impactOptions(popupInputs(
-        state.analysis ? { taskMultiplier: state.analysis.energyMultiplier } : {}
-      ))
+      optionsFor: Core.compareOptionsFor(popupInputs({
+        effort: state.wantedEffort || undefined,
+        ...(state.analysis ? { taskMultiplier: state.analysis.energyMultiplier } : {})
+      }))
     });
 
     const { best, worst } = comparison;
@@ -682,7 +735,7 @@
       const desc = Core.describeImpact(impact);
       if (desc.estimated) anyEstimate = true;
       const group = document.createElement('tbody');
-      group.className = 'cmp-model' + (i === 0 ? ' is-best' : '');
+      group.className = 'cmp-model' + (i === 0 && versus[0].kind === 'greenest' ? ' is-best' : '');
 
       const headRow = document.createElement('tr');
       headRow.className = 'cmp-head';
@@ -1153,7 +1206,8 @@
     const modelSelect = $('model-select');
     const wanted = state.engine.migrateModelId(session.modelId || settings.defaultModel).modelId;
     const startModel = state.models.some((m) => m.id === wanted) ? wanted : state.models[0].id;
-    syncEffortOptions(startModel, typeof session.effort === 'string' ? session.effort : (settings.reasoningEffort || ''));
+    state.wantedEffort = typeof session.effort === 'string' ? session.effort : (settings.reasoningEffort || '');
+    syncEffortOptions(startModel);
     refreshQuickGrades();
 
     populateModelSelect();
@@ -1213,12 +1267,14 @@
     });
 
     $('model-select').addEventListener('change', onModelChange);
+    $('popup-ask-fold').addEventListener('click', () => {
+      const fold = $('popup-ask-fold');
+      const open = fold.getAttribute('aria-expanded') !== 'true';
+      fold.setAttribute('aria-expanded', String(open));
+      $('coach-metrics').classList.toggle('hidden', !open);
+    });
     $('effort-select').addEventListener('change', () => {
-      const selected = $('model-select').value;
-      refreshQuickGrades();
-      populateModelSelect();
-      $('model-select').value = selected;
-      populateChecklist();
+      setWantedEffort($('effort-select').value);
       onModelChange();
     });
     $('trim-btn').addEventListener('click', onTrimClick);

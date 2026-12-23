@@ -163,6 +163,9 @@ export interface ImpactOptions {
   multiAgent?: boolean;
   /**
    * The page shows thinking switched on: an optional-thinking model pays the least thinking, like one that always thinks.
+   * Left out with a reasoningEffort given, the switch is unknown: thinking may not run, so the low end is 0. To price
+   * "a picked level means thinking on" (as every shipped surface does), pass thinkingFor(effort), or build the
+   * options with impactOptions, so a pick of the model's default prices as no pick.
    * Left out (unknown) with no reasoningEffort either, an optional model is in its catalog default state:
    * default_effort "none" means off, a thinking level means on; with no default_effort thinking is not assumed.
    */
@@ -383,8 +386,19 @@ export class ImpactEngine {
     options?: ImpactOptions;
   }): TurnEstimate | null;
   gradeFor(energyWh: number): GradeResult;
-  /** Omitting modelIds compares what listModels() would list. */
-  compareModels(request: { modelIds?: string[]; includeReference?: boolean; inputTokens: number; outputTokens: number; options?: ImpactOptions }): Comparison;
+  /**
+   * Omitting modelIds compares what listModels() would list. optionsFor gives
+   * each model its own options (compareOptionsFor: the picked effort where a
+   * model offers it, else its default); else every model gets `options`.
+   */
+  compareModels(request: {
+    modelIds?: string[];
+    includeReference?: boolean;
+    inputTokens: number;
+    outputTokens: number;
+    options?: ImpactOptions;
+    optionsFor?: (model: ModelRecord) => ImpactOptions;
+  }): Comparison;
   /** Totals over impacts, history records, or earlier totals (a day's summary). */
   aggregate(impacts: Array<Impact | HistoryLike | Totals | null | undefined> | null | undefined): Totals;
 }
@@ -635,19 +649,26 @@ export interface Converters {
    */
   forImpact(impact: Impact, times?: number): { energy: Relatable; water: Relatable; carbon: Relatable };
   /**
-   * forImpact for impacts shown side by side (Compare): one everyday thing per
-   * metric across the whole set, chosen from every figure the rows show, so
-   * the rows compare; a row counting 1,000 or more steps up to a larger unit
-   * of the same thing (seconds → minutes → hours of an LED bulb). A metric no
-   * unit fits shows its technical figure on every row (everyday: false). A
-   * null impact gives null.
+   * forImpact for impacts shown side by side (Compare): one everyday unit per
+   * metric across the whole set, so a bigger number always means a bigger
+   * footprint. The thing is chosen from every figure the rows show; the whole
+   * column then takes one step of its ladder (seconds → minutes → hours of an
+   * LED bulb, drops → teaspoons → glasses of water) at which every count is
+   * under 1,000 and every low end at least 0.1. A metric no unit fits shows
+   * its technical figure on every row (everyday: false). A null impact gives
+   * null. opts.unitFrom: other impacts to take the thing from instead (the
+   * coach keeps the thing it showed while only the effort changes).
    */
-  forImpacts(impacts: Array<Impact | null>): Array<{ energy: Relatable & { everyday: boolean }; water: Relatable & { everyday: boolean }; carbon: Relatable & { everyday: boolean } } | null>;
+  forImpacts(
+    impacts: Array<Impact | null>,
+    opts?: { unitFrom?: Array<Impact | null> }
+  ): Array<{ energy: Relatable & { everyday: boolean }; water: Relatable & { everyday: boolean }; carbon: Relatable & { everyday: boolean } } | null>;
   /**
    * An amount of one metric beside a forImpacts set (Compare's saving per 100
-   * queries): in the same everyday thing as the set's rows, a time or distance
-   * stepped up to a larger unit from 100 ("6.4 days of an LED bulb"), when it
-   * counts 1 to 999 of it; else in its own everyday unit. sameUnit says which.
+   * queries): in the column's everyday unit, a time or distance stepped up to
+   * a larger unit from 100 ("6.4 days of an LED bulb"), when it counts under
+   * 1,000 of it; else, or when the column reads technical, in its own
+   * everyday unit. sameUnit says which.
    */
   inSharedUnit(impacts: Array<Impact | null>, metric: 'energy' | 'water' | 'carbon', amount: number): Relatable & { sameUnit: boolean };
   /** "Your 142 queries this week used …"; with { team: true }, "Your team's 480 queries used …". */
@@ -791,10 +812,21 @@ export interface QueryInputs {
   region?: string | null;
   /** False leaves out the embodied uplift. */
   embodied?: boolean;
+  /**
+   * The level a model switch carries to the new model (greenerModel), when a
+   * surface keeps a wanted level apart from the model's own; by default
+   * effortFor(current model, effort). Null carries nothing (its default).
+   */
+  carriedEffort?: string | null;
 }
 /** The one effort rule: thinkingOn as said, else on for a picked thinking level and off for none, else unknown. */
 export function thinkingFor(effort: ReasoningEffort | string | null | undefined, thinkingOn?: boolean | null): boolean | undefined;
 export function impactOptions(inputs?: QueryInputs): ImpactOptions;
+/**
+ * compareModels' optionsFor: each model priced at the effort picking it would
+ * leave it on (effortFor), the picked level where offered, else its default.
+ */
+export function compareOptionsFor(inputs?: QueryInputs): (model: ModelRecord) => ImpactOptions;
 /** The estimateImpact request for a surface's inputs: the same inputs give the same number everywhere. */
 export function impactRequest(inputs: QueryInputs & { modelId: string; inTokens: number; outTokens: number }): ImpactRequest;
 
@@ -876,6 +908,12 @@ export interface ImpactExplanation {
 /** A model's reasoning-effort choices in its provider's words, cheapest first. */
 export interface EffortOption { level: string; label: string; isDefault: boolean }
 export function effortOptions(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined): EffortOption[];
+/** Two provider names in the order every model list uses: A to Z, case ignored. */
+export function compareProviders(a: string, b: string): number;
+/** Models grouped by provider, providers A to Z (case ignored), each group in catalog order. */
+export function providerGroups<T extends { provider: string }>(models: T[]): Array<[string, T[]]>;
+/** Why a level can't be priced on a model (it isn't offered), or null when it can. */
+export function effortProblem(model: { name: string; isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string | null | undefined): string | null;
 /** The effort a model keeps when a level picked elsewhere carries over: the level if offered and not its default, else null. */
 export function effortFor(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string | null | undefined): string | null;
 /** The coach's tips with actions, savings on this prompt and priorities, largest saving first. */
@@ -895,6 +933,23 @@ export interface CoachTipRow {
  * tips from the actual energy split when hidden thinking outweighs the visible answer.
  */
 export function coachTips(analysis: unknown, ctx: Record<string, unknown> & { engine: ImpactEngine; outputPinned?: boolean }, text: string): CoachTipRow[];
+/** A coachTips row as plain data (MCP coach_prompt, the CLI's --json). */
+export interface CoachTipData {
+  kind: string;
+  title: string;
+  description: string;
+  savingPercent: number;
+  computed: boolean;
+  impact: string | null;
+  priority: string;
+  minor: boolean;
+  action:
+    | { kind: 'text'; label: string; rewrittenPrompt: string | null }
+    | { kind: 'model'; label: string; modelId: string; modelName: string }
+    | { kind: 'effort'; label: string; effort: string; effortLabel: string }
+    | null;
+}
+export function coachTipsData(rows: CoachTipRow[], text: string): CoachTipData[];
 /** The prompt needs no model: this device answers it, or a tip points to another app. */
 export function needsNoModel(analysis: unknown): boolean;
 export const TIP_PRIORITY_BANDS: ReadonlyArray<{ priority: 'high' | 'medium' | 'low'; minPercent: number }>;

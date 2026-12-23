@@ -171,6 +171,77 @@ test("one effort rule on every path: picking a model's default level prices like
   assert.ok(checked >= 3, `${checked} optional models with a default`);
 });
 
+test('MCP coach_prompt and the CLI --json give the coach\'s tips, with the savings every surface shows', () => {
+  const cli = require('../bin/ecoprompt.js');
+  const { createMcpHandler } = require('../../mcp/src/server.js');
+  const mcp = createMcpHandler();
+  const prompt = 'Please could you kindly explain what a black hole is? Thank you so much!';
+  const analysis = core.analyzePrompt(prompt);
+  const rows = core.coachTips(analysis, {
+    engine, modelId: 'claude-opus-5-6', inTokens: analysis.tokens, outTokens: analysis.outputEstimate.estimated,
+    taskMultiplier: analysis.energyMultiplier
+  }, prompt);
+  const want = core.coachTipsData(rows, prompt);
+  assert.ok(want.length >= 3);
+  assert.deepStrictEqual(mcp.callTool('coach_prompt', { prompt, modelId: 'claude-opus-5-6' }).tips, want);
+  const json = JSON.parse(cli.runCli([prompt, '--model', 'claude-opus-5-6', '--json']).output);
+  assert.deepStrictEqual(json.tips, want);
+  assert.strictEqual(json.analysis.tips, undefined, "the analyzer's fixed priors are left out");
+  // The text output lists the same tips, in the same order.
+  const text = cli.runCli([prompt, '--model', 'claude-opus-5-6']).output;
+  const listed = [...text.matchAll(/^  • ([^:]+):/gm)].map((m) => m[1]).filter((t) => want.some((w) => w.title === t));
+  assert.deepStrictEqual(listed, want.slice(0, 3).map((w) => w.title));
+  // Each action says what it would do.
+  for (const w of want) {
+    if (!w.action) continue;
+    if (w.action.kind === 'text') assert.ok(w.action.rewrittenPrompt && w.action.rewrittenPrompt !== prompt, w.title);
+    if (w.action.kind === 'model') assert.ok(engine.getModel(w.action.modelId), w.title);
+    if (w.action.kind === 'effort') assert.ok(core.effortLevel(w.action.effort), w.title);
+  }
+});
+
+test('MCP and the CLI refuse an effort the model does not offer, naming the ones it does', () => {
+  const cli = require('../bin/ecoprompt.js');
+  const { createMcpHandler } = require('../../mcp/src/server.js');
+  const mcp = createMcpHandler();
+  const fable = engine.getModel('claude-fable-5-2');
+  // Claude Fable 5.2 can't switch thinking off: "none" is refused, not
+  // priced as thinking-off (which neither the web nor the popup shows).
+  const problem = core.effortProblem(fable, 'none');
+  assert.match(problem, /^Claude Fable 5\.2 has no reasoning effort "none"; it offers .*high \(High, default\)/);
+  assert.throws(() => mcp.callTool('estimate_footprint', { modelId: fable.id, inputTokens: 100, outputTokens: 300, reasoningEffort: 'none' }), /has no reasoning effort "none"/);
+  assert.throws(() => mcp.callTool('coach_prompt', { prompt: 'Explain tides', modelId: fable.id, reasoningEffort: 'none' }), /has no reasoning effort "none"/);
+  assert.throws(() => mcp.callTool('explain_number', { modelId: fable.id, reasoningEffort: 'none' }), /has no reasoning effort "none"/);
+  const res = cli.runCli(['Explain tides', '--model', fable.id, '--effort', 'none']);
+  assert.strictEqual(res.code, 1);
+  assert.match(res.output, /has no reasoning effort "none"/);
+  assert.strictEqual(cli.runCli(['Explain tides', '--effort', 'turbo']).code, 1);
+  // Every level a model offers is priced as asked, aliases included.
+  for (const m of engine.listModels()) {
+    const model = engine.getModel(m.id);
+    for (const o of core.effortOptions(model)) assert.strictEqual(core.effortProblem(model, o.level), null, `${m.id} ${o.level}`);
+  }
+  assert.strictEqual(core.effortProblem(engine.getModel('gpt-6.2-sol'), 'medium'), null);
+  assert.strictEqual(core.effortProblem(fable, null), null);
+  // compare_models takes any level: each model at it where offered, else its default.
+  const cmp = mcp.callTool('compare_models', { inputTokens: 100, outputTokens: 300, modelIds: [fable.id, 'gpt-6.2-sol'], reasoningEffort: 'none' });
+  const fableRow = cmp.results.find((r) => r.modelId === fable.id);
+  assert.strictEqual(fableRow.whText, core.describeImpact(engine.estimateImpact(core.impactRequest({ modelId: fable.id, inTokens: 100, outTokens: 300 }))).whText);
+});
+
+test('every model list orders providers A to Z, case ignored, each in catalog order', () => {
+  const models = engine.listModels();
+  const groups = core.providerGroups(models);
+  const names = groups.map(([p]) => p);
+  assert.deepStrictEqual(names, [...new Set(models.map((m) => m.provider))].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())));
+  // "xAI" sits among the X's, not after "Z.ai".
+  assert.ok(names.indexOf('xAI') < names.indexOf('Z.ai'), names.join(', '));
+  for (const [provider, list] of groups) {
+    assert.deepStrictEqual(list.map((m) => m.id), models.filter((m) => m.provider === provider).map((m) => m.id));
+  }
+  assert.deepStrictEqual(core.providerGroups([]), []);
+});
+
 test('effortFor: a level carries over only where the model offers it, and its default reads as no pick', () => {
   for (const m of engine.listModels({ includeReference: true })) {
     const model = engine.getModel(m.id);
@@ -208,16 +279,59 @@ test('a model switch is priced at the effort it leaves the new model on', () => 
   assert.deepStrictEqual(core.greenerModel(engine, { ...sol, effort: 'none' }), core.greenerModel(engine, sol));
 });
 
-test('quick grades are each model at the quick query, with the surface inputs', () => {
+test("Compare prices each model at the effort it offers, as the coach's model tip does", () => {
+  // Opus 5.6 at Max with the Roman Empire essay: the tip's suggested model
+  // and the Compare row for it are the same estimate, so their saving agrees.
+  const analysis = core.analyzePrompt(PROMPT);
+  let checked = 0;
+  for (const modelId of ['claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-5-6', 'gpt-6.3-astra']) {
+    for (const effort of core.effortOptions(engine.getModel(modelId)).map((o) => o.level)) {
+      const inputs = {
+        modelId, inTokens: analysis.tokens, outTokens: analysis.outputEstimate.estimated,
+        taskMultiplier: analysis.energyMultiplier, ...{ effort: core.effortFor(engine.getModel(modelId), effort) || undefined }
+      };
+      inputs.thinkingOn = inputs.effort ? inputs.effort !== 'none' : undefined;
+      const greener = core.greenerModel(engine, inputs);
+      if (!greener) continue;
+      const cmp = engine.compareModels({
+        modelIds: [modelId, greener.model.id],
+        inputTokens: inputs.inTokens,
+        outputTokens: inputs.outTokens,
+        optionsFor: core.compareOptionsFor(inputs)
+      });
+      const row = (id) => cmp.results.find((r) => r.model.id === id);
+      assert.deepStrictEqual(core.savingClaim(row(greener.model.id), row(modelId)), greener.claim, `${modelId} ${effort} → ${greener.model.id}`);
+      // The coach's own row is the coach's own estimate.
+      assert.deepStrictEqual(row(modelId).energy, engine.estimateImpact(core.impactRequest(inputs)).energy, `${modelId} ${effort}`);
+      checked += 1;
+    }
+  }
+  assert.ok(checked >= 8, `${checked} tips checked`);
+  // A level a model doesn't offer prices it at its own default.
+  const gemma = engine.getModel('gemma-4-26b-a4b');
+  const atMax = core.compareOptionsFor({ effort: 'max' })(gemma);
+  assert.strictEqual(atMax.reasoningEffort, core.effortFor(gemma, 'max') || undefined);
+  assert.deepStrictEqual(
+    engine.estimateImpact({ modelId: gemma.id, inputTokens: 100, outputTokens: 300, options: atMax }).energy,
+    engine.estimateImpact(core.impactRequest({ modelId: gemma.id, inTokens: 100, outTokens: 300 })).energy
+  );
+});
+
+test('quick grades are each model at the quick query, at the effort picking it would leave it on', () => {
   const models = engine.listModels();
-  const grades = core.quickGrades(engine, models, { effort: 'low' });
-  assert.deepStrictEqual(Object.keys(grades), models.map((m) => m.id));
-  for (const m of models) {
-    // A picked thinking level switches thinking on (the one effort rule).
-    const impact = engine.estimateImpact({
-      modelId: m.id, inputTokens: 100, outputTokens: 300, options: { reasoningEffort: 'low', thinkingOn: true }
-    });
-    assert.deepStrictEqual(grades[m.id], core.describeImpact(impact), m.id);
+  for (const level of ['none', 'low', 'xhigh', 'max']) {
+    const grades = core.quickGrades(engine, models, { effort: level });
+    assert.deepStrictEqual(Object.keys(grades), models.map((m) => m.id));
+    for (const m of models) {
+      // The level where the model offers it (a picked thinking level
+      // switches thinking on), else the model's own default: what the
+      // popup leaves the model on when it is picked.
+      const kept = core.effortFor(engine.getModel(m.id), level);
+      const impact = engine.estimateImpact(kept
+        ? { modelId: m.id, inputTokens: 100, outputTokens: 300, options: { reasoningEffort: kept, thinkingOn: kept !== 'none' } }
+        : { modelId: m.id, inputTokens: 100, outputTokens: 300 });
+      assert.deepStrictEqual(grades[m.id], core.describeImpact(impact), `${m.id} ${level}`);
+    }
   }
   assert.strictEqual(core.quickGrades(engine, [{ id: 'no-such-model' }])['no-such-model'], null);
 });

@@ -890,7 +890,10 @@ class ImpactEngine {
    *        switched on (ChatGPT's Medium … Extra High): a model whose thinking
    *        is optional then pays the least thinking, like one that always
    *        thinks. Adaptive models still decide for themselves. Left out
-   *        (unknown) with no effort given either, an optional model is in its
+   *        with an effort given, the switch is unknown: thinking may not run,
+   *        and the low end is 0. To price "a picked level means thinking
+   *        on", pass thinkingOn from core thinkingFor (impactOptions does).
+   *        Left out with no effort given either, an optional model is in its
    *        catalog default state: default_effort "none" means off, a thinking
    *        level means on; without a default_effort thinking is not assumed.
    * @param {string} [q.options.regionKey]   override grid for carbon only
@@ -912,11 +915,14 @@ class ImpactEngine {
     // benchmark condition — and says which in factors.reasoningEffort.
     const explicitEffort = effortLevel(options.reasoningEffort);
     const effortKey = explicitEffort || model.defaultEffort || 'standard';
-    // Whether a thinking switch is on. Said outright, or implied by the
-    // effort picked (the caller's rule). Neither said nor picked: the
-    // model's own default state, so "no choice" and an explicit pick of the
-    // default level price the same. A model with no documented default is
-    // not assumed to think.
+    // Whether a thinking switch is on. Said outright, it stands. An effort
+    // picked with the switch unsaid leaves it unknown: thinking may or may
+    // not run, so the low end is 0 ("Why this number?" says so). Surfaces
+    // that mean "a picked level switches thinking on" say so themselves
+    // through core thinkingFor / impactOptions, which every shipped surface
+    // uses. Neither said nor picked: the model's own default state, so "no
+    // choice" and a pick of the default level through impactOptions price
+    // the same. A model with no documented default is not assumed to think.
     const thinkingOn = typeof options.thinkingOn === 'boolean' || explicitEffort
       ? options.thinkingOn === true
       : model.thinking === 'optional' && !!model.defaultEffort && model.defaultEffort !== 'none';
@@ -1169,9 +1175,12 @@ class ImpactEngine {
 
   /**
    * Compare models on the same query. Returns results sorted most-efficient
-   * first, with potential savings vs the worst option.
+   * first, with potential savings vs the worst option. optionsFor(model),
+   * when given, gives each model its own options (Compare prices each at
+   * the effort it offers: core compareOptionsFor); else every model gets
+   * `options`.
    */
-  compareModels({ modelIds, includeReference = false, inputTokens, outputTokens, options = {} }) {
+  compareModels({ modelIds, includeReference = false, inputTokens, outputTokens, options = {}, optionsFor = null }) {
     // Omitting modelIds means "every model listModels() would list"; an
     // explicit empty list means none.
     const ids = [...new Set(Array.isArray(modelIds)
@@ -1179,7 +1188,8 @@ class ImpactEngine {
       : this.listModels({ includeReference }).map((m) => m.id))];
     const results = [];
     for (const id of ids) {
-      const impact = this.estimateImpact({ modelId: id, inputTokens, outputTokens, options });
+      const own = typeof optionsFor === 'function' && this.getModel(id) ? optionsFor(this.getModel(id)) : options;
+      const impact = this.estimateImpact({ modelId: id, inputTokens, outputTokens, options: own });
       if (impact) results.push(impact);
     }
     results.sort((a, b) => a.energy.wh - b.energy.wh);
