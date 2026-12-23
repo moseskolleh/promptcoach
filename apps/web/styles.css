@@ -3276,18 +3276,25 @@ button.grade-badge {
   color: var(--text-secondary);
 }
 
-/* The 90th-percentile label sits under the track, so it can't collide with
-   the median's on a narrow screen. */
+/* Both labels sit above the track, pointing away from each other: the
+   median's ends at its tick, the 90th percentile's starts at its tick. So
+   they can't collide with each other on a narrow screen, nor with the axis
+   numbers under the track. */
+.measured-tick:not(.measured-tick-p90) .measured-tick-label {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
 .measured-tick-p90 .measured-tick-label {
-  bottom: auto;
-  top: 100%;
-  padding: 2px 0 0;
+  left: 0;
+  transform: none;
 }
 
 .measured-axis {
   display: flex;
   justify-content: space-between;
-  margin-top: 20px;
+  margin-top: 10px;
   font-family: var(--font-mono);
   font-size: 0.66rem;
   color: var(--text-dim);
