@@ -273,7 +273,10 @@
    * greener model the coach's tip would offer for this prompt (core
    * greenerModel), or else the lowest-energy model likely below it; and one
    * frontier peer, the large model from another provider whose short-query
-   * estimate sits closest to the coach model's.
+   * estimate sits closest to the coach model's. The peer is a well-known
+   * frontier model (priced by tier, as the big closed labs' are) where one
+   * fits, and never one whose range spans three grades or more, which would
+   * only overlap everything and let the first banner claim nothing.
    */
   function defaultCompareIds() {
     const coachId = state.modelId;
@@ -291,8 +294,14 @@
     const alt = greener
       ? greener.model
       : modelsByShortQuery((m) => m.sizeClass !== 'Nano' && m.id !== coachId).find((m) => likely(m.id) < coachWh);
-    const peer = state.engine.listModels()
+    const peers = state.engine.listModels()
       .filter((m) => m.sizeClass === 'Large' && m.id !== coachId && m.provider !== coach.provider && (!alt || m.id !== alt.id))
+      .filter((m) => describeImpact(shortQueryImpact(m.id)).gradeSpan.length < 3);
+    const byTier = peers.filter((m) => {
+      const record = state.engine.getModel(m.id);
+      return !record.estimate || record.estimate.method === 'tier';
+    });
+    const peer = (byTier.length ? byTier : peers)
       .map((m) => ({ m, gap: Math.abs(Math.log(likely(m.id) / coachWh)) }))
       .sort((a, b) => a.gap - b.gap || (alt && a.m.provider === alt.provider) - (alt && b.m.provider === alt.provider))[0];
     const ids = [...new Set([coachId, alt && alt.id, peer && peer.m.id].filter(Boolean))];
