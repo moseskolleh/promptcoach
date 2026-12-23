@@ -354,7 +354,81 @@
         }
       }
     },
+    "claude-opus-5-6": {
+      "coefficients": {
+        "eIn": 0.00012059829059829047,
+        "eOut": 0.0015484615384615398,
+        "eFixed": 0.102905982905979,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "tier",
+        "band": null,
+        "members": [
+          "gpt-5",
+          "gpt-4o",
+          "claude-4.5-sonnet",
+          "claude-3.7-sonnet",
+          "gemini-2.5-pro",
+          "mistral-large",
+          "deepseek-v3",
+          "grok-3"
+        ],
+        "inputs": {
+          "tier": "frontier",
+          "members": [
+            "gpt-5",
+            "gpt-4o",
+            "claude-4.5-sonnet",
+            "claude-3.7-sonnet",
+            "gemini-2.5-pro",
+            "mistral-large",
+            "deepseek-v3",
+            "grok-3"
+          ]
+        }
+      }
+    },
     "claude-sonnet-5-5": {
+      "coefficients": {
+        "eIn": 0.00012059829059829047,
+        "eOut": 0.0015484615384615398,
+        "eFixed": 0.102905982905979,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "tier",
+        "band": null,
+        "members": [
+          "gpt-5",
+          "gpt-4o",
+          "claude-4.5-sonnet",
+          "claude-3.7-sonnet",
+          "gemini-2.5-pro",
+          "mistral-large",
+          "deepseek-v3",
+          "grok-3"
+        ],
+        "inputs": {
+          "tier": "frontier",
+          "members": [
+            "gpt-5",
+            "gpt-4o",
+            "claude-4.5-sonnet",
+            "claude-3.7-sonnet",
+            "gemini-2.5-pro",
+            "mistral-large",
+            "deepseek-v3",
+            "grok-3"
+          ]
+        }
+      }
+    },
+    "claude-sonnet-5-6": {
       "coefficients": {
         "eIn": 0.00012059829059829047,
         "eOut": 0.0015484615384615398,
@@ -427,6 +501,80 @@
       }
     },
     "gpt-6-astra": {
+      "coefficients": {
+        "eIn": 0.00012059829059829047,
+        "eOut": 0.0015484615384615398,
+        "eFixed": 0.102905982905979,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "tier",
+        "band": null,
+        "members": [
+          "gpt-5",
+          "gpt-4o",
+          "claude-4.5-sonnet",
+          "claude-3.7-sonnet",
+          "gemini-2.5-pro",
+          "mistral-large",
+          "deepseek-v3",
+          "grok-3"
+        ],
+        "inputs": {
+          "tier": "frontier",
+          "members": [
+            "gpt-5",
+            "gpt-4o",
+            "claude-4.5-sonnet",
+            "claude-3.7-sonnet",
+            "gemini-2.5-pro",
+            "mistral-large",
+            "deepseek-v3",
+            "grok-3"
+          ]
+        }
+      }
+    },
+    "gpt-6.3-astra": {
+      "coefficients": {
+        "eIn": 0.00012059829059829047,
+        "eOut": 0.0015484615384615398,
+        "eFixed": 0.102905982905979,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "tier",
+        "band": null,
+        "members": [
+          "gpt-5",
+          "gpt-4o",
+          "claude-4.5-sonnet",
+          "claude-3.7-sonnet",
+          "gemini-2.5-pro",
+          "mistral-large",
+          "deepseek-v3",
+          "grok-3"
+        ],
+        "inputs": {
+          "tier": "frontier",
+          "members": [
+            "gpt-5",
+            "gpt-4o",
+            "claude-4.5-sonnet",
+            "claude-3.7-sonnet",
+            "gemini-2.5-pro",
+            "mistral-large",
+            "deepseek-v3",
+            "grok-3"
+          ]
+        }
+      }
+    },
+    "gpt-6.2-astra": {
       "coefficients": {
         "eIn": 0.00012059829059829047,
         "eOut": 0.0015484615384615398,
@@ -1201,6 +1349,41 @@
       }
     },
     "gemini-4-hydrogen": {
+      "coefficients": {
+        "eIn": 0.0000185470085470085,
+        "eOut": 0.00037615384615384664,
+        "eFixed": 0.030299145299145035,
+        "relStd": 0
+      },
+      "benchMaxInput": 10000,
+      "benchMaxOutput": 1500,
+      "estimate": {
+        "method": "tier",
+        "band": null,
+        "members": [
+          "gpt-4o-mini",
+          "gpt-4.1-nano",
+          "claude-4.5-haiku",
+          "gemini-2.5-flash",
+          "gemini-2.0-flash",
+          "mistral-small",
+          "llama-4-scout"
+        ],
+        "inputs": {
+          "tier": "small",
+          "members": [
+            "gpt-4o-mini",
+            "gpt-4.1-nano",
+            "claude-4.5-haiku",
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "mistral-small",
+            "llama-4-scout"
+          ]
+        }
+      }
+    },
+    "gemini-helium": {
       "coefficients": {
         "eIn": 0.0000185470085470085,
         "eOut": 0.00037615384615384664,

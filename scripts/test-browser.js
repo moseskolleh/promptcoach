@@ -696,10 +696,10 @@ async function main() {
         assert.match(dialSent.userBubble, /≤100 words/);
         assert.strictEqual(dialSent.row.flags && dialSent.row.flags.budgetDial, 'brief');
 
-        // Step 31: Unknown newer generation in model picker ("Opus 5.6") -> shows "≥" floor grade!
+        // Step 31: Unknown newer generation in model picker ("Opus 5.7"; the catalog's newest Opus is 5.6) -> shows "≥" floor grade!
         await claude.evalJs(`(() => {
           const picker = document.querySelector('[data-testid="model-selector-dropdown"]');
-          picker.textContent = 'Opus 5.6';
+          picker.textContent = 'Opus 5.7';
           const c = document.querySelector('[data-demo-composer]');
           c.textContent = 'Summarize the Industrial Revolution.';
           c.dispatchEvent(new Event('input', { bubbles: true }));
@@ -756,8 +756,11 @@ async function main() {
           pauseBtn.click();
           const afterPaused = pauseBtn.getAttribute('aria-pressed');
           const rg = document.getElementById('reasoning-control');
+          const order = [...rg.querySelectorAll('[data-effort]')].map((b) => b.dataset.effort);
+          const before = rg.querySelector('[aria-checked="true"]').dataset.effort;
           rg.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
           const activeEffort = rg.querySelector('[aria-checked="true"]').dataset.effort;
+          const expectedEffort = order[(order.indexOf(before) + 1) % order.length];
           const canvas = document.createElement('canvas');
           const pngUrl = window.EcoPromptCore.drawRecapCard(canvas, {
             title: 'E2E Recap Test',
@@ -765,11 +768,13 @@ async function main() {
             energyPrimary: '1 phone charge',
             energySecondary: '15.0 Wh'
           });
-          return { skipHref, beforePaused, afterPaused, activeEffort, pngPrefix: pngUrl.slice(0, 22) };
+          return { skipHref, beforePaused, afterPaused, activeEffort, expectedEffort, pngPrefix: pngUrl.slice(0, 22) };
         })()`);
         assert.strictEqual(a11yAndPng.skipHref, '#coach');
         assert.notStrictEqual(a11yAndPng.beforePaused, a11yAndPng.afterPaused);
-        assert.strictEqual(a11yAndPng.activeEffort, 'high');
+        // ArrowRight moves to the next effort after the default, in the provider's order.
+        assert.strictEqual(a11yAndPng.activeEffort, a11yAndPng.expectedEffort);
+        assert.notStrictEqual(a11yAndPng.expectedEffort, undefined);
         assert.strictEqual(a11yAndPng.pngPrefix, 'data:image/png;base64,');
 
         await page.evalJs(`(() => {
@@ -793,7 +798,7 @@ async function main() {
           const whyMeasured = document.getElementById('why-measured').textContent;
           const carbon = document.getElementById('carbon-detail').textContent;
           const sel = document.getElementById('model-select');
-          sel.value = 'claude-sonnet-5-5';
+          sel.value = 'claude-sonnet-5-6';
           sel.dispatchEvent(new Event('change', { bubbles: true }));
           const hiddenForClaude = card.classList.contains('hidden');
           return { shown, headline, band, p90Shown, whyMeasured, carbon, hiddenForClaude };
@@ -892,11 +897,13 @@ async function main() {
       }
 
       // Step 39: Static EU-style SVG eco-label renders cleanly.
+      // A superseded model's published label keeps its URL and shows its
+      // successor (Claude Sonnet 5.5 -> 5.6, 2026-12-21).
       const svgPage = await browser.newPage(`http://127.0.0.1:${port}/labels/claude-sonnet-5-5.svg`);
       try {
         const svgText = await svgPage.evalJs('document.documentElement.textContent');
         assert.match(svgText, /ECOPROMPT · AI ENERGY LABEL/);
-        assert.match(svgText, /Claude Sonnet 5\.5/);
+        assert.match(svgText, /Claude Sonnet 5\.6/);
       } finally {
         await svgPage.close();
       }

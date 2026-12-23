@@ -221,7 +221,7 @@ function effortLevel(key) {
 // What each provider's own app calls its effort settings, mapped onto
 // EFFORT_LEVELS, cheapest first. A label may also run several agents at once
 // (Grok Heavy), which makes the estimate a floor; a label that switches the
-// model (ChatGPT Pro runs on GPT-6 Astra) is detection's job (PLAN.md
+// model (ChatGPT's Pro runs on GPT-6.3 Astra) is detection's job (PLAN.md
 // Step 6), so it is not listed here. Sources: METHODOLOGY §2.5.7.
 const EFFORT_VOCABULARIES = Object.freeze({
   anthropic: {
@@ -230,9 +230,14 @@ const EFFORT_VOCABULARIES = Object.freeze({
     labels: { low: 'low', medium: 'standard', high: 'high', 'extra high': 'xhigh', max: 'max' }
   },
   openai: {
-    status: 'search-only',
-    appDefault: null,
-    labels: { instant: 'none', medium: 'standard', high: 'high', 'extra high': 'xhigh' }
+    // ChatGPT's combined slider (2026-12-14) "starts with Instant"; Astra
+    // runs from Light (Codex: low) to Max (help.openai.com, fetched 2026-12-23).
+    status: 'fetched',
+    appDefault: 'none',
+    // Pro on the combined slider is GPT-6.3 Astra "at its highest reasoning
+    // level", which can "split work among agents" (Codex: Ultra); detection
+    // also switches the model.
+    labels: { instant: 'none', light: 'low', medium: 'standard', high: 'high', 'extra high': 'xhigh', max: 'max', pro: { level: 'max', multiAgent: true } }
   },
   google: {
     status: 'search-only',
@@ -1366,10 +1371,13 @@ const HOST_DEFAULTS = {
   // paid default.
   'chatgpt.com': 'gpt-6.2-sol',
   'chat.openai.com': 'gpt-6.2-sol',
-  'claude.ai': 'claude-sonnet-5-5',
-  // Hydrogen is the Gemini 4 model every user reaches, free users through
-  // auto model selection; the app's own default label could not be read.
-  'gemini.google.com': 'gemini-4-hydrogen',
+  // Sonnet 5.6 is the Free plan's default (Anthropic, 2026-12-21); no page
+  // names the paid plans' default, so the free default stands for both.
+  'claude.ai': 'claude-sonnet-5-6',
+  // Helium succeeds Hydrogen (2026-12-18) and is in the Gemini app "for all
+  // users", free users through auto model selection; the app's own default
+  // label could not be read.
+  'gemini.google.com': 'gemini-helium',
   'copilot.microsoft.com': 'gpt-6-sol',
   // Le Chat is now Vibe, on the same host. Medium 3.5, its last documented
   // default, was deprecated on 2026-10-31 in favour of Large 4, which Vibe's
@@ -1381,7 +1389,9 @@ const HOST_DEFAULTS = {
   'meta.ai': 'muse-spark-1.3',
   // Perplexity's default is its own Sonar model, which has no entry.
   'perplexity.ai': null,
-  'poe.com': 'claude-sonnet-5-5',
+  // Poe's default bot followed Claude Sonnet before; assumed to follow its
+  // successor (not confirmed on a page).
+  'poe.com': 'claude-sonnet-5-6',
   'grok.com': 'grok-4.7'
 };
 
@@ -1437,16 +1447,22 @@ function hostDefault(hostname) {
 // site's documented default.
 const MODEL_LABEL_PATTERNS = {
   openai: [
-    // ChatGPT's "GPT-6.2" is a version of GPT-6.2 Sol. GPT-6.2 Astra is not
-    // in the catalog yet, so its label must not count as Sol.
+    // GPT-6.3 Astra (2026-12-11) is OpenAI's flagship; GPT-6.2 Astra is the
+    // reference entry it superseded. ChatGPT's "GPT-6.2" alone is a version of
+    // GPT-6.2 Sol, so an Astra label must not count as Sol.
+    { re: /\b(?:gpt|chatgpt)[\s-]?6\.3(?![\d.])[\s-]*astra\b/i, id: 'gpt-6.3-astra' },
+    { re: /\b(?:gpt|chatgpt)[\s-]?6\.2(?![\d.])[\s-]*astra\b/i, id: 'gpt-6.2-astra' },
     { re: /\b(?:gpt|chatgpt)[\s-]?6\.2(?![\d.])(?![\s-]*astra\b)/i, id: 'gpt-6.2-sol' },
     { re: /\b(?:gpt|chatgpt)[\s-]?6\.1(?![\d.])/i, id: 'gpt-6.1-sol' },
-    { re: /\bastra\b/i, id: 'gpt-6-astra' },
+    { re: /\b(?:gpt|chatgpt)[\s-]?6(?![\d.])[\s-]*astra\b/i, id: 'gpt-6-astra' },
+    { re: /\bastra\b/i, id: 'gpt-6.3-astra' },
     { re: /\bluna\b/i, id: 'gpt-6-luna' },
-    // ChatGPT's Pro is GPT-6 Astra. As a bare mode word it counts only as
-    // the whole label.
-    { re: /\b(?:gpt|chatgpt)[\s-]?6(?![\d.])[\s-]*pro\b/i, id: 'gpt-6-astra' },
-    { re: /^pro$/i, id: 'gpt-6-astra' },
+    // "6 Pro" in the separate Chat picker is GPT-6 Pro, "powered by GPT-6
+    // Astra". On the combined slider (2026-12-14) a bare "Pro" is GPT-6.3
+    // Astra at its highest level; as a mode word it counts only as the whole
+    // label.
+    { re: /\b(?:gpt|chatgpt)?[\s-]?6(?![\d.])[\s-]*pro\b/i, id: 'gpt-6-astra' },
+    { re: /^pro$/i, id: 'gpt-6.3-astra' },
     { re: /\b(?:gpt|chatgpt)[\s-]?6(?![\d.])/i, id: 'gpt-6-sol' },
     // 2025 models still resolve where a page names them.
     { re: /\bo4[\s-]?mini\b/i, id: 'o4-mini' },
@@ -1460,7 +1476,9 @@ const MODEL_LABEL_PATTERNS = {
   anthropic: [
     { re: /\bfable[\s-]*5\.2(?![\d.])/i, id: 'claude-fable-5-2' },
     { re: /\bfable[\s-]*5\.1(?![\d.])/i, id: 'claude-fable-5-1' },
+    { re: /\bopus[\s-]*5\.6(?![\d.])/i, id: 'claude-opus-5-6' },
     { re: /\bopus[\s-]*5\.5(?![\d.])/i, id: 'claude-opus-5-5' },
+    { re: /\bsonnet[\s-]*5\.6(?![\d.])|(?<![\d.])5\.6[\s-]*sonnet\b/i, id: 'claude-sonnet-5-6' },
     { re: /\bsonnet[\s-]*5\.5(?![\d.])|(?<![\d.])5\.5[\s-]*sonnet\b/i, id: 'claude-sonnet-5-5' },
     { re: /\bhaiku[\s-]*5\.5(?![\d.])|(?<![\d.])5\.5[\s-]*haiku\b/i, id: 'claude-haiku-5-5' },
     { re: /\bsonnet[\s-]*5(?![\d.])|(?<![\d.])5[\s-]*sonnet\b/i, id: 'claude-sonnet-5' },
@@ -1471,6 +1489,7 @@ const MODEL_LABEL_PATTERNS = {
   google: [
     { re: /\bcarbon\b/i, id: 'gemini-4-carbon' },
     { re: /\bneon\b/i, id: 'gemini-4-neon' },
+    { re: /\bhelium\b/i, id: 'gemini-helium' },
     { re: /\bhydrogen\b/i, id: 'gemini-4-hydrogen' },
     { re: /\bargon\b/i, id: 'gemini-4-argon' },
     { re: /(?<![\d.])3\.8[\s-]*flash\b(?![\s-]*lite)/i, id: 'gemini-3.8-flash' },
@@ -1607,7 +1626,7 @@ function newestVersions(modelIds) {
       if (!m) continue;
       const v = parseVersion(m[1]);
       const cmp = newest[line.line] ? compareVersions(v, newest[line.line]) : 1;
-      // On bare 'claude' version ties (5.5), prefer claude-sonnet-5-5 (the standard tier).
+      // On bare 'claude' version ties (5.6), prefer the Sonnet (the standard tier).
       const preferTie = cmp === 0 && line.line === 'claude' && id.includes('sonnet');
       if (cmp > 0 || preferTie) {
         newest[line.line] = v;

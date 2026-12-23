@@ -427,6 +427,16 @@
   gap: 4px;
 }
 
+/* A further one-click rewrite after the top three: title and button only. */
+.epc-tip.epc-tip-compact {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
 .epc-tip[data-priority="critical"],
 .epc-tip[data-priority="high"] {
   border-left-color: var(--epc-green);

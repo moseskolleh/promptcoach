@@ -925,10 +925,18 @@
 
     // The three largest savings on this prompt (core coachTips), as the
     // popup and the web coach rank them.
-    for (const row of Core.coachTips(lastAnalysis, tipCtx, getDraftText(inputEl)).slice(0, 3)) {
+    // The three largest savings, then any other one-click rewrite in a
+    // compact row: the pill's job is fixes you can apply here, and a small
+    // one (trimming courtesy phrases) shouldn't vanish behind advice like
+    // lowering the effort, which only the site's own picker can change.
+    const rows = Core.coachTips(lastAnalysis, tipCtx, getDraftText(inputEl));
+    const top = rows.slice(0, 3);
+    const extraFixes = rows.slice(3).filter((r) => r.action && r.action.kind === 'text');
+    for (const row of [...top, ...extraFixes]) {
       const tip = row.tip;
+      const compact = !top.includes(row);
       const tipEl = document.createElement('div');
-      tipEl.className = 'epc-tip';
+      tipEl.className = compact ? 'epc-tip epc-tip-compact' : 'epc-tip';
       tipEl.setAttribute('data-priority', row.priority);
       const t = document.createElement('span');
       t.className = 'epc-tip-title';
@@ -936,7 +944,8 @@
       const d = document.createElement('span');
       d.className = 'epc-tip-desc';
       d.textContent = tip.description;
-      tipEl.append(t, d);
+      if (compact) tipEl.append(t);
+      else tipEl.append(t, d);
       const action = row.action;
       if (action && action.kind === 'text') {
         const btn = document.createElement('button');
