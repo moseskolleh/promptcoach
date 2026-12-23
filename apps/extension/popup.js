@@ -36,6 +36,7 @@
     analysis: null,
     impact: null,
     undoState: null,
+    rightSizeKind: null,
     inputTokens: 100,
     outputTokens: 300,
     compareIds: []
@@ -180,6 +181,19 @@
     }
   }
 
+  /**
+   * The effort select's first option is "the model's default": name the
+   * level that means for this model, in its provider's words, as the web
+   * coach does ("Default (Medium)").
+   */
+  function syncEffortDefaultLabel(modelId) {
+    const first = $('effort-select').options[0];
+    if (!first || first.value !== '') return;
+    const record = state.engine.getModel(modelId);
+    const def = record && Core.effortOptions ? Core.effortOptions(record).find((o) => o.isDefault) : null;
+    first.textContent = def ? `Default (${def.label})` : "Model's default effort";
+  }
+
   function onModelChange() {
     const id = $('model-select').value;
     const model = state.models.find((m) => m.id === id);
@@ -187,6 +201,7 @@
     setGradeAttrs($('model-grade-dot'), desc);
     $('model-grade-dot').title = desc ? `${desc.gradeLabel} for a typical short query` : '';
     $('effort-select').classList.toggle('hidden', !(model && model.isReasoning));
+    syncEffortDefaultLabel(id);
     renderCoach();
     saveSession();
   }
@@ -317,6 +332,7 @@
       })
       : null;
     const rsEl = $('coach-rightsize');
+    state.rightSizeKind = rightSize ? rightSize.kind : null;
     if (rightSize) {
       rsEl.classList.remove('hidden');
       rsEl.textContent = rightSize.headline;
@@ -376,7 +392,9 @@
 
   function renderTips(analysis) {
     const list = $('tips-list');
+    const topList = $('top-tip-list');
     list.textContent = '';
+    topList.textContent = '';
     const tipCtx = {
       engine: state.engine,
       modelId: $('model-select').value,
@@ -387,7 +405,8 @@
     };
     // Ranked by the saving each would make on this prompt (core coachTips),
     // with the same impact lines and actions as the web coach.
-    for (const row of Core.coachTips(analysis, tipCtx, state.prompt)) {
+    const rows = Core.coachTips(analysis, tipCtx, state.prompt);
+    rows.forEach((row, index) => {
       const tip = row.tip;
       const li = document.createElement('li');
       li.className = `tip tip-${row.priority}`;
@@ -426,7 +445,16 @@
         });
         li.appendChild(btn);
       }
-      list.appendChild(li);
+      // The biggest saving sits under the metrics card, before the "Why"
+      // drawer; the rest follow under "More tips".
+      (index === 0 ? topList : list).appendChild(li);
+    });
+    topList.classList.toggle('hidden', rows.length === 0);
+    $('tips-title').classList.toggle('hidden', rows.length < 2);
+    list.classList.toggle('hidden', rows.length < 2);
+    // An effort tip on top says what the right-size banner would: keep one.
+    if (rows.length && rows[0].tip.kind === 'effort' && state.rightSizeKind === 'effort') {
+      $('coach-rightsize').classList.add('hidden');
     }
   }
 
