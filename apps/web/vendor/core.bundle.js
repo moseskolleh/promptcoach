@@ -3133,11 +3133,14 @@ function pickRangeItem(low, high, items) {
 /**
  * An item's label at the high end with its number widened to the range:
  * "100 minutes of an LED bulb" becomes "3.1–100 minutes of an LED bulb".
- * Labels round with round() or Math.round(); the low end follows suit.
+ * Labels round with round() or Math.round(); the low end follows suit, and
+ * an item marked whole (drops, emails) is tried with Math.round only.
  */
 function rangeLabel(item, nLow, nHigh) {
   const text = item.label(nHigh);
-  for (const fmt of [round, Math.round]) {
+  // A thing that only counts whole (drops, emails) rounds both ends whole:
+  // "2–126 drops", never "1.7–126 drops".
+  for (const fmt of item.whole ? [Math.round] : [round, Math.round]) {
     const hi = String(fmt(nHigh));
     const lo = String(fmt(nLow));
     const at = new RegExp(`(^|\\s)${hi.replace('.', '\\.')}(?=[\\s%])`).exec(text);
@@ -3202,11 +3205,14 @@ function createConverters(equivalents) {
   }
 
   function waterCandidates() {
+    const glass = { perUnit: f.glassMl, label: (n) => `${round(n)} ${plural(round(n), 'glass', 'glasses')} of drinking water`, min: 1, max: 40 };
+    const teaspoon = { perUnit: f.teaspoonMl, label: (n) => `${round(n)} ${plural(round(n), 'teaspoon')} of water`, min: 1, max: 30, larger: glass };
     return [
-      { perUnit: 0.05, label: (n) => (n < 1 ? 'less than a drop of water' : `${Math.round(n)} ${plural(Math.round(n), 'drop')} of water`), max: 100 },
-      { perUnit: f.teaspoonMl, label: (n) => `${round(n)} ${plural(round(n), 'teaspoon')} of water`, min: 1, max: 30 },
+      // A drop of water counts whole: "9 drops", never "8.6 drops".
+      { perUnit: 0.05, label: (n) => (n < 1 ? 'less than a drop of water' : `${Math.round(n)} ${plural(Math.round(n), 'drop')} of water`), max: 100, larger: teaspoon, whole: true },
+      teaspoon,
       { perUnit: f.espressoShotMl, label: (n) => `${round(n)} espresso ${plural(round(n), 'shot')} of water`, min: 1, max: 30 },
-      { perUnit: f.glassMl, label: (n) => `${round(n)} ${plural(round(n), 'glass', 'glasses')} of drinking water`, min: 1, max: 40 },
+      glass,
       { perUnit: f.bottleMl, label: (n) => `${round(n)} water ${plural(round(n), 'bottle')}`, min: 1, max: 60 },
       { perUnit: f.toiletFlushL * 1000, label: (n) => `${round(n)} toilet ${plural(round(n), 'flush', 'flushes')}`, min: 1, max: 100 },
       { perUnit: f.showerLPerMin * 1000, label: (n) => `${round(n)} ${plural(round(n), 'minute')} of showering`, min: 1 }
@@ -3226,7 +3232,8 @@ function createConverters(equivalents) {
       { perUnit: f.breathGPerMin, label: (n) => `${round(n)} ${plural(round(n), 'minute')} of breathing`, min: 1, max: 30 },
       { perUnit: 1 / carMPerG, label: (n) => `driving a car ${round(n)} ${plural(round(n), 'meter')}`, min: 1, max: 999 },
       { perUnit: f.carGPerKm, label: (n) => `driving a car ${round(n)} km`, min: 1 },
-      { perUnit: f.emailG, label: (n) => `sending ${Math.round(n)} short ${plural(Math.round(n), 'email')}`, min: 2, max: 500 },
+      // An email counts whole: "sending 6 short emails".
+      { perUnit: f.emailG, label: (n) => `sending ${Math.round(n)} short ${plural(Math.round(n), 'email')}`, min: 2, max: 500, whole: true },
       { perUnit: f.treeGPerHour, label: (n) => `${round(n)} ${plural(round(n), 'hour')} of one tree's CO₂ uptake`, min: 1, max: 48 },
       { perUnit: f.treeGPerHour * 24, label: (n) => `${round(n)} ${plural(round(n), 'day')} of one tree's CO₂ uptake`, min: 1 }
     ];
@@ -3305,9 +3312,13 @@ function createConverters(equivalents) {
    * against each other. Every figure a row shows (a range's two ends, an
    * estimate's "about" point, a floor's least, a measured model's number) is
    * pooled per metric, and one unit is chosen for the pool the way a single
-   * range picks its unit. When no unit counts every figure as at least one
-   * of the thing, every row shows its technical figure instead. The
-   * secondary (technical) text is forImpact's. A null impact gives null.
+   * range picks its unit. A row that counts 1,000 or more of it steps up
+   * to a larger unit of the same thing (seconds → minutes → hours → days of
+   * an LED bulb, drops → teaspoons → glasses of water). When no unit counts
+   * every figure as at least one of the thing, or a row would still count
+   * 1,000 or more, every row shows its technical figure instead (the "≈ N×"
+   * beside each row carries the comparison). The secondary (technical)
+   * text is forImpact's. A null impact gives null.
    */
   function forImpacts(impacts) {
     const list = Array.isArray(impacts) ? impacts : [];
@@ -3316,11 +3327,14 @@ function createConverters(equivalents) {
     const out = list.map((impact) => (impact ? {} : null));
     for (const [key, convert] of Object.entries(METRICS)) {
       const pick = sharedPick(shown, key, convert);
+      const labels = shown.map((s) => (s && pick ? inUnit(pick.item, s[key]) : null));
+      // One row that can't be read in the shared thing at a glance puts the
+      // whole column on its technical figures, rather than mixing the two.
+      const everyRow = shown.every((s, i) => !s || labels[i]);
       shown.forEach((s, i) => {
         if (!s) return;
         const secondary = singles[i][key].secondary;
-        const f = s[key];
-        out[i][key] = { primary: pick ? inUnit(pick.item, f) : technical(f, secondary, convert), secondary };
+        out[i][key] = { primary: everyRow ? labels[i] : technical(s[key], secondary, convert), secondary };
       });
     }
     return out;
@@ -3348,20 +3362,52 @@ function createConverters(equivalents) {
   const STEP_UP_FROM = 100;
   const LARGER_STEP = { second: [60, 'minute'], minute: [60, 'hour'], hour: [24, 'day'], meter: [1000, 'km'] };
 
+  // The next larger unit of the same thing, as an item with its factor:
+  // a time or distance in the label (seconds of an LED bulb → minutes of an
+  // LED bulb → hours → days; a car's meters → km), or the item's own
+  // `larger` (drops of water → teaspoons → glasses). Null when there is none.
+  function largerUnit(item) {
+    if (item.larger) return { item: item.larger, factor: item.larger.perUnit / item.perUnit };
+    const m = /^(.*?)(\d[\d.]*) (second|minute|hour|meter)s?\b(.*)$/.exec(item.label(STEP_UP_FROM * 2));
+    if (!m || !LARGER_STEP[m[3]]) return null;
+    const [factor, unit] = LARGER_STEP[m[3]];
+    const [, before, , , after] = m;
+    return {
+      factor,
+      item: {
+        perUnit: item.perUnit * factor,
+        label: (n) => `${before}${round(n)} ${unit === 'km' ? 'km' : plural(round(n), unit)}${after}`
+      }
+    };
+  }
+
+  // A count (or a low–high pair) in the shared unit, stepped up through
+  // larger units of the same thing once it reaches `from`: while it still
+  // counts 1,000 or more (the low end may then read as a fraction, down to
+  // 0.1: "0.57–17.5 minutes"), and further while it counts 100 or more and
+  // the low end stays at least one ("11.5–784 hours", not "0.48–32.7
+  // days"). Null when it still counts SHARED_UNIT_MAX_COUNT or more: past
+  // that, a number can't be read at a glance, and the caller shows another
+  // figure.
+  function onLadder(item, nLow, nHigh, from) {
+    let cur = { item, lo: nLow, hi: nHigh };
+    if (nHigh >= from) {
+      for (let next = largerUnit(cur.item); next; next = largerUnit(cur.item)) {
+        const lo = cur.lo / next.factor;
+        const must = cur.hi >= SHARED_UNIT_MAX_COUNT && lo >= 0.1;
+        const may = cur.hi >= STEP_UP_FROM && lo >= 1;
+        if (!must && !may) break;
+        cur = { item: next.item, lo, hi: cur.hi / next.factor };
+      }
+    }
+    return cur.hi < SHARED_UNIT_MAX_COUNT ? cur : null;
+  }
+
   // A label in the shared unit, stepped up to a larger unit of the same
   // thing where it has one; null when it still counts 1,000 or more.
   function steppedLabel(item, n) {
-    const m = n >= STEP_UP_FROM ? /^(.*?)(\d[\d.]*) (second|minute|hour|meter)s?\b(.*)$/.exec(item.label(n)) : null;
-    if (!m) return n < SHARED_UNIT_MAX_COUNT ? item.label(n) : null;
-    let [, before, , unit, after] = m;
-    let value = n;
-    while (LARGER_STEP[unit] && value >= STEP_UP_FROM && value / LARGER_STEP[unit][0] >= 1) {
-      value /= LARGER_STEP[unit][0];
-      unit = LARGER_STEP[unit][1];
-    }
-    if (value >= SHARED_UNIT_MAX_COUNT) return null;
-    const word = unit === 'km' ? 'km' : plural(round(value), unit);
-    return `${before}${round(value)} ${word}${after}`;
+    const at = onLadder(item, n, n, STEP_UP_FROM);
+    return at ? at.item.label(at.hi) : null;
   }
 
   /**
@@ -3411,8 +3457,16 @@ function createConverters(equivalents) {
 
   // A shown figure in the chosen unit: "1.5–141 seconds of a microwave",
   // "about 3 seconds of a microwave", "at least 2 seconds of a microwave".
-  function inUnit(item, f) {
-    const n = f.values.map((v) => v / item.perUnit);
+  // A figure that counts 1,000 or more steps up to a larger unit of the same
+  // thing ("43–97 minutes of an LED bulb" beside rows in seconds); null
+  // when even that can't be read at a glance (the row shows its technical
+  // figure, and its "≈ N×" carries the comparison).
+  function inUnit(chosen, f) {
+    const raw = f.values.map((v) => v / chosen.perUnit);
+    const at = onLadder(chosen, raw[0], raw[raw.length - 1], SHARED_UNIT_MAX_COUNT);
+    if (!at) return null;
+    const item = at.item;
+    const n = [at.lo, at.hi];
     if (f.kind === 'range') {
       const label = n[0] === n[1] ? item.label(n[1]) : rangeLabel(item, n[0], n[1]);
       if (label) return label;
@@ -5262,11 +5316,11 @@ function halveLengthBudget(text) {
   return full.slice(0, offset) + replaced + full.slice(offset + hit[0].length);
 }
 
-/** A multiplier ratio for receipts and summaries: "3.3×", "0.6×", "12×". */
+/** A multiplier ratio for receipts and summaries: "3.3×", "0.6×", "12×", "1,149×". */
 function formatRatio(numerator, denominator) {
   if (!(numerator > 0) || !(denominator > 0)) return null;
   const r = numerator / denominator;
-  return `${r >= 9.95 ? Math.round(r) : r.toFixed(1)}×`;
+  return `${r >= 9.95 ? formatCount(r) : r.toFixed(1)}×`;
 }
 
 /**

@@ -242,13 +242,20 @@ test('day totals add up to what their rows add up to', () => {
   assert.deepStrictEqual(aggregateImpacts([]), { queries: 0, energyWh: 0, waterMl: 0, carbonG: 0 });
 });
 
-test('a set of impacts reads in one everyday unit per metric, so the rows compare', () => {
-  // Numbers out, plurals folded: what is left is the unit.
+test('a set of impacts reads in one everyday thing per metric, so the rows compare', () => {
+  // Numbers out, plurals folded, and the steps of one thing's ladder
+  // (seconds, minutes, hours, days of an LED bulb; meters and km of a car;
+  // drops, teaspoons, glasses of water) as one: what is left is the thing.
   const unitOf = (text) => text
     .replace(/^(about|at least) /, '')
     .replace(/\d[\d.,]*(–\d[\d.,]*)?/g, '#')
+    .replace(/# (seconds?|minutes?|hours?|days?) of /, '# [time] of ')
+    .replace(/# (meters?|km)$/, '# [distance]')
+    .replace(/# (drops?|teaspoons?|glass(es)?) of (drinking )?water$/, '# [water]')
     .replace(/(glass|flush)es\b/g, '$1')
     .replace(/(\w)s\b/g, '$1');
+  // Every count a row shows reads at a glance: under 1,000.
+  const counts = (text) => (text.match(/\d[\d.,]*/g) || []).map((x) => Number(x.replace(/,/g, '')));
   const sets = [
     // Estimates that think, a plain estimate, a floor and two benchmarked models.
     [at('small', 100, 300), at('adaptive', 100, 300), at('always', 100, 300), at('gpt-4o', 100, 300), at('plain', 100, 300)],
@@ -261,6 +268,9 @@ test('a set of impacts reads in one everyday unit per metric, so the rows compar
     for (const key of ['energy', 'water', 'carbon']) {
       const units = new Set(rows.map((r) => unitOf(r[key].primary)));
       assert.strictEqual(units.size, 1, `${key}: ${rows.map((r) => r[key].primary).join(' / ')}`);
+      for (const r of rows) {
+        if (r[key].primary !== r[key].secondary) assert.ok(counts(r[key].primary).every((n) => n < 1000), r[key].primary);
+      }
       // Every row keeps the technical figure forImpact gives it.
       impacts.forEach((impact, i) => {
         assert.strictEqual(rows[i][key].secondary, conv.forImpact(impact)[key].secondary, `${key} ${i}`);
@@ -275,10 +285,14 @@ test('a set of impacts reads in one everyday unit per metric, so the rows compar
       else if (d.rangeOnly) assert.match(primary, /\d–\d/);
     });
   }
-  // The rows' numbers are the impacts' own, in the shared unit: the tops
-  // stand in the same ratio as the impacts' tops.
+  // The rows' numbers are the impacts' own, in the shared thing: the tops,
+  // in seconds of it, stand in the same ratio as the impacts' tops.
   const pair = [at('always', 100, 300), at('open-thinks', 100, 300)];
-  const tops = conv.forImpacts(pair).map((r) => Number(/–([\d.,]+)/.exec(r.energy.primary)[1].replace(/,/g, '')));
+  const SECONDS = { second: 1, minute: 60, hour: 3600, day: 86400 };
+  const tops = conv.forImpacts(pair).map((r) => {
+    const m = /–([\d.,]+) (second|minute|hour|day)s? /.exec(r.energy.primary);
+    return Number(m[1].replace(/,/g, '')) * SECONDS[m[2]];
+  });
   const ratio = (tops[0] / tops[1]) / (pair[0].energy.range.highWh / pair[1].energy.range.highWh);
   assert.ok(Math.abs(ratio - 1) < 0.05, `ratio ${ratio}`);
   // Too wide for any unit to count both ends: every row falls back to its
@@ -291,6 +305,16 @@ test('a set of impacts reads in one everyday unit per metric, so the rows compar
     if (!fellBack.includes(k)) assert.strictEqual(new Set(wide.map((r) => unitOf(r[k].primary))).size, 1, k);
   }
   assert.ok(fellBack.length > 0, 'a span this wide leaves at least one metric technical');
+  // A heavy row beside a light one steps up its own ladder rather than
+  // count thousands: seconds to minutes or hours of an LED bulb, drops to
+  // teaspoons or glasses of water.
+  const heavy = conv.forImpacts([at('small', 100, 300), at('always', 2000, 1500, { reasoningEffort: 'max' })]);
+  assert.match(heavy[1].energy.primary, /(minutes|hours) of an LED bulb$|Wh$/, heavy[1].energy.primary);
+  for (const k of ['energy', 'water', 'carbon']) assert.ok(counts(heavy[1][k].primary).every((n) => n < 1000), heavy[1][k].primary);
+  // Drops and emails count whole at both ends.
+  for (const r of conv.forImpacts([at('small', 100, 300), at('adaptive', 100, 300)])) {
+    if (/drops? of water$/.test(r.water.primary)) assert.doesNotMatch(r.water.primary, /\d\.\d/, r.water.primary);
+  }
   // Empty and missing entries.
   assert.deepStrictEqual(conv.forImpacts([]), []);
   assert.deepStrictEqual(conv.forImpacts([null, at('gpt-4o')])[0], null);
@@ -320,7 +344,9 @@ test('an amount beside a set reads in the same everyday thing as its rows', () =
   // Exact steps: 36,000 seconds of a 10 W LED bulb (100 Wh) is 10 hours;
   // 4.32 MWh-worth of seconds is 18 days.
   const led = [at('small', 100, 300), at('always', 100, 300)];
-  assert.match(conv.forImpacts(led)[1].energy.primary, /seconds of an LED bulb$/);
+  // The rows count an LED bulb's time; a row past 1,000 seconds reads in minutes.
+  assert.match(conv.forImpacts(led)[0].energy.primary, /seconds of an LED bulb$/);
+  assert.match(conv.forImpacts(led)[1].energy.primary, /^[\d.]+–[\d.]+ minutes of an LED bulb$/);
   assert.strictEqual(conv.inSharedUnit(led, 'energy', 100).primary, '10 hours of an LED bulb');
   assert.strictEqual(conv.inSharedUnit(led, 'energy', 4320).primary, '18 days of an LED bulb');
   assert.strictEqual(conv.inSharedUnit(led, 'energy', 0.2).primary, '72 seconds of an LED bulb');

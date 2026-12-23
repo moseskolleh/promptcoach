@@ -1336,8 +1336,12 @@ async function main() {
         await page.waitFor('document.querySelectorAll(".compare-table tbody tr").length >= 2');
         const readCompare = `(() => {
           const rows = [...document.querySelectorAll('.compare-table tbody tr')];
-          // Numbers out, plurals folded: what is left of a cell is its unit.
-          const unitOf = (t) => t.replace(/^(about|at least) /, '').replace(/\\d[\\d.,]*(–\\d[\\d.,]*)?/g, '#').replace(/(\\w)s\\b/g, '$1');
+          // Numbers out, plurals folded, the steps of one thing's ladder
+          // (seconds to days of an LED bulb, meters and km, drops to
+          // glasses of water) as one: what is left of a cell is its thing.
+          const unitOf = (t) => t.replace(/^(about|at least) /, '').replace(/\\d[\\d.,]*(–\\d[\\d.,]*)?/g, '#')
+            .replace(/# (seconds?|minutes?|hours?|days?) of /, '# [time] of ').replace(/# (meters?|km)$/, '# [distance]')
+            .replace(/# (drops?|teaspoons?|glass(es)?) of (drinking )?water$/, '# [water]').replace(/(\\w)s\\b/g, '$1');
           return {
             coach: document.getElementById('model-select').value,
             ids: [...document.querySelectorAll('#compare-chips .chip[aria-pressed="true"]')].map((c) => c.dataset.modelId),
@@ -1347,6 +1351,8 @@ async function main() {
             yours: rows.filter((r) => r.querySelector('.your-tag')).map((r) => r.querySelector('.cell-model').textContent),
             leads: rows.map((r) => r.querySelector('.cell-lead').textContent),
             units: [2, 3, 4].map((col) => new Set(rows.map((r) => unitOf(r.children[col].firstChild.textContent))).size),
+            // The largest count any cell shows: under 1,000, read at a glance.
+            maxCount: Math.max(...rows.flatMap((r) => [2, 3, 4].map((col) => Math.max(0, ...(r.children[col].firstChild.textContent.match(/\\d[\\d.,]*/g) || []).map((x) => Number(x.replace(/,/g, ''))))))),
             banner: document.getElementById('savings-banner').classList.contains('hidden') ? null : document.getElementById('savings-text').textContent
           };
         })()`;
@@ -1358,12 +1364,13 @@ async function main() {
         assert.strictEqual(first.status, 'Synced with Coach prompt');
         // Folded at every width once two models are chosen.
         assert.strictEqual(first.pickerOpen, false);
-        // One everyday unit per metric across the rows.
+        // One everyday thing per metric across the rows, each count under 1,000.
         assert.deepStrictEqual(first.units, [1, 1, 1]);
+        assert.ok(first.maxCount < 1000, `largest count ${first.maxCount}`);
         // The greenest row says so; every other row leads against it.
         assert.match(first.leads[0], /greenest/i);
         for (const lead of first.leads.slice(1)) {
-          assert.ok(lead.startsWith(`≈ `) ? new RegExp(`^≈ \\d[\\d.]*× ${first.names[0]}$`).test(lead) : /ranges overlap|No clear difference|Same as/.test(lead), lead);
+          assert.ok(lead.startsWith(`≈ `) ? new RegExp(`^≈ \\d[\\d.,]*× ${first.names[0]}$`).test(lead) : /ranges overlap|No clear difference|Same as/.test(lead), lead);
         }
         if (first.banner && /saves/.test(first.banner)) assert.match(first.banner, /: (at least )?.+ \(.+ k?Wh\) per 100 queries\.$/);
 

@@ -482,11 +482,11 @@ function halveLengthBudget(text) {
   return full.slice(0, offset) + replaced + full.slice(offset + hit[0].length);
 }
 
-/** A multiplier ratio for receipts and summaries: "3.3×", "0.6×", "12×". */
+/** A multiplier ratio for receipts and summaries: "3.3×", "0.6×", "12×", "1,149×". */
 function formatRatio(numerator, denominator) {
   if (!(numerator > 0) || !(denominator > 0)) return null;
   const r = numerator / denominator;
-  return `${r >= 9.95 ? Math.round(r) : r.toFixed(1)}×`;
+  return `${r >= 9.95 ? formatCount(r) : r.toFixed(1)}×`;
 }
 
 /**
