@@ -90,7 +90,9 @@ function buildLabelSvg(model, desc, vintage) {
     `  <text x="176" y="70.5" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="17" font-weight="800" fill="#0B1120">${escXml(desc.gradeText)}</text>`,
     '  <text x="228" y="61" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="9.5" font-weight="600" fill="#94A3B8">Typical query</text>',
     `  <text x="228" y="76" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11.5" font-weight="700" fill="#F1F5F9">${escXml(desc.whText)}</text>`,
-    `  <text x="134" y="100" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="9.5" fill="#CBD5E1">Method: ${escXml(methodText)} · ${escXml(sourceShort)}</text>`,
+    // An estimate's method chip already says "Estimate"; its data source
+    // ("estimated") would only repeat it and run past the label's edge.
+    `  <text x="134" y="100" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="9.5" fill="#CBD5E1">Method: ${escXml(methodText)}${desc.estimated ? '' : ` · ${escXml(sourceShort)}`}</text>`,
     '  <text x="134" y="115" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="8.5" fill="#64748B">100 in / 300 out tokens · standard effort · zero tracking</text>',
     '</svg>',
     ''
