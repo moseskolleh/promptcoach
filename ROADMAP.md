@@ -285,6 +285,8 @@ needs API calls, not GPUs. Design, harness and decision rules:
 the 120-call pilot.
 
 ### 4.4 ⚠️ Keep grid factors current
+
+**2026-12-23:** OpenAI's measured fleet factors replaced Azure's corporate averages for current OpenAI models (`openai_fleet`, METHODOLOGY §1.1). The other hosts still carry 2024–2025 corporate figures.
 `grids.json` carries regional carbon intensity and water factors that move
 annually as grids decarbonise. Give them the same staleness check as 0.1.
 
