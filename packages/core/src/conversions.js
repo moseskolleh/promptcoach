@@ -295,19 +295,20 @@ function createConverters(equivalents) {
 
   // Up to this count a figure in the shared unit still reads at a glance.
   const SHARED_UNIT_MAX_COUNT = 1000;
-  // A larger step of the same thing, for an amount past that count:
-  // "550,800 seconds of an LED bulb" reads as "153 hours of an LED bulb".
+  // From this count a time or distance steps up to its next unit, while
+  // that still counts at least one: "550,800 seconds of an LED bulb" reads
+  // as "6.4 days of an LED bulb", "708 minutes" as "11.8 hours".
+  const STEP_UP_FROM = 100;
   const LARGER_STEP = { second: [60, 'minute'], minute: [60, 'hour'], hour: [24, 'day'], meter: [1000, 'km'] };
 
-  // A label in the shared unit, stepped up while its count is too large to
-  // read; null when the thing has no larger step.
+  // A label in the shared unit, stepped up to a larger unit of the same
+  // thing where it has one; null when it still counts 1,000 or more.
   function steppedLabel(item, n) {
-    if (n < SHARED_UNIT_MAX_COUNT) return item.label(n);
-    const m = /^(.*?)(\d[\d.]*) (second|minute|hour|meter)s?\b(.*)$/.exec(item.label(n));
-    if (!m) return null;
+    const m = n >= STEP_UP_FROM ? /^(.*?)(\d[\d.]*) (second|minute|hour|meter)s?\b(.*)$/.exec(item.label(n)) : null;
+    if (!m) return n < SHARED_UNIT_MAX_COUNT ? item.label(n) : null;
     let [, before, , unit, after] = m;
     let value = n;
-    while (value >= SHARED_UNIT_MAX_COUNT && LARGER_STEP[unit]) {
+    while (LARGER_STEP[unit] && value >= STEP_UP_FROM && value / LARGER_STEP[unit][0] >= 1) {
       value /= LARGER_STEP[unit][0];
       unit = LARGER_STEP[unit][1];
     }
@@ -320,12 +321,12 @@ function createConverters(equivalents) {
    * An amount of one metric ('energy', 'water' or 'carbon') beside a set of
    * impacts shown with forImpacts, such as Compare's saving per 100 queries,
    * in the same everyday thing the set's rows use for that metric, so it can
-   * be read against them: "153 hours of an LED bulb" beside rows in seconds
-   * of an LED bulb. It counts at least one of the thing and under 1,000 of
-   * it, a time or distance stepping up (seconds, minutes, hours, days;
-   * meters, km) to get there. When it can't, or no unit is shared, the
-   * amount reads in its own everyday unit, as energy/water/carbon pick one.
-   * sameUnit says which.
+   * be read against them: "6.4 days of an LED bulb" beside rows in seconds
+   * of an LED bulb. From 100 of a time or distance it steps up (seconds,
+   * minutes, hours, days; meters, km) while the next unit counts at least
+   * one. It must count at least one of the thing and under 1,000; when it
+   * can't, or no unit is shared, the amount reads in its own everyday unit,
+   * as energy/water/carbon pick one. sameUnit says which.
    * @returns {{primary: string, secondary: string, sameUnit: boolean}}
    */
   function inSharedUnit(impacts, metric, amount) {

@@ -315,7 +315,15 @@ test('an amount beside a set reads in the same everyday thing as its rows', () =
   assert.strictEqual(stepped.sameUnit, true, stepped.primary);
   assert.strictEqual(thingOf(stepped.primary), thing, stepped.primary);
   assert.ok(Number(/([\d.]+) /.exec(stepped.primary)[1]) < 1000, stepped.primary);
+  assert.notStrictEqual(stepped.primary.replace(/[\d.,]+/g, '#'), same.primary.replace(/[\d.,]+/g, '#'), 'a larger unit');
   assert.strictEqual(stepped.secondary, formatWh(big));
+  // Exact steps: 36,000 seconds of a 10 W LED bulb (100 Wh) is 10 hours;
+  // 4.32 MWh-worth of seconds is 18 days.
+  const led = [at('small', 100, 300), at('always', 100, 300)];
+  assert.match(conv.forImpacts(led)[1].energy.primary, /seconds of an LED bulb$/);
+  assert.strictEqual(conv.inSharedUnit(led, 'energy', 100).primary, '10 hours of an LED bulb');
+  assert.strictEqual(conv.inSharedUnit(led, 'energy', 4320).primary, '18 days of an LED bulb');
+  assert.strictEqual(conv.inSharedUnit(led, 'energy', 0.2).primary, '72 seconds of an LED bulb');
   // No shared unit, or an amount below one of the thing: its own unit.
   const alone = conv.inSharedUnit([], 'energy', 42);
   assert.deepStrictEqual(alone, { ...conv.energy(42), sameUnit: false });

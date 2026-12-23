@@ -643,8 +643,9 @@ export interface Converters {
   forImpacts(impacts: Array<Impact | null>): Array<{ energy: Relatable; water: Relatable; carbon: Relatable } | null>;
   /**
    * An amount of one metric beside a forImpacts set (Compare's saving per 100
-   * queries): in the set's unit for that metric when it counts 1 to 999 of the
-   * thing, else in its own everyday unit; sameUnit says which.
+   * queries): in the same everyday thing as the set's rows, a time or distance
+   * stepped up to a larger unit from 100 ("6.4 days of an LED bulb"), when it
+   * counts 1 to 999 of it; else in its own everyday unit. sameUnit says which.
    */
   inSharedUnit(impacts: Array<Impact | null>, metric: 'energy' | 'water' | 'carbon', amount: number): Relatable & { sameUnit: boolean };
   /** "Your 142 queries this week used …"; with { team: true }, "Your team's 480 queries used …". */
