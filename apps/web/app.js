@@ -2459,6 +2459,10 @@
     $('explorer-more-btn').addEventListener('click', () => {
       state.explorerShowAll = !state.explorerShowAll;
       renderExplorer();
+      // "Show fewer" shortens the list by thousands of pixels: bring the
+      // button, which keeps focus, back into view at the list's new end,
+      // rather than leave the reader in the sections below.
+      if (!state.explorerShowAll) $('explorer-more-btn').scrollIntoView({ block: 'center', behavior: 'instant' });
     });
     if (window.matchMedia) {
       const mq = window.matchMedia(EXPLORER_COMPACT);
@@ -2514,27 +2518,32 @@
    * short-query range, so no bar is cut off at an end. Taken from the whole
    * catalog, not the filtered rows, so a filter never moves the bars.
    */
-  let explorerScaleMemo = null;
-  function explorerScale() {
-    if (explorerScaleMemo) return explorerScaleMemo;
+  const explorerScaleMemo = {};
+  function explorerScale(query = 'short') {
+    if (explorerScaleMemo[query]) return explorerScaleMemo[query];
     const figures = [];
     for (const m of state.engine.listModels()) {
-      const impact = shortQueryImpact(m.id);
+      const impact = explorerImpact(m.id, query);
       if (!impact) continue;
       const d = describeImpact(impact);
       figures.push(d.lowWh, d.highWh, impact.energy.wh);
     }
     const shown = figures.filter((v) => Number.isFinite(v) && v > 0);
-    explorerScaleMemo = {
+    explorerScaleMemo[query] = {
       minLog: Math.min(MEASURED_SCALE.minLog, Math.floor(Math.log10(Math.min(...shown)))),
       maxLog: Math.max(MEASURED_SCALE.maxLog, Math.ceil(Math.log10(Math.max(...shown))))
     };
-    return explorerScaleMemo;
+    return explorerScaleMemo[query];
+  }
+
+  /** A model's Explorer figure: at the short query, or the long one (10,000 in / 1,500 out). */
+  function explorerImpact(modelId, query) {
+    return query === 'long' ? referenceImpact(modelId, 10000, 1500) : shortQueryImpact(modelId);
   }
 
   /** The Explorer note's words for its axis: "0.01 Wh to 10 kWh". */
-  function explorerScaleText() {
-    const { minLog, maxLog } = explorerScale();
+  function explorerScaleText(query = 'short') {
+    const { minLog, maxLog } = explorerScale(query);
     return `${decadeLabel(minLog, true)} to ${decadeLabel(maxLog, true)}`;
   }
 
@@ -2544,8 +2553,8 @@
    * and how wide it is. Its colours run between the grades it spans.
    * Decorative: the figures are in the text beside it.
    */
-  function explorerRangeBar(desc) {
-    const { minLog, maxLog } = explorerScale();
+  function explorerRangeBar(desc, query = 'short') {
+    const { minLog, maxLog } = explorerScale(query);
     const pos = (wh) => Math.min(100, Math.max(0, ((Math.log10(wh) - minLog) / (maxLog - minLog)) * 100));
     const bar = el('span', 'explorer-range');
     bar.setAttribute('aria-hidden', 'true');
@@ -2598,7 +2607,11 @@
     const capped = !state.explorerShowAll && !explorerFiltered() && models.length > first + 2;
     const shown = capped ? models.slice(0, first) : models;
     $('explorer-count').textContent = `Showing ${shown.length} of ${allModels.length} current models`;
-    $('explorer-scale').textContent = explorerScaleText();
+    // The bars and a phone row's figure follow the sort: the long query's
+    // when sorted by it, else the short query's.
+    const query = state.explorerSort === 'long-asc' ? 'long' : 'short';
+    $('explorer-scale-query').textContent = query === 'long' ? 'long-query' : 'short-query';
+    $('explorer-scale').textContent = explorerScaleText(query);
     $('explorer-sorted').textContent = `Sorted by ${EXPLORER_SORT_WORDS[state.explorerSort] || EXPLORER_SORT_WORDS['short-asc']}`;
     $('explorer-no-match').classList.toggle('hidden', models.length > 0);
     const moreBtn = $('explorer-more-btn');
@@ -2618,7 +2631,8 @@
       }
       const card = el('article', compact ? 'explorer-card is-compact' : 'explorer-card');
       const desc = describeImpact(short);
-      const bar = explorerRangeBar(desc);
+      const sorted = query === 'long' && long ? long : short;
+      const bar = explorerRangeBar(describeImpact(sorted), sorted === long ? 'long' : 'short');
       const whOf = (impact) => (impact.energy.range ? describeImpact(impact).rangeText : formatWh(impact.energy.wh));
       const kind = (EXPLORER_KINDS.find(([k]) => k === explorerKindOf(meta)) || [null, null])[1];
       const metaLine = [meta.host, meta.sizeClass, kind].filter(Boolean).join(' · ');
@@ -2639,7 +2653,7 @@
         const main = el('span', 'explorer-row-main');
         main.appendChild(el('span', 'explorer-name', meta.name));
         if (state.explorerSort !== 'provider') main.appendChild(el('span', 'explorer-provider', meta.provider));
-        row.append(pill, main, el('span', 'explorer-row-range', whOf(short)));
+        row.append(pill, main, el('span', 'explorer-row-range', whOf(sorted)));
         const chevron = el('span', 'explorer-row-chevron');
         chevron.setAttribute('aria-hidden', 'true');
         row.append(chevron, bar);
@@ -2673,9 +2687,10 @@
         return s;
       };
       const shortStat = mkStat('Short query', whOf(short));
-      if (!compact) shortStat.appendChild(bar);
+      const longStat = long ? mkStat('Long query', whOf(long)) : null;
+      if (!compact) (sorted === long && longStat ? longStat : shortStat).appendChild(bar);
       stats.appendChild(shortStat);
-      if (long) stats.appendChild(mkStat('Long query', whOf(long)));
+      if (longStat) stats.appendChild(longStat);
       body.appendChild(stats);
 
       // The estimate caveat is said once, in the section note; a card

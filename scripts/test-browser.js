@@ -1657,6 +1657,19 @@ async function main() {
         assert.ok(barOf('Kimi K3.1 Pro').ratio > barOf('Claude Opus 5.6').ratio);
         assert.ok(barOf('Kimi K3.1 Pro').width > barOf('Claude Opus 5.6').width, `${barOf('Kimi K3.1 Pro').width} vs ${barOf('Claude Opus 5.6').width}`);
         assert.strictEqual(bars.scale, '0.01 Wh to 10 kWh');
+        // "Show fewer" from the end of the long list brings its button back
+        // into view, rather than leaving the reader sections further down.
+        const fewer = await page.evalJs(`(() => {
+          const btn = document.getElementById('explorer-more-btn');
+          btn.scrollIntoView({ block: 'end' });
+          btn.click();
+          const r = btn.getBoundingClientRect();
+          const out = { text: btn.textContent, top: r.top, bottom: r.bottom, vh: innerHeight };
+          btn.click();
+          return out;
+        })()`);
+        assert.match(fewer.text, /^Show all \d+ models$/);
+        assert.ok(fewer.top >= 0 && fewer.bottom <= fewer.vh, `button at ${fewer.top}–${fewer.bottom} of ${fewer.vh}`);
         // Grouped by provider, with a heading per provider.
         const grouped = await page.evalJs(`(() => {
           const sort = document.getElementById('explorer-sort');

@@ -724,8 +724,8 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
           <div class="field explorer-wide-field">
             <label class="visually-hidden" for="explorer-sort">Sort models</label>
             <select id="explorer-sort">
-              <option value="short-asc">Sort: Lowest energy</option>
-              <option value="long-asc">Sort: Lowest energy, long query</option>
+              <option value="short-asc">Sort: Short query</option>
+              <option value="long-asc">Sort: Long query</option>
               <option value="provider">Sort: By provider</option>
               <option value="name-asc">Sort: Name A–Z</option>
             </select>
@@ -735,7 +735,7 @@ console.log(res.ecoprompt.relatable.energy.primary);</pre>
         <p class="explorer-caveat">Every figure here is an estimate from published research, shown as a range and
           probably an overestimate: no 2026 model has published its own measurements, so each is priced from 2025 models
           on 2025 hardware, by <strong>tier</strong> for a closed model and by <strong>active parameters</strong> for open
-          weights. Each model’s bar is its short-query range on one shared log scale (<span id="explorer-scale">0.01&nbsp;Wh to 10&nbsp;kWh</span>,
+          weights. Each model’s bar is its <span id="explorer-scale-query">short-query</span> range on one shared log scale (<span id="explorer-scale">0.01&nbsp;Wh to 10&nbsp;kWh</span>,
           a mark per ×10), wide enough for every model, so where it sits and how wide it is compare at a glance.</p>
 
         <div class="explorer-status-row">

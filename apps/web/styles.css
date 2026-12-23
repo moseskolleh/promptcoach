@@ -4350,3 +4350,26 @@ html.has-sticky-pill body {
   margin-left: 10px;
   background: var(--text-primary);
 }
+
+/* Under 360px the wordmark and the two header buttons share one row: a
+   smaller wordmark and tighter gaps keep the sticky header one row tall
+   (65px), instead of wrapping to two (111px) over a small screen. */
+@media (max-width: 359px) {
+  .header-inner {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .brand {
+    gap: 7px;
+  }
+  .brand-mark-svg {
+    width: 24px;
+    height: 24px;
+  }
+  .brand-name {
+    font-size: 1.1rem;
+  }
+  .header-actions {
+    gap: 6px;
+  }
+}
