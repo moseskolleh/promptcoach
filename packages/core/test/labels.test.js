@@ -55,7 +55,7 @@ test('a measured or benchmarked model keeps its single number and grade', () => 
   }
 });
 
-test('every estimate shows its range, its method and "likely high"', () => {
+test('every estimate shows its range, its method and "Probably an overestimate"', () => {
   for (const id of ESTIMATED) {
     for (const [tIn, tOut] of SHAPES) {
       const impact = at(id, tIn, tOut);
@@ -63,7 +63,7 @@ test('every estimate shows its range, its method and "likely high"', () => {
       const label = `${id} ${tIn}/${tOut}`;
       assert.strictEqual(d.estimated, true, label);
       assert.strictEqual(d.methodChip, METHOD_CHIPS[impact.estimate.method], label);
-      assert.strictEqual(d.note, 'likely high', label);
+      assert.strictEqual(d.note, 'Probably an overestimate', label);
       assert.ok(d.noteReason, label);
       assert.strictEqual(d.rangeText, formatWhRange(impact.energy.range.lowWh, impact.energy.range.highWh), label);
       // A model that thinks shows the range as its figure, never a point.
@@ -79,8 +79,8 @@ test('every estimate shows its range, its method and "likely high"', () => {
       }
     }
   }
-  assert.strictEqual(METHOD_CHIPS.tier, 'estimated · tier');
-  assert.strictEqual(METHOD_CHIPS['active-params'], 'estimated · from parameters');
+  assert.strictEqual(METHOD_CHIPS.tier, 'Estimate · from similar models');
+  assert.strictEqual(METHOD_CHIPS['active-params'], 'Estimate · from model size');
 });
 
 test('the grade is a range whenever the energy range crosses a band', () => {

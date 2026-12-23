@@ -59,8 +59,47 @@ test('the palette covers exactly the grade bands, and a range is a gradient', ()
 test('an estimate has one chip text: its method and the note', () => {
   for (const m of engine.listModels()) {
     const d = core.describeImpact(core.quickImpact(engine, m.id));
-    assert.strictEqual(d.chipText, d.estimated ? `${d.methodChip} · ${d.note}` : null, m.id);
+    assert.strictEqual(d.chipText, d.estimated ? `${d.methodChip} · ${d.note.toLowerCase()}` : null, m.id);
+    if (d.estimated) {
+      assert.match(d.methodChip, /^Estimate · from (similar models|model size)$/, m.id);
+      assert.strictEqual(d.note, 'Probably an overestimate', m.id);
+      assert.ok(d.noteReason, m.id);
+    }
   }
+});
+
+test('the likeliest figure and the grades a range covers', () => {
+  const sol = engine.estimateImpact({ modelId: 'gpt-6.2-sol', inputTokens: 100, outputTokens: 300 });
+  const d = core.describeImpact(sol);
+  // A range that thinks leads with its geometric centre…
+  assert.ok(d.rangeOnly);
+  assert.ok(Math.abs(d.likelyWh - Math.sqrt(d.lowWh * d.highWh)) < 1e-12);
+  assert.strictEqual(d.likelyText, `most likely about ${core.formatWh(d.likelyWh)}`);
+  // …or with the median of the engine's simulated runs, when it has them.
+  const dist = engine.estimateDistribution({ modelId: 'gpt-6.2-sol', inputTokens: 100, outputTokens: 300 });
+  const withDist = core.describeImpact(sol, dist);
+  assert.strictEqual(withDist.likelyWh, dist.energy.p50Wh);
+  assert.strictEqual(withDist.likelyText, `most likely about ${core.formatWh(dist.energy.p50Wh)}`);
+  assert.deepStrictEqual({ ...withDist, likelyWh: 0, likelyText: '' }, { ...d, likelyWh: 0, likelyText: '' });
+  // Every grade from the low end's to the high end's.
+  const order = ['A', 'B', 'C', 'D', 'E'];
+  const span = order.slice(order.indexOf(d.gradeLow), order.indexOf(d.gradeHigh) + 1);
+  assert.deepStrictEqual(d.gradeSpan, span);
+  assert.strictEqual(d.gradeSpan.length > 1, d.gradeText.includes('–'));
+  // A plain estimate leads with the figure it shows; a measured or
+  // benchmarked model with its one number.
+  const plain = engine.estimateImpact({ modelId: 'gpt-6.2-sol', inputTokens: 100, outputTokens: 300, options: { reasoningEffort: 'none' } });
+  assert.strictEqual(core.describeImpact(plain).likelyWh, plain.energy.wh);
+  const ref = engine.estimateImpact({ modelId: 'gpt-4o', inputTokens: 100, outputTokens: 300 });
+  const refDesc = core.describeImpact(ref);
+  assert.strictEqual(refDesc.likelyWh, ref.energy.wh);
+  assert.deepStrictEqual(refDesc.gradeSpan, [ref.grade.grade]);
+  // A floor has no likeliest value; its grades run to E.
+  const floor = engine.estimateImpact({ modelId: 'grok-4.7', inputTokens: 100, outputTokens: 300, options: { multiAgent: true } });
+  const floorDesc = core.describeImpact(floor);
+  assert.strictEqual(floorDesc.likelyWh, null);
+  assert.strictEqual(floorDesc.likelyText, null);
+  assert.deepStrictEqual(floorDesc.gradeSpan, order.slice(order.indexOf(floorDesc.gradeLow)));
 });
 
 test('impactRequest: the default region, a missing effort and embodied mean the engine defaults', () => {

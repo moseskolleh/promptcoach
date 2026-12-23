@@ -131,25 +131,52 @@ function formatWhRange(lowWh, highWh) {
 // Labelling an impact (PLAN.md Step 8)
 // ---------------------------------------------------------------------------
 
-// What each estimator is called on screen.
+// What each estimator is called on screen, in plain words.
 const METHOD_CHIPS = {
-  tier: 'estimated · tier',
-  'active-params': 'estimated · from parameters'
+  tier: 'Estimate · from similar models',
+  'active-params': 'Estimate · from model size'
 };
+
+// The note on every estimate: the direction the estimate errs in.
+const ESTIMATE_NOTE = 'Probably an overestimate';
+
+// The grades, cheapest first (GRADE_BANDS order).
+const GRADE_ORDER = Object.freeze(Object.keys(GRADE_COLORS));
+
+/** The grades from low to high inclusive; a null high (a floor) runs to the last grade. */
+function gradesBetween(low, high) {
+  const from = GRADE_ORDER.indexOf(low);
+  if (from < 0) return [];
+  const to = high === null || high === undefined ? GRADE_ORDER.length - 1 : GRADE_ORDER.indexOf(high);
+  return GRADE_ORDER.slice(from, Math.max(from, to) + 1);
+}
+
+/** "most likely about 2.48 Wh", or null without a figure. */
+function likelyPhrase(wh) {
+  return Number.isFinite(wh) ? `most likely about ${formatWh(wh)}` : null;
+}
 
 /**
  * How to label an impact from ImpactEngine.estimateImpact (PLAN.md Step 8).
  * A measured or benchmarked model keeps its single number and grade. A model
  * nobody has measured shows its range, its method, a grade range whenever the
- * range crosses a band, and "likely high": the estimates are built from 2025
- * models on 2025 hardware, the chosen direction of error (PLAN.md Step 2).
+ * range crosses a band, and "Probably an overestimate": the estimates are
+ * built from 2025 models on 2025 hardware, the chosen direction of error
+ * (PLAN.md Step 2).
  *
  * whText is the figure to show: the range for a model that thinks, "≥ …" for
  * a floor, the point otherwise (with rangeText beside it). gradeLow and
- * gradeHigh are for colour; gradeHigh is null for a floor. chipText is the
- * method chip and the note together, for a surface with room for one chip.
+ * gradeHigh are for colour; gradeHigh is null for a floor; gradeSpan lists
+ * every grade the range covers. chipText is the method chip and the note
+ * together, for a surface with room for one chip.
+ *
+ * likelyWh is the one figure to lead with: the median of the engine's
+ * simulated runs when `distribution` (engine.estimateDistribution for the
+ * same query) is given, else the range's geometric centre for a model that
+ * thinks, else the figure itself. Null for a floor, which has no likeliest
+ * value. likelyText words it: "most likely about 2.48 Wh".
  */
-function describeImpact(impact) {
+function describeImpact(impact, distribution = null) {
   const grade = impact.grade;
   const range = impact.energy.range;
   if (!range) {
@@ -163,11 +190,14 @@ function describeImpact(impact) {
       floor: false,
       lowWh: wh,
       highWh: wh,
+      likelyWh: wh,
+      likelyText: likelyPhrase(wh),
       whText: formatWh(wh),
       rangeText: null,
       gradeText: grade.grade,
       gradeLow: grade.grade,
       gradeHigh: grade.grade,
+      gradeSpan: [grade.grade],
       gradeLabel: `Eco-grade ${grade.grade}`,
       note: null,
       noteReason: null
@@ -176,9 +206,17 @@ function describeImpact(impact) {
   const low = grade.range.low;
   const high = grade.range.high;
   const method = impact.estimate ? impact.estimate.method : null;
-  const methodChip = METHOD_CHIPS[method] || 'estimated';
-  const note = 'likely high';
+  const methodChip = METHOD_CHIPS[method] || 'Estimate';
+  const note = ESTIMATE_NOTE;
   const rangeText = formatWhRange(range.lowWh, range.highWh);
+  const median = distribution && distribution.energy && distribution.energy.p50Wh;
+  const likelyWh = range.floor
+    ? null
+    : Number.isFinite(median) && median > 0
+      ? median
+      : range.rangeOnly
+        ? Math.sqrt(range.lowWh * range.highWh)
+        : impact.energy.wh;
   const thinks = !!(impact.estimate && impact.estimate.thinkingTokens && impact.estimate.thinkingTokens.highTokens > 0);
   let gradeText;
   let gradeLabel;
@@ -196,16 +234,19 @@ function describeImpact(impact) {
     estimated: true,
     method,
     methodChip,
-    chipText: `${methodChip} · ${note}`,
+    chipText: `${methodChip} · ${note.charAt(0).toLowerCase()}${note.slice(1)}`,
     rangeOnly: range.rangeOnly,
     floor: range.floor,
     lowWh: range.lowWh,
     highWh: range.highWh,
+    likelyWh,
+    likelyText: likelyPhrase(likelyWh),
     whText: range.rangeOnly ? rangeText : formatWh(impact.energy.wh),
     rangeText,
     gradeText,
     gradeLow: low,
     gradeHigh: high,
+    gradeSpan: gradesBetween(low, high),
     gradeLabel,
     note,
     noteReason: range.floor

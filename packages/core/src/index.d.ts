@@ -649,15 +649,22 @@ export function createConverters(equivalents?: EquivalentsData | null): Converte
 export interface ImpactDescription {
   estimated: boolean;
   method: EstimateMethod | null;
-  /** "estimated · tier" or "estimated · from parameters"; null when measured or benchmarked. */
+  /** "Estimate · from similar models" (tier) or "Estimate · from model size" (active-params); null when measured or benchmarked. */
   methodChip: string | null;
-  /** The method chip and the note as one chip: "estimated · tier · likely high"; null when measured or benchmarked. */
+  /** The method chip and the note as one chip: "Estimate · from similar models · probably an overestimate"; null when measured or benchmarked. */
   chipText: string | null;
   rangeOnly: boolean;
   floor: boolean;
   lowWh: number;
   /** Null for a floor. */
   highWh: number | null;
+  /**
+   * The one figure to lead with: the median of the engine's simulated runs when a distribution was passed,
+   * else the range's geometric centre for a model that thinks, else the figure itself. Null for a floor.
+   */
+  likelyWh: number | null;
+  /** "most likely about 2.48 Wh"; null for a floor. */
+  likelyText: string | null;
   /** The figure to show: the range when the model thinks, "≥ …" for a floor, else the point. */
   whText: string;
   /** The Wh range of an estimate; null when measured or benchmarked. */
@@ -667,9 +674,11 @@ export interface ImpactDescription {
   gradeLow: Grade;
   /** Null for a floor. */
   gradeHigh: Grade | null;
+  /** Every grade the range covers, cheapest first: ['B', 'C', 'D', 'E']; a floor runs to E. */
+  gradeSpan: Grade[];
   /** For screen readers: "Eco-grade B to E". */
   gradeLabel: string;
-  /** "likely high" on every estimate; null otherwise. */
+  /** "Probably an overestimate" on every estimate; null otherwise. */
   note: string | null;
   noteReason: string | null;
 }
@@ -728,7 +737,8 @@ export interface ReceiptDescription {
   capHint: string | null;
 }
 
-export function describeImpact(impact: Impact): ImpactDescription;
+/** `distribution` is engine.estimateDistribution for the same query: its median becomes likelyWh. */
+export function describeImpact(impact: Impact, distribution?: { energy: { p50Wh: number } } | null): ImpactDescription;
 export function describeReceipt(input: {
   observed: Impact;
   estimated?: Impact | null;
