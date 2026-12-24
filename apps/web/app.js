@@ -1602,8 +1602,18 @@
     requestAnimationFrame(() => scrollToEl($('coach')));
   }
 
-  function applySharedLink() {
+  /**
+   * Open a #share? link in the coach. The link stays in the address bar, so
+   * a reload (or a phone restoring a discarded tab) opens it again and it
+   * can still be copied. The history entry it was opened in is marked with
+   * it: coming Back to that entry (after the save toast's View, or a nav
+   * link) is not a new link, so the user's edits stay. Opening the link
+   * anew, even the same one, makes a new entry, which opens it.
+   */
+  function applySharedLink({ fromHashChange = false } = {}) {
     if (location.hash.startsWith('#share?')) {
+      const opened = window.history && window.history.state && window.history.state.openedShare;
+      if (fromHashChange && opened === location.hash) return false;
       const params = new URLSearchParams(location.hash.slice('#share?'.length));
       const p = params.get('p');
       if (!p) return false;
@@ -1613,12 +1623,8 @@
         effort: params.get('e'),
         outTokens: Number(params.get('o'))
       });
-      // Once opened, the link becomes #coach, as a shared text does below:
-      // Back (after the save toast's View, or a nav link) then never puts
-      // its prompt over the user's edits, and opening the same link again
-      // is a real change of address that opens it again.
       if (window.history && typeof window.history.replaceState === 'function') {
-        window.history.replaceState(null, '', location.pathname + location.search + '#coach');
+        window.history.replaceState({ ...(window.history.state || {}), openedShare: location.hash }, '');
       }
       return true;
     }
@@ -3633,7 +3639,7 @@
     registerServiceWorker();
     $('retry-load').addEventListener('click', retryLoad);
     window.addEventListener('hashchange', () => {
-      if (state.engine) applySharedLink();
+      if (state.engine) applySharedLink({ fromHashChange: true });
     });
     boot();
   }

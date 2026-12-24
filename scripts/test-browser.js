@@ -324,7 +324,14 @@ async function launchChrome(chromeBin) {
       await viewport(width, height, mobile);
     }
 
-    return { evalJs, waitFor, close, emulate, viewport };
+    /** Reload the page, as the browser's own Reload does, and wait for it to load. */
+    async function reload() {
+      const reloaded = once('Page.loadEventFired', sessionId);
+      await send('Page.reload', {}, sessionId);
+      await reloaded;
+    }
+
+    return { evalJs, waitFor, close, emulate, viewport, reload };
   }
 
   async function close() {
@@ -799,6 +806,28 @@ async function main() {
         bundleMissing = false;
       }
 
+      // A shared link survives a reload (or a phone restoring the tab): it
+      // stays in the address bar and opens again.
+      const sharedHash = '#share?p=' + encodeURIComponent('Explain black holes') + '&m=claude-opus-5-6&e=high';
+      const shared = await browser.newPage(`http://127.0.0.1:${port}/index.html${sharedHash}`);
+      try {
+        const opened = `(() => ({
+          prompt: document.getElementById('prompt-input').value,
+          model: document.getElementById('model-select').value,
+          effort: (document.querySelector('#reasoning-control [aria-checked="true"]') || {}).dataset.effort,
+          hash: location.hash
+        }))()`;
+        const ready = 'document.getElementById("prompt-input").value === "Explain black holes"';
+        await shared.waitFor(ready);
+        const want = { prompt: 'Explain black holes', model: 'claude-opus-5-6', effort: 'high', hash: sharedHash };
+        assert.deepStrictEqual(await shared.evalJs(opened), want);
+        await shared.reload();
+        await shared.waitFor(ready);
+        assert.deepStrictEqual(await shared.evalJs(opened), want, 'a reload opens the link again');
+      } finally {
+        await shared.close();
+      }
+
       // Step 38: PWA Share Target GET query params pre-fill Coach!
       const page = await browser.newPage(`http://127.0.0.1:${port}/index.html?text=How+many+km+is+26.2+miles%3F`);
       try {
@@ -1228,8 +1257,9 @@ async function main() {
 
         const heatPrompt = await page.evalJs('document.getElementById("prompt-input").value');
         // "Compare with <successor>" says Compare no longer follows the
-        // coach; an opened shared link becomes #coach, so Back doesn't put
-        // its prompt over the user's edits, and opening it again does.
+        // coach; an opened shared link stays in the address bar, Back to it
+        // doesn't put its prompt over the user's edits, and opening it
+        // again does.
         const shareLink = '#share?p=' + encodeURIComponent('Please explain photosynthesis') + '&m=claude-opus-5-5';
         const shareBack = await page.evalJs(`new Promise((resolve) => {
           const input = document.getElementById('prompt-input');
@@ -1261,18 +1291,35 @@ async function main() {
         })`);
         assert.strictEqual(shareBack.opened, 'Please explain photosynthesis');
         assert.strictEqual(shareBack.model, 'claude-opus-5-5');
-        assert.strictEqual(shareBack.openedHash, '#coach');
+        assert.strictEqual(shareBack.openedHash, shareLink, 'the opened link stays in the address bar');
         assert.ok(shareBack.successorShown, 'an older model offers its successor');
         assert.notStrictEqual(shareBack.status, 'Synced with Coach prompt');
         assert.strictEqual(shareBack.resetShown, true);
-        assert.strictEqual(shareBack.hash, '#coach');
+        assert.strictEqual(shareBack.hash, shareLink);
         assert.strictEqual(shareBack.kept, true, 'Back keeps the edited prompt');
         // Opening the same link again (pasting it in this tab) opens it.
         const reopened = await page.evalJs(`new Promise((resolve) => {
-          location.hash = ${JSON.stringify(shareLink)};
-          setTimeout(() => resolve({ prompt: document.getElementById('prompt-input').value, model: document.getElementById('model-select').value }), 400);
+          location.hash = '#library';
+          setTimeout(() => {
+            location.hash = ${JSON.stringify(shareLink)};
+            setTimeout(() => resolve({ prompt: document.getElementById('prompt-input').value, model: document.getElementById('model-select').value }), 400);
+          }, 200);
         })`);
         assert.deepStrictEqual(reopened, { prompt: 'Please explain photosynthesis', model: 'claude-opus-5-5' });
+        // Two links, then Back to the first: each entry keeps its own mark,
+        // so the edit made after the second stays.
+        const twoLinks = await page.evalJs(`new Promise((resolve) => {
+          const input = document.getElementById('prompt-input');
+          location.hash = '#share?p=' + encodeURIComponent('Second shared prompt about rivers') + '&m=claude-haiku-5-5';
+          setTimeout(() => {
+            const second = input.value;
+            input.value = 'Edited after the second link';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            history.back();
+            setTimeout(() => resolve({ second, after: input.value, hash: location.hash }), 400);
+          }, 400);
+        })`);
+        assert.deepStrictEqual(twoLinks, { second: 'Second shared prompt about rivers', after: 'Edited after the second link', hash: shareLink });
         // Back to the heat pump prompt at High, which the next checks use.
         await page.evalJs(`(() => {
           const sel = document.getElementById('model-select');
