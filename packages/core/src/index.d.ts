@@ -1091,6 +1091,11 @@ export interface SdkUsage {
 }
 export function extractSdkUsage(response: unknown): SdkUsage | null;
 export function resolveCatalogModelId(engine: ImpactEngine, rawModel?: string | null, fallbackModelId?: string): string;
+/**
+ * An Impact from an SDK response's exact usage. Reported reasoning tokens are
+ * counted once, as output; otherwise options.reasoningEffort is priced where
+ * the model offers it, else at its default (effortFor).
+ */
 export function impactFromUsage(
   engine: ImpactEngine,
   response: unknown,

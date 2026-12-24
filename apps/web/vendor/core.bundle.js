@@ -6840,7 +6840,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * Cached input tokens are discounted by `cacheDiscount` (default 0.25), and
    * when exact `reasoningTokens` are reported by the API, decode is priced on
    * `outputTokens + reasoningTokens` with `reasoningEffort: 'none'` so hidden
-   * tokens are counted once rather than guessed!
+   * tokens are counted once rather than guessed. Otherwise
+   * `opts.options.reasoningEffort` is priced where the model offers it, else
+   * at the model's default (core effortFor), as the web and popup do.
    */
   function impactFromUsage(engine, response, opts = {}) {
     const usage = extractSdkUsage(response);
@@ -6852,8 +6854,15 @@ if (typeof module !== 'undefined' && module.exports) {
     const effectiveInput = usage.uncachedInputTokens + usage.cachedInputTokens * cacheDiscount;
     const exactReasoning = usage.reasoningTokens > 0;
     const given = opts.options || {};
-    const effort = exactReasoning ? 'none' : given.reasoningEffort;
     const Core = getCore();
+    // A level the model doesn't offer is priced at its default, as the web
+    // and the popup price it (effortFor), not raw: Claude Fable 5.2 has no
+    // "none", so "none" there would price a model it isn't. Its default
+    // reads as no pick, which prices the same.
+    const picked = given.reasoningEffort && typeof Core.effortFor === 'function'
+      ? Core.effortFor(engine.getModel(modelId), given.reasoningEffort) || undefined
+      : given.reasoningEffort;
+    const effort = exactReasoning ? 'none' : picked;
     const impact = engine.estimateImpact({
       modelId,
       inputTokens: effectiveInput,
