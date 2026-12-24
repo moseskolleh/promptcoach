@@ -1736,6 +1736,12 @@
     params.set('m', state.modelId);
     if (state.regionKey !== 'default') params.set('r', state.regionKey);
     if (state.reasoningEffort) params.set('e', state.reasoningEffort);
+    // A level carried from another model that this one prices as its
+    // default (High picked on Claude Opus 5.6, then Claude Fable 5.2) or
+    // doesn't offer: e can't say it, so c does, and the receiver's Compare,
+    // model tip and saving are the sender's. A link without c opens as it
+    // always has.
+    if (state.wantedEffort && state.wantedEffort !== state.reasoningEffort) params.set('c', state.wantedEffort);
     if (state.outputTouched) params.set('o', String(state.outputTokens));
     return `${location.origin}${location.pathname}#share?${params.toString()}`;
   }
@@ -1766,11 +1772,13 @@
     };
   }
 
-  function cleanCoachInputs({ modelId, region, effort, outTokens }) {
+  function cleanCoachInputs({ modelId, region, effort, carried, outTokens }) {
+    const level = (x) => (typeof x === 'string' && Object.prototype.hasOwnProperty.call(EcoPromptCore.EFFORT_LEVELS, x) ? x : null);
     return {
       modelId: typeof modelId === 'string' && state.engine.getModel(modelId) ? modelId : null,
       region: typeof region === 'string' && state.engine.getRegionCif(region) !== null ? region : 'default',
-      effort: typeof effort === 'string' && Object.prototype.hasOwnProperty.call(EcoPromptCore.EFFORT_LEVELS, effort) ? effort : null,
+      effort: level(effort),
+      carried: level(carried),
       outTokens: Number.isInteger(outTokens) && outTokens > 0 && outTokens <= 200000 ? outTokens : null
     };
   }
@@ -1784,8 +1792,9 @@
     }
     state.regionKey = clean.region;
     $('region-select').value = state.regionKey;
-    // A link's or a saved prompt's effort is a pick, as a tapped segment.
-    setWantedEffort(storedEffort(state.engine.getModel(state.modelId), clean.effort));
+    // A link's or a saved prompt's effort is a pick, as a tapped segment;
+    // a level a link carries from another model (c) is the pick itself.
+    setWantedEffort(clean.carried || storedEffort(state.engine.getModel(state.modelId), clean.effort));
     state.outputTouched = clean.outTokens !== null;
     if (state.outputTouched) {
       state.outputTokens = clean.outTokens;
@@ -1859,6 +1868,7 @@
         modelId: params.get('m'),
         region: params.get('r'),
         effort: params.get('e'),
+        carried: params.get('c'),
         outTokens: Number(params.get('o'))
       });
       if (window.history && typeof window.history.replaceState === 'function') {

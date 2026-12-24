@@ -1017,6 +1017,64 @@ async function main() {
         await shared.close();
       }
 
+      // A level carried from another model travels with the link: High
+      // tapped on Claude Opus 5.6, then Claude Fable 5.2 (where High is the
+      // default) and a prompt. The receiver's Compare effort line, model
+      // tip and its saving are the sender's.
+      const readCarry = `(() => ({
+        model: document.getElementById('model-select').value,
+        effort: (document.querySelector('#reasoning-control [aria-checked="true"]') || {}).dataset.effort,
+        context: document.getElementById('compare-context-env').textContent,
+        tip: [...document.querySelectorAll('#tips-list .tip-action')].map((b) => b.textContent).find((t) => /Switch to /.test(t)) || null
+      }))()`;
+      const sender = await browser.newPage(`http://127.0.0.1:${port}/index.html#coach`);
+      let carryLink;
+      let sent;
+      try {
+        await sender.waitFor('document.getElementById("model-select").options.length > 5');
+        carryLink = await sender.evalJs(`new Promise((resolve) => {
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } });
+          const sel = document.getElementById('model-select');
+          const pick = (id) => { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+          pick('claude-opus-5-6');
+          document.querySelector('#reasoning-control button[data-effort="high"]').click();
+          pick('claude-fable-5-2');
+          const input = document.getElementById('prompt-input');
+          input.value = 'What is the capital of France and why is it historically important?';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          setTimeout(() => {
+            document.getElementById('share-link-btn').click();
+            setTimeout(() => resolve(window.__copied), 200);
+          }, 400);
+        })`);
+        sent = await sender.evalJs(readCarry);
+      } finally {
+        await sender.close();
+      }
+      assert.match(sent.context, /High effort where offered, else each model's default$/);
+      assert.match(sent.tip || '', /^🔁 Switch to .+ \(at least \d+% less\)$/);
+      assert.match(carryLink, /#share\?.*&c=high/);
+      assert.doesNotMatch(carryLink, /[?&]e=/, "High is Fable's default: e stays out, as before");
+      const receiver = await browser.newPage(carryLink);
+      try {
+        await receiver.waitFor('document.getElementById("prompt-input").value.startsWith("What is the capital")');
+        await new Promise((r) => setTimeout(r, 300));
+        assert.deepStrictEqual(await receiver.evalJs(readCarry), sent, 'the receiver sees what the sender saw');
+      } finally {
+        await receiver.close();
+      }
+      // A link with only e opens as it always has: High on Fable is its
+      // default, so nothing is carried.
+      const oldLink = await browser.newPage(`http://127.0.0.1:${port}/index.html#share?p=${encodeURIComponent('Explain black holes')}&m=claude-fable-5-2&e=high`);
+      try {
+        await oldLink.waitFor('document.getElementById("prompt-input").value === "Explain black holes"');
+        const old = await oldLink.evalJs(readCarry);
+        assert.strictEqual(old.effort, 'high');
+        assert.match(old.context, /each model at its default effort$/);
+      } finally {
+        await oldLink.close();
+      }
+
       // Step 38: PWA Share Target GET query params pre-fill Coach!
       const page = await browser.newPage(`http://127.0.0.1:${port}/index.html?text=How+many+km+is+26.2+miles%3F`);
       try {
