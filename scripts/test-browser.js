@@ -740,6 +740,29 @@ async function main() {
           return document.querySelector('[data-demo-composer]').value;
         })()`);
         assert.strictEqual(undone, original);
+
+        // The pill's name is what it shows, then the brand: no aria-label
+        // that leaves the grade and figure out.
+        await gemini.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.value = 'Explain how a heat pump works in detail';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await gemini.waitFor('/minutes|seconds|hours|%/.test(document.querySelector(".epc-pill-text").textContent)');
+        await new Promise((r) => setTimeout(r, 300));
+        const narrowPill = await gemini.evalJs(`(() => {
+          const pill = document.querySelector('.epc-pill');
+          const r = pill.getBoundingClientRect();
+          return {
+            left: r.left, right: r.right, vw: innerWidth,
+            label: pill.getAttribute('aria-label'),
+            shown: [...pill.children].filter((c) => !c.classList.contains('epc-sr-only') && c.getAttribute('aria-hidden') !== 'true' && !c.hidden).map((c) => c.textContent).join(' '),
+            brand: (pill.querySelector('.epc-sr-only') || {}).textContent
+          };
+        })()`);
+        assert.strictEqual(narrowPill.label, null);
+        assert.match(narrowPill.shown, /^[A-E](–[A-E])? .+/);
+        assert.strictEqual(narrowPill.brand, ', EcoPrompt Coach');
       } finally {
         await gemini.close();
       }

@@ -553,7 +553,9 @@
     pill = document.createElement('button');
     pill.type = 'button';
     pill.className = 'epc-pill';
-    pill.setAttribute('aria-label', 'EcoPrompt Coach impact estimate');
+    // No aria-label: the pill's name is what it shows (the grade and the
+    // figure), so a voice command can name what a sighted user reads; the
+    // brand follows, for screen readers only.
     pill.setAttribute('aria-expanded', 'false');
     pillGrade = document.createElement('span');
     pillGrade.className = 'epc-pill-grade is-idle';
@@ -571,7 +573,10 @@
     chev.className = 'epc-pill-chevron';
     chev.setAttribute('aria-hidden', 'true');
     chev.textContent = '▾';
-    pill.append(pillGrade, pillText, pillEst, chev);
+    const brand = document.createElement('span');
+    brand.className = 'epc-sr-only';
+    brand.textContent = ', EcoPrompt Coach';
+    pill.append(pillGrade, pillText, pillEst, brand, chev);
     pill.addEventListener('click', toggleCard);
 
     card = document.createElement('div');
