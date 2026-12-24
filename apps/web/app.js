@@ -2964,7 +2964,7 @@
     }
     if (impact && impact.model.isReasoning && inputs.effort) {
       const opt = EcoPromptCore.effortOptions(state.engine.getModel(impact.model.id)).find((o) => o.level === inputs.effort);
-      meta.appendChild(el('span', null, `${opt ? opt.label : inputs.effort} effort`));
+      meta.appendChild(el('span', null, EcoPromptCore.effortPhrase(opt ? opt.label : EcoPromptCore.effortLabel(null, inputs.effort), inputs.effort)));
     }
     if (impact) {
       meta.appendChild(el('span', null, `${impact.tokens.input} in / ${impact.tokens.output} out tok`));

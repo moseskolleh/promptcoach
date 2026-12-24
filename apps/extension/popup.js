@@ -24,7 +24,6 @@
   const DEFAULT_SETTINGS = globalThis.EcoPromptDefaults;
   // Effort labels that read as a level ("High effort"); any other label is
   // a provider's named mode and reads alone ("Instant", "Expert").
-  const EFFORT_WORDS = new Set(['Minimal', 'Light', 'Low', 'Medium', 'Standard', 'High', 'Extra high', 'Max']);
   const SettingsHelper = globalThis.EcoPromptSettings;
   const Days = globalThis.EcoPromptDays;
   const History = globalThis.EcoPromptHistory;
@@ -221,11 +220,9 @@
     const decides = !!(model && model.thinking === 'optional' && !model.defaultEffort);
     const def = options.find((o) => o.isDefault);
     // "High effort", but a provider's named mode reads alone ("Instant",
-    // "Fast", "Expert", "Thinking"), as on the web's segments.
-    const text = (o) => {
-      if (o.level === 'none') return o.label === 'Off' ? 'Thinking off' : o.label;
-      return EFFORT_WORDS.has(o.label) ? `${o.label} effort` : o.label;
-    };
+    // "Fast", "Expert", "Thinking"), as on the web's segments and in the
+    // coach's effort tip (core effortPhrase).
+    const text = (o) => Core.effortPhrase(o.label, o.level);
     select.textContent = '';
     const add = (value, label) => {
       const opt = document.createElement('option');

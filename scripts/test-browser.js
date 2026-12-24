@@ -1895,7 +1895,7 @@ async function main() {
       }
     });
 
-    await run('Extension popup: Compare names the effort it prices', async () => {
+    await run('Extension popup: Compare names the effort it prices; a mode reads alone', async () => {
       // A saved setting of Max on Claude Opus 5.6: Compare prices each model
       // at Max where offered, else its default, and says so, as the web does.
       const popup = await browser.newPage(`http://127.0.0.1:${port}/ext/popup.html`, {
@@ -1922,6 +1922,21 @@ async function main() {
         assert.strictEqual(read.model, 'claude-opus-5-6');
         assert.match(read.atMax, /^Synced to Coach: .* Max effort where offered, else each model's default\.$/);
         assert.match(read.atDefault, /Each model at its default effort\.$/);
+        // Grok's levels are its app's modes: the select and the effort tip
+        // say "Fast", never "Fast effort".
+        const grok = await popup.evalJs(`new Promise((resolve) => {
+          document.querySelector('.tab[data-tab="coach"]').click();
+          const sel = document.getElementById('model-select');
+          sel.value = 'grok-4.7';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          setTimeout(() => resolve({
+            options: [...document.getElementById('effort-select').options].map((o) => o.textContent),
+            tips: [...document.querySelectorAll('.tip-desc')].map((t) => t.textContent).join(' | ')
+          }), 300);
+        })`);
+        assert.deepStrictEqual(grok.options, ['Expert · default', 'Fast']);
+        assert.match(grok.tips, /Fast caps this at /);
+        assert.doesNotMatch(grok.tips, /Fast effort/);
       } finally {
         await popup.close();
       }

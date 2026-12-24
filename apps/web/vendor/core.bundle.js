@@ -5796,7 +5796,7 @@ function effortSuggestion(engine, inputs, current = null) {
   const genericOff = target === 'none' && targetLabel === 'Off';
   const name = target === 'none'
     ? (genericOff ? 'Turning thinking off' : `${targetLabel} (no thinking)`)
-    : `${targetLabel} effort`;
+    : effortPhrase(targetLabel, target);
   return {
     targetEffort: target,
     targetLabel,

@@ -501,6 +501,29 @@ test('the effort rule both ways: offered exactly when thinking is >= 30% or the 
   assert.ok(offered > 10, `offered on ${offered} cases`);
 });
 
+test("the effort tip names a level as the effort control does: \"Low effort\", but a named mode alone (\"Fast\")", () => {
+  const analysis = core.analyzePrompt('Write a detailed essay about the French revolution');
+  const tip = (modelId, effort) => core.effortSuggestion(engine, {
+    modelId, inTokens: analysis.tokens, outTokens: analysis.outputEstimate.estimated, taskMultiplier: analysis.energyMultiplier, effort
+  });
+  // Grok's levels are its app's modes: "Fast", never "Fast effort".
+  assert.match(tip('grok-4.7', 'high').sentence, /^Fast caps this at /);
+  assert.strictEqual(tip('grok-4.7', 'high').actionLabel, 'Use Fast');
+  assert.match(tip('claude-opus-5-6', 'max').sentence, /^Low effort caps this at /);
+  assert.match(tip('gpt-6.2-sol', 'max').sentence, /^Instant \(no thinking\) caps this at /);
+  assert.strictEqual(core.effortPhrase('High', 'high'), 'High effort');
+  assert.strictEqual(core.effortPhrase('Expert', 'high'), 'Expert');
+  assert.strictEqual(core.effortPhrase('Thinking', 'standard'), 'Thinking');
+  assert.strictEqual(core.effortPhrase('Off', 'none'), 'Thinking off');
+  assert.strictEqual(core.effortPhrase('Instant', 'none'), 'Instant');
+  // Every level any model offers reads either way, never "Fast effort".
+  for (const m of engine.listModels()) {
+    for (const o of core.effortOptions(engine.getModel(m.id))) {
+      assert.doesNotMatch(core.effortPhrase(o.label, o.level), /^(Fast|Expert|Thinking|Instant|Non-think|Deepthink) effort$/i, `${m.id} ${o.level}`);
+    }
+  }
+});
+
 test('the output-budget tip says where the energy goes when thinking outweighs the answer; minor rows are marked', () => {
   // An explicit effort, so a catalog default can't move the split.
   const { ctx, rows } = tipsFor(LISBON, 'gpt-6.2-sol', { effort: 'standard' });
