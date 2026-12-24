@@ -678,9 +678,15 @@ async function main() {
           c.value = 'How many km is 26.2 miles?';
           c.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
-        await gemini.waitFor('document.querySelector(".epc-pill-grade").textContent === "0"');
+        await gemini.waitFor('document.querySelector(".epc-pill-text").textContent.includes("no AI needed")');
         const instantPill = await gemini.evalJs('document.querySelector(".epc-pill-text").textContent');
         assert.strictEqual(instantPill, '= 42.16 km · no AI needed · 0 Wh');
+        // The pill's disc shows the grade 0 Wh gets, as the card's badge does.
+        const instantDisc = await gemini.evalJs(`(() => {
+          const g = document.querySelector('.epc-pill-grade');
+          return { text: g.textContent, grade: g.dataset.grade };
+        })()`);
+        assert.deepStrictEqual(instantDisc, { text: 'A', grade: 'A' });
 
         await gemini.evalJs('document.querySelector(".epc-pill").click()');
         await gemini.waitFor('document.querySelector(".epc-instant") !== null');

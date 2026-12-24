@@ -1088,6 +1088,20 @@
     else delete el.dataset.span;
   }
 
+  /**
+   * The pill for a prompt this device answers: the grade 0 Wh gets (A), as
+   * the card's badge and the web's grade bar show it, with the answer.
+   */
+  function paintInstantPill(instant) {
+    const zero = engine ? engine.gradeFor(0).grade : 'A';
+    pillGrade.classList.remove('is-idle');
+    pillGrade.textContent = zero;
+    setGradeAttrs(pillGrade, { gradeLow: zero });
+    pillGrade.title = `Eco-grade ${zero}: 0 Wh, answered on this device (no AI call needed)`;
+    pillText.textContent = instant.pillLabel;
+    pillEst.hidden = true;
+  }
+
   function paintReceiptPill(receipt) {
     pill.classList.add('epc-pill-receipt');
     pillGrade.classList.remove('is-idle');
@@ -1177,12 +1191,7 @@
       lastImpact = null;
       lastTurnEstimate = null;
       if (lastInstant) {
-        pillGrade.classList.remove('is-idle');
-        pillGrade.textContent = '0';
-        setGradeAttrs(pillGrade, { gradeLow: '0' });
-        pillGrade.title = 'Instant local answer — 0 Wh (no AI call needed)';
-        pillText.textContent = lastInstant.pillLabel;
-        pillEst.hidden = true;
+        paintInstantPill(lastInstant);
       } else {
         pillGrade.classList.add('is-idle');
         pillGrade.textContent = '–';
@@ -1208,12 +1217,7 @@
       : null;
 
     if (lastInstant) {
-      pillGrade.classList.remove('is-idle');
-      pillGrade.textContent = '0';
-      setGradeAttrs(pillGrade, { gradeLow: '0' });
-      pillGrade.title = 'Instant local answer — 0 Wh (no AI call needed)';
-      pillText.textContent = lastInstant.pillLabel;
-      pillEst.hidden = true;
+      paintInstantPill(lastInstant);
     } else {
       // An estimate shows its range, in everyday units, and says it is one.
       const desc = Core.describeImpact(lastImpact);
