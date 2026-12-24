@@ -354,7 +354,15 @@ async function launchChrome(chromeBin) {
       await reloaded;
     }
 
-    return { evalJs, waitFor, close, emulate, viewport, reload };
+    /** Chrome's computed accessible name for the first element a selector matches. */
+    async function axName(selector) {
+      const { root } = await send('DOM.getDocument', { depth: 0 }, sessionId);
+      const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector }, sessionId);
+      const { nodes } = await send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false }, sessionId);
+      return nodes[0] && nodes[0].name ? nodes[0].name.value : null;
+    }
+
+    return { evalJs, waitFor, close, emulate, viewport, reload, axName };
   }
 
   async function close() {
@@ -765,9 +773,16 @@ async function main() {
         assert.strictEqual(undone, original);
 
         // On a 320 px phone the pill stays 8 px inside the screen (the
-        // figure wraps), and its name is what it shows, then the brand: no
-        // aria-label that leaves the grade and figure out.
+        // figure wraps), and its name is what it shows, then the brand, with
+        // no space before the comma. With nothing typed, its name is plain.
         await gemini.viewport(320, 640, true);
+        await gemini.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.value = '';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await gemini.waitFor('document.querySelector(".epc-pill-text").textContent === "EcoPrompt"');
+        assert.strictEqual(await gemini.axName('.epc-pill'), 'EcoPrompt Coach, no estimate yet');
         await gemini.evalJs(`(() => {
           const c = document.querySelector('[data-demo-composer]');
           c.value = 'Explain how a heat pump works in detail';
@@ -780,15 +795,14 @@ async function main() {
           const r = pill.getBoundingClientRect();
           return {
             left: r.left, right: r.right, vw: innerWidth,
-            label: pill.getAttribute('aria-label'),
-            shown: [...pill.children].filter((c) => !c.classList.contains('epc-sr-only') && c.getAttribute('aria-hidden') !== 'true' && !c.hidden).map((c) => c.textContent).join(' '),
-            brand: (pill.querySelector('.epc-sr-only') || {}).textContent
+            shown: [...pill.children].filter((c) => c.getAttribute('aria-hidden') !== 'true' && !c.hidden).map((c) => c.textContent).join(' ')
           };
         })()`);
+        const pillName = await gemini.axName('.epc-pill');
         assert.ok(narrowPill.left >= 8 && narrowPill.right <= narrowPill.vw - 8, `pill at ${narrowPill.left}–${narrowPill.right} of ${narrowPill.vw}`);
-        assert.strictEqual(narrowPill.label, null);
-        assert.match(narrowPill.shown, /^[A-E](–[A-E])? .+/);
-        assert.strictEqual(narrowPill.brand, ', EcoPrompt Coach');
+        assert.match(narrowPill.shown, /^[A-E](–[A-E])? .+ est\.$/);
+        assert.strictEqual(pillName, `${narrowPill.shown}, EcoPrompt Coach`);
+        assert.doesNotMatch(pillName, / ,/);
       } finally {
         await gemini.close();
       }

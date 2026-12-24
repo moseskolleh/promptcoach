@@ -549,13 +549,33 @@
     return actions;
   }
 
+  /**
+   * The pill's accessible name: what it shows (the grade, the figure,
+   * "est."), then whose it is, "…streaming est., EcoPrompt Coach". It is
+   * set as a label because a name taken from the content joins the pill's
+   * parts (flex items) with spaces, which put one before the comma. It
+   * starts with the shown text, so a voice command can name the button by
+   * what a sighted user reads. With nothing to show yet, the name is plain:
+   * "EcoPrompt Coach, no estimate yet", not a bare dash and the brand twice.
+   */
+  function syncPillName() {
+    if (!pill) return;
+    const idle = pillGrade.classList.contains('is-idle');
+    if (idle && pillText.textContent === 'EcoPrompt') {
+      pill.setAttribute('aria-label', 'EcoPrompt Coach, no estimate yet');
+      return;
+    }
+    // The dash that stands for "no grade" isn't read.
+    const grade = idle && pillGrade.textContent === '–' ? '' : pillGrade.textContent;
+    const shown = [grade, pillText.textContent, pillEst.hidden ? '' : pillEst.textContent].filter(Boolean).join(' ');
+    pill.setAttribute('aria-label', `${shown}, EcoPrompt Coach`);
+  }
+
   function buildUi() {
     pill = document.createElement('button');
     pill.type = 'button';
     pill.className = 'epc-pill';
-    // No aria-label: the pill's name is what it shows (the grade and the
-    // figure), so a voice command can name what a sighted user reads; the
-    // brand follows, for screen readers only.
+    // Named by syncPillName: what it shows, then whose it is.
     pill.setAttribute('aria-expanded', 'false');
     pillGrade = document.createElement('span');
     pillGrade.className = 'epc-pill-grade is-idle';
@@ -573,10 +593,8 @@
     chev.className = 'epc-pill-chevron';
     chev.setAttribute('aria-hidden', 'true');
     chev.textContent = '▾';
-    const brand = document.createElement('span');
-    brand.className = 'epc-sr-only';
-    brand.textContent = ', EcoPrompt Coach';
-    pill.append(pillGrade, pillText, pillEst, brand, chev);
+    pill.append(pillGrade, pillText, pillEst, chev);
+    syncPillName();
     pill.addEventListener('click', toggleCard);
 
     card = document.createElement('div');
@@ -1145,6 +1163,7 @@
     pillGrade.title = `Eco-grade ${zero}: 0 Wh, answered on this device (no AI call needed)`;
     pillText.textContent = instant.pillLabel;
     pillEst.hidden = true;
+    syncPillName();
   }
 
   function paintReceiptPill(receipt) {
@@ -1156,6 +1175,7 @@
     pillText.textContent = `Receipt · ${receipt.pillText}`;
     pillEst.hidden = !receipt.estimated;
     pillEst.title = receipt.headline;
+    syncPillName();
   }
 
   function clearReceiptPill() {
@@ -1225,6 +1245,7 @@
         pillText.textContent = 'EcoPrompt';
         pillEst.hidden = true;
       }
+      syncPillName();
       if (cardOpen) renderCard();
       positionUi();
       return;
@@ -1245,6 +1266,7 @@
         pillText.textContent = 'model not in catalog yet';
         pillEst.hidden = true;
       }
+      syncPillName();
       if (cardOpen) renderCard();
       positionUi();
       return;
@@ -1281,6 +1303,7 @@
       pillEst.hidden = !desc.estimated;
       pillEst.title = desc.chipText || '';
     }
+    syncPillName();
     if (cardOpen) renderCard();
     positionUi();
   }
