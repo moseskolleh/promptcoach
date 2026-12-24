@@ -741,8 +741,10 @@ async function main() {
         })()`);
         assert.strictEqual(undone, original);
 
-        // The pill's name is what it shows, then the brand: no aria-label
-        // that leaves the grade and figure out.
+        // On a 320 px phone the pill stays 8 px inside the screen (the
+        // figure wraps), and its name is what it shows, then the brand: no
+        // aria-label that leaves the grade and figure out.
+        await gemini.viewport(320, 640, true);
         await gemini.evalJs(`(() => {
           const c = document.querySelector('[data-demo-composer]');
           c.value = 'Explain how a heat pump works in detail';
@@ -760,6 +762,7 @@ async function main() {
             brand: (pill.querySelector('.epc-sr-only') || {}).textContent
           };
         })()`);
+        assert.ok(narrowPill.left >= 8 && narrowPill.right <= narrowPill.vw - 8, `pill at ${narrowPill.left}–${narrowPill.right} of ${narrowPill.vw}`);
         assert.strictEqual(narrowPill.label, null);
         assert.match(narrowPill.shown, /^[A-E](–[A-E])? .+/);
         assert.strictEqual(narrowPill.brand, ', EcoPrompt Coach');

@@ -90,7 +90,14 @@
   box-shadow: var(--epc-shadow);
   cursor: pointer;
   white-space: nowrap;
+  /* Never wider than the screen: on a narrow phone the figure wraps
+     instead of running past the edge. */
+  max-width: calc(100vw - 16px);
   transition: border-color 0.2s ease, transform 0.15s ease, background-color 0.2s ease;
+}
+
+.epc-pill > * {
+  flex-shrink: 0;
 }
 
 /* Read by screen readers, not shown. */
@@ -165,6 +172,9 @@
 }
 
 .epc-pill-text {
+  flex-shrink: 1;
+  min-width: 0;
+  white-space: normal;
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
