@@ -53,6 +53,12 @@ function pickEquivalent(value, items) {
  * "43–1080 seconds"; of the units that fit, the centre nearest ~3 wins.
  */
 function pickRangeLabel(low, high, items) {
+  const pick = pickRangeItem(low, high, items);
+  return pick ? pick.label : null;
+}
+
+/** pickRangeLabel's choice with its unit: { item, label }, or null. */
+function pickRangeItem(low, high, items) {
   // First, a unit that suits both ends. A range too wide for any unit's
   // comfortable span still reads in one unit, the largest whose low end
   // counts at least one: "12–6,014 seconds of an LED bulb" can be compared
@@ -70,9 +76,9 @@ function pickRangeLabel(low, high, items) {
       const distance = withinMax
         ? Math.abs(Math.log10(Math.sqrt(nLow * nHigh)) - Math.log10(3))
         : Math.log10(nHigh);
-      if (!best || distance < best.distance) best = { label, distance };
+      if (!best || distance < best.distance) best = { item, label, distance };
     }
-    if (best) return best.label;
+    if (best) return { item: best.item, label: best.label };
   }
   return null;
 }
@@ -80,11 +86,14 @@ function pickRangeLabel(low, high, items) {
 /**
  * An item's label at the high end with its number widened to the range:
  * "100 minutes of an LED bulb" becomes "3.1–100 minutes of an LED bulb".
- * Labels round with round() or Math.round(); the low end follows suit.
+ * Labels round with round() or Math.round(); the low end follows suit, and
+ * an item marked whole (drops, emails) is tried with Math.round only.
  */
 function rangeLabel(item, nLow, nHigh) {
   const text = item.label(nHigh);
-  for (const fmt of [round, Math.round]) {
+  // A thing that only counts whole (drops, emails) rounds both ends whole:
+  // "2–126 drops", never "1.7–126 drops".
+  for (const fmt of item.whole ? [Math.round] : [round, Math.round]) {
     const hi = String(fmt(nHigh));
     const lo = String(fmt(nLow));
     const at = new RegExp(`(^|\\s)${hi.replace('.', '\\.')}(?=[\\s%])`).exec(text);
@@ -149,11 +158,14 @@ function createConverters(equivalents) {
   }
 
   function waterCandidates() {
+    const glass = { perUnit: f.glassMl, label: (n) => `${round(n)} ${plural(round(n), 'glass', 'glasses')} of drinking water`, min: 1, max: 40 };
+    const teaspoon = { perUnit: f.teaspoonMl, label: (n) => `${round(n)} ${plural(round(n), 'teaspoon')} of water`, min: 1, max: 30, larger: glass };
     return [
-      { perUnit: 0.05, label: (n) => (n < 1 ? 'less than a drop of water' : `${Math.round(n)} ${plural(Math.round(n), 'drop')} of water`), max: 100 },
-      { perUnit: f.teaspoonMl, label: (n) => `${round(n)} ${plural(round(n), 'teaspoon')} of water`, min: 1, max: 30 },
+      // A drop of water counts whole: "9 drops", never "8.6 drops".
+      { perUnit: 0.05, label: (n) => (n < 1 ? 'less than a drop of water' : `${Math.round(n)} ${plural(Math.round(n), 'drop')} of water`), max: 100, larger: teaspoon, whole: true },
+      teaspoon,
       { perUnit: f.espressoShotMl, label: (n) => `${round(n)} espresso ${plural(round(n), 'shot')} of water`, min: 1, max: 30 },
-      { perUnit: f.glassMl, label: (n) => `${round(n)} ${plural(round(n), 'glass', 'glasses')} of drinking water`, min: 1, max: 40 },
+      glass,
       { perUnit: f.bottleMl, label: (n) => `${round(n)} water ${plural(round(n), 'bottle')}`, min: 1, max: 60 },
       { perUnit: f.toiletFlushL * 1000, label: (n) => `${round(n)} toilet ${plural(round(n), 'flush', 'flushes')}`, min: 1, max: 100 },
       { perUnit: f.showerLPerMin * 1000, label: (n) => `${round(n)} ${plural(round(n), 'minute')} of showering`, min: 1 }
@@ -173,7 +185,8 @@ function createConverters(equivalents) {
       { perUnit: f.breathGPerMin, label: (n) => `${round(n)} ${plural(round(n), 'minute')} of breathing`, min: 1, max: 30 },
       { perUnit: 1 / carMPerG, label: (n) => `driving a car ${round(n)} ${plural(round(n), 'meter')}`, min: 1, max: 999 },
       { perUnit: f.carGPerKm, label: (n) => `driving a car ${round(n)} km`, min: 1 },
-      { perUnit: f.emailG, label: (n) => `sending ${Math.round(n)} short ${plural(Math.round(n), 'email')}`, min: 2, max: 500 },
+      // An email counts whole: "sending 6 short emails".
+      { perUnit: f.emailG, label: (n) => `sending ${Math.round(n)} short ${plural(Math.round(n), 'email')}`, min: 2, max: 500, whole: true },
       { perUnit: f.treeGPerHour, label: (n) => `${round(n)} ${plural(round(n), 'hour')} of one tree's CO₂ uptake`, min: 1, max: 48 },
       { perUnit: f.treeGPerHour * 24, label: (n) => `${round(n)} ${plural(round(n), 'day')} of one tree's CO₂ uptake`, min: 1 }
     ];
@@ -196,16 +209,37 @@ function createConverters(equivalents) {
     const hi = convert(high);
     const secondary = joinRange(lo.secondary, hi.secondary);
     if (lo.primary === hi.primary) return { primary: lo.primary, secondary };
-    const oneUnit = pickRangeLabel(low, high, convert.candidates());
+    const oneUnit = singleRangeLabel(low, high, convert.candidates());
     return { primary: oneUnit || `between ${lo.primary} and ${hi.primary}`, secondary };
+  }
+
+  // A range in one everyday unit (pickRangeLabel). One that would count
+  // 1,000 or more of it takes a larger step of a thing's ladder instead, as
+  // a Compare column does ("34.4–15,403 seconds of an LED bulb" reads
+  // "0.57–257 minutes of an LED bulb"); when no step holds both ends, the
+  // one unit stays.
+  function singleRangeLabel(low, high, items) {
+    const pick = pickRangeItem(low, high, items);
+    if (pick && high / pick.item.perUnit < SHARED_UNIT_MAX_COUNT) return pick.label;
+    for (const item of pick ? [pick.item, ...items] : items) {
+      const step = columnStep(item, low, high);
+      const label = step ? rangeLabel(step.item, low / step.item.perUnit, high / step.item.perUnit) : null;
+      if (label) return label;
+    }
+    return pick ? pick.label : null;
   }
 
   energy.candidates = energyCandidates;
   water.candidates = waterCandidates;
   carbon.candidates = carbonCandidates;
 
-  // "about 4 minutes", but never "about under a second".
-  const about = (text) => (/^(under|less than) /.test(text) ? text : `about ${text}`);
+  // "about 4 minutes", "driving a car about 2.1 meters" (next to the number
+  // where the unit opens with what you do), but never "about under a second".
+  const about = (text) => {
+    if (/^(under|less than) /.test(text)) return text;
+    if (/^\d/.test(text) || !/\d/.test(text)) return `about ${text}`;
+    return text.replace(/\d/, (d) => `about ${d}`);
+  };
 
   const energyRange = (lowWh, highWh) => inRange(energy, lowWh, highWh);
   const waterRange = (lowMl, highMl) => inRange(water, lowMl, highMl);
@@ -247,10 +281,210 @@ function createConverters(equivalents) {
   }
 
   /**
-   * Narrative summary for aggregated totals (dashboard / weekly recap), e.g.
-   * "Your 142 queries this week used the energy of boiling 3.1 kettles…"
+   * forImpact for a set of impacts shown side by side (Compare): one
+   * everyday unit per metric across the whole set, so the rows can be read
+   * against each other. Every figure a row shows (a range's two ends, an
+   * estimate's "about" point, a floor's least, a measured model's number) is
+   * pooled per metric, and one thing is chosen for the pool the way a single
+   * range picks its unit. The whole column then takes one step of that
+   * thing's ladder (seconds → minutes → hours → days of an LED bulb, drops
+   * → teaspoons → glasses of water): the smallest at which every count is
+   * under 1,000 and every low end at least 0.1, and a larger one while every
+   * figure there still counts one or more and the largest counts 100 or
+   * more. So a bigger number always means a bigger footprint. When no step
+   * holds every row, another thing's ladder is tried; when none does, every
+   * row shows its technical figure instead (the "≈ N×" beside each row
+   * carries the comparison); `everyday` says which. The secondary
+   * (technical) text is forImpact's. A null impact gives null.
+   * opts.unitFrom: other impacts to take the thing from, instead of the set
+   * itself (the coach keeps the thing it showed while only the effort
+   * changes); a row that can't be read in it reads technical.
    */
-  function forTotals(totals, periodLabel) {
+  function forImpacts(impacts, opts = {}) {
+    const list = Array.isArray(impacts) ? impacts : [];
+    const shown = list.map((impact) => (impact ? shownFigures(impact) : null));
+    const singles = list.map((impact) => (impact ? forImpact(impact) : null));
+    const out = list.map((impact) => (impact ? {} : null));
+    const from = Array.isArray(opts.unitFrom) ? opts.unitFrom.map((x) => (x ? shownFigures(x) : null)) : null;
+    for (const [key, convert] of Object.entries(METRICS)) {
+      const unit = columnUnit(shown, key, convert, from);
+      shown.forEach((s, i) => {
+        if (!s) return;
+        const secondary = singles[i][key].secondary;
+        out[i][key] = unit
+          ? { primary: inUnit(unit.item, s[key]), secondary, everyday: true }
+          : { primary: technical(s[key], secondary, convert), secondary, everyday: false };
+      });
+    }
+    return out;
+  }
+
+  const METRICS = { energy, water, carbon };
+
+  // Every positive figure the rows show for one metric.
+  function pooled(shown, key) {
+    const pool = [];
+    for (const s of shown) {
+      if (!s) continue;
+      for (const v of s[key].values) if (v > 0) pool.push(v);
+    }
+    return pool;
+  }
+
+  // The unit forImpacts gives one metric across a set, a step of one
+  // thing's ladder ({ item, stepped }), or null when the column reads
+  // technical. The thing is
+  // chosen from `from` (default: the rows themselves) as a single range
+  // picks its unit; without `from`, another thing whose ladder holds every
+  // row is tried when the first one's can't.
+  function columnUnit(shown, key, convert, from = null) {
+    const pool = pooled(shown, key);
+    if (!pool.length) return null;
+    const lo = Math.min(...pool);
+    const hi = Math.max(...pool);
+    const basis = from ? pooled(from, key) : pool;
+    const pick = basis.length ? pickRangeItem(Math.min(...basis), Math.max(...basis), convert.candidates()) : null;
+    const first = pick ? columnStep(pick.item, lo, hi) : null;
+    if (first || from) return first;
+    for (const item of convert.candidates()) {
+      const step = columnStep(item, lo, hi);
+      if (step) return step;
+    }
+    return null;
+  }
+
+  // Up to this count a figure still reads at a glance.
+  const SHARED_UNIT_MAX_COUNT = 1000;
+  // A low end may read as a fraction, down to this, once a column steps up
+  // ("0.57–17.5 minutes" beside "42–97 minutes").
+  const STEPPED_LOW_MIN = 0.1;
+  // From this count a time or distance steps up to its next unit, while
+  // every figure there still counts at least one: "708 minutes" reads as
+  // "11.8 hours", "550,800 seconds of an LED bulb" as "6.4 days".
+  const STEP_UP_FROM = 100;
+  const LARGER_STEP = { second: [60, 'minute'], minute: [60, 'hour'], hour: [24, 'day'], meter: [1000, 'km'] };
+
+  // The next larger unit of the same thing, as an item with its factor:
+  // a time or distance in the label (seconds of an LED bulb → minutes of an
+  // LED bulb → hours → days; a car's meters → km), or the item's own
+  // `larger` (drops of water → teaspoons → glasses). Null when there is none.
+  function largerUnit(item) {
+    if (item.larger) return { item: item.larger, factor: item.larger.perUnit / item.perUnit };
+    const m = /^(.*?)(\d[\d.]*) (second|minute|hour|meter)s?\b(.*)$/.exec(item.label(STEP_UP_FROM * 2));
+    if (!m || !LARGER_STEP[m[3]]) return null;
+    const [factor, unit] = LARGER_STEP[m[3]];
+    const [, before, , , after] = m;
+    return {
+      factor,
+      item: {
+        perUnit: item.perUnit * factor,
+        label: (n) => `${before}${round(n)} ${unit === 'km' ? 'km' : plural(round(n), unit)}${after}`
+      }
+    };
+  }
+
+  // The step of an item's ladder that reads figures from lo to hi (in the
+  // metric's own unit) at a glance: { item, stepped }, or null. The item
+  // itself must count lo as at least lowMin of it (one, or the item's own
+  // least, as a single range does); a larger step may count a fraction down
+  // to 0.1. The smallest step that keeps every count under 1,000 wins, then
+  // it steps further up while the largest counts 100 or more and every
+  // figure still counts at least one ("11.5–784 hours", not "0.48–32.7
+  // days"; "1.7–9.7 hours", not "101–580 minutes").
+  function columnStep(item, lo, hi, lowMin = Math.max(1, item.min ?? 1)) {
+    if (lo / item.perUnit < lowMin) return null;
+    let cur = item;
+    let stepped = false;
+    let fits = hi / item.perUnit < SHARED_UNIT_MAX_COUNT;
+    for (let next = largerUnit(cur); next; next = largerUnit(cur)) {
+      const nLo = lo / next.item.perUnit;
+      if (fits && !(hi / cur.perUnit >= STEP_UP_FROM && nLo >= 1)) break;
+      if (!fits && nLo < STEPPED_LOW_MIN) return null;
+      cur = next.item;
+      stepped = true;
+      fits = hi / cur.perUnit < SHARED_UNIT_MAX_COUNT;
+    }
+    return fits ? { item: cur, stepped } : null;
+  }
+
+  // A label for one amount in a column's unit, stepped up as a column would
+  // be; null when it still counts 1,000 or more, or too little to count.
+  function steppedLabel(unit, amount) {
+    const step = columnStep(unit.item, amount, amount, unit.stepped ? STEPPED_LOW_MIN : undefined);
+    return step ? step.item.label(amount / step.item.perUnit) : null;
+  }
+
+  /**
+   * An amount of one metric ('energy', 'water' or 'carbon') beside a set of
+   * impacts shown with forImpacts, such as Compare's saving per 100 queries,
+   * in the same everyday thing the set's column uses for that metric, so it
+   * can be read against the rows: "6.4 days of an LED bulb" beside rows in
+   * minutes of an LED bulb. From 100 of a time or distance it steps up
+   * (seconds, minutes, hours, days; meters, km) while the next unit counts
+   * at least one. It must count at least one of the thing (0.1 of a larger
+   * step) and under 1,000; when it can't, or the column reads technical, the
+   * amount reads in its own everyday unit, as energy/water/carbon pick one.
+   * sameUnit says which.
+   * @returns {{primary: string, secondary: string, sameUnit: boolean}}
+   */
+  function inSharedUnit(impacts, metric, amount) {
+    const convert = METRICS[metric];
+    if (!convert) throw new Error(`inSharedUnit: unknown metric ${metric}`);
+    const own = convert(amount);
+    const list = Array.isArray(impacts) ? impacts : [];
+    const unit = columnUnit(list.map((impact) => (impact ? shownFigures(impact) : null)), metric, convert);
+    const label = unit && amount > 0 ? steppedLabel(unit, amount) : null;
+    if (label) return { primary: label, secondary: own.secondary, sameUnit: true };
+    return { primary: own.primary, secondary: own.secondary, sameUnit: false };
+  }
+
+  // What forImpact shows for one metric of an impact: the kind of figure
+  // and its numbers.
+  function shownFigures(impact) {
+    const range = impact.energy.range;
+    const dims = {
+      energy: [impact.energy.wh, range && range.lowWh, range && range.highWh],
+      water: [impact.water.ml, range && impact.water.range.lowMl, range && impact.water.range.highMl],
+      carbon: [impact.carbon.gCO2e, range && impact.carbon.range.lowG, range && impact.carbon.range.highG]
+    };
+    const out = {};
+    for (const [key, [point, low, high]] of Object.entries(dims)) {
+      if (!range) out[key] = { kind: 'point', values: [point] };
+      else if (high === null) out[key] = { kind: 'floor', values: [low] };
+      else if (range.rangeOnly) out[key] = { kind: 'range', values: [low, high] };
+      else out[key] = { kind: 'about', values: [point] };
+    }
+    return out;
+  }
+
+  // A shown figure in the column's unit: "1.5–141 seconds of a microwave",
+  // "about 3 seconds of a microwave", "at least 2 seconds of a microwave".
+  function inUnit(unit, f) {
+    const n = f.values.map((v) => v / unit.perUnit);
+    if (f.kind === 'range') {
+      const lo = n[0];
+      const hi = n[n.length - 1];
+      const label = lo === hi ? unit.label(hi) : rangeLabel(unit, lo, hi);
+      if (label) return label;
+      return `between ${unit.label(lo)} and ${unit.label(hi)}`;
+    }
+    const text = unit.label(n[0]);
+    if (f.kind === 'floor') return `at least ${text}`;
+    if (f.kind === 'about') return about(text);
+    return text;
+  }
+
+  // No everyday unit fits the set: the technical figure, worded as the row's kind.
+  function technical(f, secondary, convert) {
+    return f.kind === 'about' ? `about ${convert(f.values[0]).secondary}` : secondary;
+  }
+
+  /**
+   * Narrative summary for aggregated totals (dashboard / weekly recap), e.g.
+   * "Your 142 queries this week used the energy of boiling 3.1 kettles…".
+   * With { team: true }, a team's: "Your team's 480 queries used…".
+   */
+  function forTotals(totals, periodLabel, opts = {}) {
     // With an estimate among them, the totals are a range too.
     const r = totals.range;
     const e = r ? energyRange(r.lowWh, r.highWh) : energy(totals.energyWh);
@@ -261,7 +495,7 @@ function createConverters(equivalents) {
       water: w,
       carbon: c,
       sentence:
-        `Your ${totals.queries} ${plural(totals.queries, 'query', 'queries')}` +
+        `${opts && opts.team ? 'Your team\'s' : 'Your'} ${presentation().formatCount(totals.queries)} ${plural(totals.queries, 'query', 'queries')}` +
         (periodLabel ? ` ${periodLabel}` : '') +
         ` used the energy of ${e.primary} (${e.secondary}), ` +
         `the water of ${w.primary} (${w.secondary}), ` +
@@ -269,7 +503,7 @@ function createConverters(equivalents) {
     };
   }
 
-  return { energy, water, carbon, energyRange, waterRange, carbonRange, forImpact, forTotals, factors: f };
+  return { energy, water, carbon, energyRange, waterRange, carbonRange, forImpact, forImpacts, inSharedUnit, forTotals, factors: f };
 }
 
 const ConversionsModule = { createConverters };

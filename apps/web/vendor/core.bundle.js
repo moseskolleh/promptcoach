@@ -890,10 +890,16 @@ class ImpactEngine {
    *        unknown or missing means the model's default_effort, else 'standard'
    * @param {boolean} [q.options.multiAgent=false]  several agents answer at
    *        once (Grok Heavy): an estimated model's figure becomes a floor
-   * @param {boolean} [q.options.thinkingOn=false]  the page shows thinking
+   * @param {boolean} [q.options.thinkingOn]  the page shows thinking
    *        switched on (ChatGPT's Medium … Extra High): a model whose thinking
    *        is optional then pays the least thinking, like one that always
-   *        thinks. Adaptive models still decide for themselves.
+   *        thinks. Adaptive models still decide for themselves. Left out
+   *        with an effort given, the switch is unknown: thinking may not run,
+   *        and the low end is 0. To price "a picked level means thinking
+   *        on", pass thinkingOn from core thinkingFor (impactOptions does).
+   *        Left out with no effort given either, an optional model is in its
+   *        catalog default state: default_effort "none" means off, a thinking
+   *        level means on; without a default_effort thinking is not assumed.
    * @param {string} [q.options.regionKey]   override grid for carbon only
    * @param {number} [q.options.cifOverride] direct CIF override (kgCO2e/kWh)
    * @param {boolean} [q.options.includeEmbodied=true] include lifecycle uplift
@@ -911,7 +917,19 @@ class ImpactEngine {
     const taskMult = Number.isFinite(tm) && tm > 0 ? tm : 1;
     // Unknown effort falls back to the model's documented default, else to the
     // benchmark condition — and says which in factors.reasoningEffort.
-    const effortKey = effortLevel(options.reasoningEffort) || model.defaultEffort || 'standard';
+    const explicitEffort = effortLevel(options.reasoningEffort);
+    const effortKey = explicitEffort || model.defaultEffort || 'standard';
+    // Whether a thinking switch is on. Said outright, it stands. An effort
+    // picked with the switch unsaid leaves it unknown: thinking may or may
+    // not run, so the low end is 0 ("Why this number?" says so). Surfaces
+    // that mean "a picked level switches thinking on" say so themselves
+    // through core thinkingFor / impactOptions, which every shipped surface
+    // uses. Neither said nor picked: the model's own default state, so "no
+    // choice" and a pick of the default level through impactOptions price
+    // the same. A model with no documented default is not assumed to think.
+    const thinkingOn = typeof options.thinkingOn === 'boolean' || explicitEffort
+      ? options.thinkingOn === true
+      : model.thinking === 'optional' && !!model.defaultEffort && model.defaultEffort !== 'none';
     // A benchmarked model scales its fitted thinking by a single factor:
     // nothing past high is measured, and it cannot stop thinking, so xhigh
     // and max count as high and none as low. An estimated model's
@@ -951,7 +969,7 @@ class ImpactEngine {
       // the page shows switched on, is sure to pay the low end; adaptive
       // thinking may not think at all.
       const surelyThinks = model.thinking === 'always' ||
-        (model.thinking === 'optional' && options.thinkingOn === true && effortKey !== 'none');
+        (model.thinking === 'optional' && thinkingOn && effortKey !== 'none');
       let lowTokens = 0;
       let highTokens = 0;
       if (model.thinking !== 'none') {
@@ -1125,6 +1143,10 @@ class ImpactEngine {
       factors: {
         taskMultiplier: taskMult,
         reasoningEffort: model.isReasoning ? effortKey : null,
+        // For a model whose thinking is optional: whether it was priced with
+        // thinking on. Null for every other model. Passing it back as
+        // options.thinkingOn, with reasoningEffort, prices the same query.
+        thinkingOn: model.thinking === 'optional' ? thinkingOn && effortKey !== 'none' : null,
         pue: infra.pue,
         wueOnsite: infra.wue_onsite_l_per_kwh,
         wueOffsite: infra.wue_offsite_l_per_kwh,
@@ -1157,9 +1179,12 @@ class ImpactEngine {
 
   /**
    * Compare models on the same query. Returns results sorted most-efficient
-   * first, with potential savings vs the worst option.
+   * first, with potential savings vs the worst option. optionsFor(model),
+   * when given, gives each model its own options (Compare prices each at
+   * the effort it offers: core compareOptionsFor); else every model gets
+   * `options`.
    */
-  compareModels({ modelIds, includeReference = false, inputTokens, outputTokens, options = {} }) {
+  compareModels({ modelIds, includeReference = false, inputTokens, outputTokens, options = {}, optionsFor = null }) {
     // Omitting modelIds means "every model listModels() would list"; an
     // explicit empty list means none.
     const ids = [...new Set(Array.isArray(modelIds)
@@ -1167,7 +1192,8 @@ class ImpactEngine {
       : this.listModels({ includeReference }).map((m) => m.id))];
     const results = [];
     for (const id of ids) {
-      const impact = this.estimateImpact({ modelId: id, inputTokens, outputTokens, options });
+      const own = typeof optionsFor === 'function' && this.getModel(id) ? optionsFor(this.getModel(id)) : options;
+      const impact = this.estimateImpact({ modelId: id, inputTokens, outputTokens, options: own });
       if (impact) results.push(impact);
     }
     results.sort((a, b) => a.energy.wh - b.energy.wh);
@@ -2593,6 +2619,32 @@ function estimateOutputTokens(taskType, inputTokens, budget = null) {
   };
 }
 
+// What a model would write for a query the offline solver answers (a unit
+// conversion, a sum, a clock): one short line, not a task-sized answer, so
+// the "if you asked a model" figure beside the 0 Wh answer isn't inflated.
+const INSTANT_ANSWER_TOKENS = 20;
+
+// Tips that make no sense for a query the offline solver answers.
+const INSTANT_SKIPPED_TIPS = new Set(['output_budget', 'output_budget_long', 'output_budget_ok', 'model']);
+
+/** instant.js, looked up when first used: a sibling module in Node, later in the browser bundle. */
+function instantSolver() {
+  const mod = typeof module !== 'undefined' && module.exports ? require('./instant.js') : globalThis.EcoPromptCore;
+  return mod && typeof mod.solveInstantQuery === 'function' ? mod.solveInstantQuery : null;
+}
+
+/** estimateOutputTokens's shape for a query the offline solver answers. */
+function instantOutputEstimate() {
+  return {
+    estimated: INSTANT_ANSWER_TOKENS,
+    min: Math.round(INSTANT_ANSWER_TOKENS * 0.5),
+    max: Math.round(INSTANT_ANSWER_TOKENS * 1.5),
+    baseline: INSTANT_ANSWER_TOKENS,
+    budgeted: false,
+    instant: true
+  };
+}
+
 const MODEL_RECOMMENDATIONS = {
   IMAGE_GENERATION: 'Use a dedicated image model and reuse good prompts — regeneration is the hidden cost.',
   TEXT_SUMMARIZATION: 'A small model (Gemini 3.5 Flash-Lite, GPT-6 Luna, Claude Haiku 5.5) summarizes just as well.',
@@ -2736,8 +2788,16 @@ function analyzePrompt(text) {
     politeWords.totalTokensSaved = Math.max(1, Math.min(tokens - 1, measured));
   }
   const outputBudget = detectOutputBudget(ctx);
-  const outputEstimate = estimateOutputTokens(taskType.type, tokens, outputBudget);
-  const tips = getOptimizationTips(politeWords, taskType, tokens, ctx, outputBudget);
+  const solve = instantSolver();
+  const instant = !!(solve && solve(text));
+  const outputEstimate = instant
+    ? instantOutputEstimate()
+    : estimateOutputTokens(taskType.type, tokens, outputBudget);
+  let tips = getOptimizationTips(politeWords, taskType, tokens, ctx, outputBudget);
+  // This device answers the query, so it needs no model: advice on how long
+  // the model's answer should be, or which model to ask, would only send it
+  // to one (and "answer in ≤100 words" stops the solver answering).
+  if (instant) tips = tips.filter((t) => !INSTANT_SKIPPED_TIPS.has(t.kind));
   return {
     originalText: text,
     tokens,
@@ -2768,7 +2828,8 @@ const AnalyzerModule = {
   analyzePrompt,
   TASK_TYPES,
   POLITE_PHRASES,
-  ANALYZER_STATS
+  ANALYZER_STATS,
+  INSTANT_ANSWER_TOKENS
 };
 
 if (typeof globalThis !== 'undefined') {
@@ -3050,6 +3111,12 @@ function pickEquivalent(value, items) {
  * "43–1080 seconds"; of the units that fit, the centre nearest ~3 wins.
  */
 function pickRangeLabel(low, high, items) {
+  const pick = pickRangeItem(low, high, items);
+  return pick ? pick.label : null;
+}
+
+/** pickRangeLabel's choice with its unit: { item, label }, or null. */
+function pickRangeItem(low, high, items) {
   // First, a unit that suits both ends. A range too wide for any unit's
   // comfortable span still reads in one unit, the largest whose low end
   // counts at least one: "12–6,014 seconds of an LED bulb" can be compared
@@ -3067,9 +3134,9 @@ function pickRangeLabel(low, high, items) {
       const distance = withinMax
         ? Math.abs(Math.log10(Math.sqrt(nLow * nHigh)) - Math.log10(3))
         : Math.log10(nHigh);
-      if (!best || distance < best.distance) best = { label, distance };
+      if (!best || distance < best.distance) best = { item, label, distance };
     }
-    if (best) return best.label;
+    if (best) return { item: best.item, label: best.label };
   }
   return null;
 }
@@ -3077,11 +3144,14 @@ function pickRangeLabel(low, high, items) {
 /**
  * An item's label at the high end with its number widened to the range:
  * "100 minutes of an LED bulb" becomes "3.1–100 minutes of an LED bulb".
- * Labels round with round() or Math.round(); the low end follows suit.
+ * Labels round with round() or Math.round(); the low end follows suit, and
+ * an item marked whole (drops, emails) is tried with Math.round only.
  */
 function rangeLabel(item, nLow, nHigh) {
   const text = item.label(nHigh);
-  for (const fmt of [round, Math.round]) {
+  // A thing that only counts whole (drops, emails) rounds both ends whole:
+  // "2–126 drops", never "1.7–126 drops".
+  for (const fmt of item.whole ? [Math.round] : [round, Math.round]) {
     const hi = String(fmt(nHigh));
     const lo = String(fmt(nLow));
     const at = new RegExp(`(^|\\s)${hi.replace('.', '\\.')}(?=[\\s%])`).exec(text);
@@ -3146,11 +3216,14 @@ function createConverters(equivalents) {
   }
 
   function waterCandidates() {
+    const glass = { perUnit: f.glassMl, label: (n) => `${round(n)} ${plural(round(n), 'glass', 'glasses')} of drinking water`, min: 1, max: 40 };
+    const teaspoon = { perUnit: f.teaspoonMl, label: (n) => `${round(n)} ${plural(round(n), 'teaspoon')} of water`, min: 1, max: 30, larger: glass };
     return [
-      { perUnit: 0.05, label: (n) => (n < 1 ? 'less than a drop of water' : `${Math.round(n)} ${plural(Math.round(n), 'drop')} of water`), max: 100 },
-      { perUnit: f.teaspoonMl, label: (n) => `${round(n)} ${plural(round(n), 'teaspoon')} of water`, min: 1, max: 30 },
+      // A drop of water counts whole: "9 drops", never "8.6 drops".
+      { perUnit: 0.05, label: (n) => (n < 1 ? 'less than a drop of water' : `${Math.round(n)} ${plural(Math.round(n), 'drop')} of water`), max: 100, larger: teaspoon, whole: true },
+      teaspoon,
       { perUnit: f.espressoShotMl, label: (n) => `${round(n)} espresso ${plural(round(n), 'shot')} of water`, min: 1, max: 30 },
-      { perUnit: f.glassMl, label: (n) => `${round(n)} ${plural(round(n), 'glass', 'glasses')} of drinking water`, min: 1, max: 40 },
+      glass,
       { perUnit: f.bottleMl, label: (n) => `${round(n)} water ${plural(round(n), 'bottle')}`, min: 1, max: 60 },
       { perUnit: f.toiletFlushL * 1000, label: (n) => `${round(n)} toilet ${plural(round(n), 'flush', 'flushes')}`, min: 1, max: 100 },
       { perUnit: f.showerLPerMin * 1000, label: (n) => `${round(n)} ${plural(round(n), 'minute')} of showering`, min: 1 }
@@ -3170,7 +3243,8 @@ function createConverters(equivalents) {
       { perUnit: f.breathGPerMin, label: (n) => `${round(n)} ${plural(round(n), 'minute')} of breathing`, min: 1, max: 30 },
       { perUnit: 1 / carMPerG, label: (n) => `driving a car ${round(n)} ${plural(round(n), 'meter')}`, min: 1, max: 999 },
       { perUnit: f.carGPerKm, label: (n) => `driving a car ${round(n)} km`, min: 1 },
-      { perUnit: f.emailG, label: (n) => `sending ${Math.round(n)} short ${plural(Math.round(n), 'email')}`, min: 2, max: 500 },
+      // An email counts whole: "sending 6 short emails".
+      { perUnit: f.emailG, label: (n) => `sending ${Math.round(n)} short ${plural(Math.round(n), 'email')}`, min: 2, max: 500, whole: true },
       { perUnit: f.treeGPerHour, label: (n) => `${round(n)} ${plural(round(n), 'hour')} of one tree's CO₂ uptake`, min: 1, max: 48 },
       { perUnit: f.treeGPerHour * 24, label: (n) => `${round(n)} ${plural(round(n), 'day')} of one tree's CO₂ uptake`, min: 1 }
     ];
@@ -3193,16 +3267,37 @@ function createConverters(equivalents) {
     const hi = convert(high);
     const secondary = joinRange(lo.secondary, hi.secondary);
     if (lo.primary === hi.primary) return { primary: lo.primary, secondary };
-    const oneUnit = pickRangeLabel(low, high, convert.candidates());
+    const oneUnit = singleRangeLabel(low, high, convert.candidates());
     return { primary: oneUnit || `between ${lo.primary} and ${hi.primary}`, secondary };
+  }
+
+  // A range in one everyday unit (pickRangeLabel). One that would count
+  // 1,000 or more of it takes a larger step of a thing's ladder instead, as
+  // a Compare column does ("34.4–15,403 seconds of an LED bulb" reads
+  // "0.57–257 minutes of an LED bulb"); when no step holds both ends, the
+  // one unit stays.
+  function singleRangeLabel(low, high, items) {
+    const pick = pickRangeItem(low, high, items);
+    if (pick && high / pick.item.perUnit < SHARED_UNIT_MAX_COUNT) return pick.label;
+    for (const item of pick ? [pick.item, ...items] : items) {
+      const step = columnStep(item, low, high);
+      const label = step ? rangeLabel(step.item, low / step.item.perUnit, high / step.item.perUnit) : null;
+      if (label) return label;
+    }
+    return pick ? pick.label : null;
   }
 
   energy.candidates = energyCandidates;
   water.candidates = waterCandidates;
   carbon.candidates = carbonCandidates;
 
-  // "about 4 minutes", but never "about under a second".
-  const about = (text) => (/^(under|less than) /.test(text) ? text : `about ${text}`);
+  // "about 4 minutes", "driving a car about 2.1 meters" (next to the number
+  // where the unit opens with what you do), but never "about under a second".
+  const about = (text) => {
+    if (/^(under|less than) /.test(text)) return text;
+    if (/^\d/.test(text) || !/\d/.test(text)) return `about ${text}`;
+    return text.replace(/\d/, (d) => `about ${d}`);
+  };
 
   const energyRange = (lowWh, highWh) => inRange(energy, lowWh, highWh);
   const waterRange = (lowMl, highMl) => inRange(water, lowMl, highMl);
@@ -3244,10 +3339,210 @@ function createConverters(equivalents) {
   }
 
   /**
-   * Narrative summary for aggregated totals (dashboard / weekly recap), e.g.
-   * "Your 142 queries this week used the energy of boiling 3.1 kettles…"
+   * forImpact for a set of impacts shown side by side (Compare): one
+   * everyday unit per metric across the whole set, so the rows can be read
+   * against each other. Every figure a row shows (a range's two ends, an
+   * estimate's "about" point, a floor's least, a measured model's number) is
+   * pooled per metric, and one thing is chosen for the pool the way a single
+   * range picks its unit. The whole column then takes one step of that
+   * thing's ladder (seconds → minutes → hours → days of an LED bulb, drops
+   * → teaspoons → glasses of water): the smallest at which every count is
+   * under 1,000 and every low end at least 0.1, and a larger one while every
+   * figure there still counts one or more and the largest counts 100 or
+   * more. So a bigger number always means a bigger footprint. When no step
+   * holds every row, another thing's ladder is tried; when none does, every
+   * row shows its technical figure instead (the "≈ N×" beside each row
+   * carries the comparison); `everyday` says which. The secondary
+   * (technical) text is forImpact's. A null impact gives null.
+   * opts.unitFrom: other impacts to take the thing from, instead of the set
+   * itself (the coach keeps the thing it showed while only the effort
+   * changes); a row that can't be read in it reads technical.
    */
-  function forTotals(totals, periodLabel) {
+  function forImpacts(impacts, opts = {}) {
+    const list = Array.isArray(impacts) ? impacts : [];
+    const shown = list.map((impact) => (impact ? shownFigures(impact) : null));
+    const singles = list.map((impact) => (impact ? forImpact(impact) : null));
+    const out = list.map((impact) => (impact ? {} : null));
+    const from = Array.isArray(opts.unitFrom) ? opts.unitFrom.map((x) => (x ? shownFigures(x) : null)) : null;
+    for (const [key, convert] of Object.entries(METRICS)) {
+      const unit = columnUnit(shown, key, convert, from);
+      shown.forEach((s, i) => {
+        if (!s) return;
+        const secondary = singles[i][key].secondary;
+        out[i][key] = unit
+          ? { primary: inUnit(unit.item, s[key]), secondary, everyday: true }
+          : { primary: technical(s[key], secondary, convert), secondary, everyday: false };
+      });
+    }
+    return out;
+  }
+
+  const METRICS = { energy, water, carbon };
+
+  // Every positive figure the rows show for one metric.
+  function pooled(shown, key) {
+    const pool = [];
+    for (const s of shown) {
+      if (!s) continue;
+      for (const v of s[key].values) if (v > 0) pool.push(v);
+    }
+    return pool;
+  }
+
+  // The unit forImpacts gives one metric across a set, a step of one
+  // thing's ladder ({ item, stepped }), or null when the column reads
+  // technical. The thing is
+  // chosen from `from` (default: the rows themselves) as a single range
+  // picks its unit; without `from`, another thing whose ladder holds every
+  // row is tried when the first one's can't.
+  function columnUnit(shown, key, convert, from = null) {
+    const pool = pooled(shown, key);
+    if (!pool.length) return null;
+    const lo = Math.min(...pool);
+    const hi = Math.max(...pool);
+    const basis = from ? pooled(from, key) : pool;
+    const pick = basis.length ? pickRangeItem(Math.min(...basis), Math.max(...basis), convert.candidates()) : null;
+    const first = pick ? columnStep(pick.item, lo, hi) : null;
+    if (first || from) return first;
+    for (const item of convert.candidates()) {
+      const step = columnStep(item, lo, hi);
+      if (step) return step;
+    }
+    return null;
+  }
+
+  // Up to this count a figure still reads at a glance.
+  const SHARED_UNIT_MAX_COUNT = 1000;
+  // A low end may read as a fraction, down to this, once a column steps up
+  // ("0.57–17.5 minutes" beside "42–97 minutes").
+  const STEPPED_LOW_MIN = 0.1;
+  // From this count a time or distance steps up to its next unit, while
+  // every figure there still counts at least one: "708 minutes" reads as
+  // "11.8 hours", "550,800 seconds of an LED bulb" as "6.4 days".
+  const STEP_UP_FROM = 100;
+  const LARGER_STEP = { second: [60, 'minute'], minute: [60, 'hour'], hour: [24, 'day'], meter: [1000, 'km'] };
+
+  // The next larger unit of the same thing, as an item with its factor:
+  // a time or distance in the label (seconds of an LED bulb → minutes of an
+  // LED bulb → hours → days; a car's meters → km), or the item's own
+  // `larger` (drops of water → teaspoons → glasses). Null when there is none.
+  function largerUnit(item) {
+    if (item.larger) return { item: item.larger, factor: item.larger.perUnit / item.perUnit };
+    const m = /^(.*?)(\d[\d.]*) (second|minute|hour|meter)s?\b(.*)$/.exec(item.label(STEP_UP_FROM * 2));
+    if (!m || !LARGER_STEP[m[3]]) return null;
+    const [factor, unit] = LARGER_STEP[m[3]];
+    const [, before, , , after] = m;
+    return {
+      factor,
+      item: {
+        perUnit: item.perUnit * factor,
+        label: (n) => `${before}${round(n)} ${unit === 'km' ? 'km' : plural(round(n), unit)}${after}`
+      }
+    };
+  }
+
+  // The step of an item's ladder that reads figures from lo to hi (in the
+  // metric's own unit) at a glance: { item, stepped }, or null. The item
+  // itself must count lo as at least lowMin of it (one, or the item's own
+  // least, as a single range does); a larger step may count a fraction down
+  // to 0.1. The smallest step that keeps every count under 1,000 wins, then
+  // it steps further up while the largest counts 100 or more and every
+  // figure still counts at least one ("11.5–784 hours", not "0.48–32.7
+  // days"; "1.7–9.7 hours", not "101–580 minutes").
+  function columnStep(item, lo, hi, lowMin = Math.max(1, item.min ?? 1)) {
+    if (lo / item.perUnit < lowMin) return null;
+    let cur = item;
+    let stepped = false;
+    let fits = hi / item.perUnit < SHARED_UNIT_MAX_COUNT;
+    for (let next = largerUnit(cur); next; next = largerUnit(cur)) {
+      const nLo = lo / next.item.perUnit;
+      if (fits && !(hi / cur.perUnit >= STEP_UP_FROM && nLo >= 1)) break;
+      if (!fits && nLo < STEPPED_LOW_MIN) return null;
+      cur = next.item;
+      stepped = true;
+      fits = hi / cur.perUnit < SHARED_UNIT_MAX_COUNT;
+    }
+    return fits ? { item: cur, stepped } : null;
+  }
+
+  // A label for one amount in a column's unit, stepped up as a column would
+  // be; null when it still counts 1,000 or more, or too little to count.
+  function steppedLabel(unit, amount) {
+    const step = columnStep(unit.item, amount, amount, unit.stepped ? STEPPED_LOW_MIN : undefined);
+    return step ? step.item.label(amount / step.item.perUnit) : null;
+  }
+
+  /**
+   * An amount of one metric ('energy', 'water' or 'carbon') beside a set of
+   * impacts shown with forImpacts, such as Compare's saving per 100 queries,
+   * in the same everyday thing the set's column uses for that metric, so it
+   * can be read against the rows: "6.4 days of an LED bulb" beside rows in
+   * minutes of an LED bulb. From 100 of a time or distance it steps up
+   * (seconds, minutes, hours, days; meters, km) while the next unit counts
+   * at least one. It must count at least one of the thing (0.1 of a larger
+   * step) and under 1,000; when it can't, or the column reads technical, the
+   * amount reads in its own everyday unit, as energy/water/carbon pick one.
+   * sameUnit says which.
+   * @returns {{primary: string, secondary: string, sameUnit: boolean}}
+   */
+  function inSharedUnit(impacts, metric, amount) {
+    const convert = METRICS[metric];
+    if (!convert) throw new Error(`inSharedUnit: unknown metric ${metric}`);
+    const own = convert(amount);
+    const list = Array.isArray(impacts) ? impacts : [];
+    const unit = columnUnit(list.map((impact) => (impact ? shownFigures(impact) : null)), metric, convert);
+    const label = unit && amount > 0 ? steppedLabel(unit, amount) : null;
+    if (label) return { primary: label, secondary: own.secondary, sameUnit: true };
+    return { primary: own.primary, secondary: own.secondary, sameUnit: false };
+  }
+
+  // What forImpact shows for one metric of an impact: the kind of figure
+  // and its numbers.
+  function shownFigures(impact) {
+    const range = impact.energy.range;
+    const dims = {
+      energy: [impact.energy.wh, range && range.lowWh, range && range.highWh],
+      water: [impact.water.ml, range && impact.water.range.lowMl, range && impact.water.range.highMl],
+      carbon: [impact.carbon.gCO2e, range && impact.carbon.range.lowG, range && impact.carbon.range.highG]
+    };
+    const out = {};
+    for (const [key, [point, low, high]] of Object.entries(dims)) {
+      if (!range) out[key] = { kind: 'point', values: [point] };
+      else if (high === null) out[key] = { kind: 'floor', values: [low] };
+      else if (range.rangeOnly) out[key] = { kind: 'range', values: [low, high] };
+      else out[key] = { kind: 'about', values: [point] };
+    }
+    return out;
+  }
+
+  // A shown figure in the column's unit: "1.5–141 seconds of a microwave",
+  // "about 3 seconds of a microwave", "at least 2 seconds of a microwave".
+  function inUnit(unit, f) {
+    const n = f.values.map((v) => v / unit.perUnit);
+    if (f.kind === 'range') {
+      const lo = n[0];
+      const hi = n[n.length - 1];
+      const label = lo === hi ? unit.label(hi) : rangeLabel(unit, lo, hi);
+      if (label) return label;
+      return `between ${unit.label(lo)} and ${unit.label(hi)}`;
+    }
+    const text = unit.label(n[0]);
+    if (f.kind === 'floor') return `at least ${text}`;
+    if (f.kind === 'about') return about(text);
+    return text;
+  }
+
+  // No everyday unit fits the set: the technical figure, worded as the row's kind.
+  function technical(f, secondary, convert) {
+    return f.kind === 'about' ? `about ${convert(f.values[0]).secondary}` : secondary;
+  }
+
+  /**
+   * Narrative summary for aggregated totals (dashboard / weekly recap), e.g.
+   * "Your 142 queries this week used the energy of boiling 3.1 kettles…".
+   * With { team: true }, a team's: "Your team's 480 queries used…".
+   */
+  function forTotals(totals, periodLabel, opts = {}) {
     // With an estimate among them, the totals are a range too.
     const r = totals.range;
     const e = r ? energyRange(r.lowWh, r.highWh) : energy(totals.energyWh);
@@ -3258,7 +3553,7 @@ function createConverters(equivalents) {
       water: w,
       carbon: c,
       sentence:
-        `Your ${totals.queries} ${plural(totals.queries, 'query', 'queries')}` +
+        `${opts && opts.team ? 'Your team\'s' : 'Your'} ${presentation().formatCount(totals.queries)} ${plural(totals.queries, 'query', 'queries')}` +
         (periodLabel ? ` ${periodLabel}` : '') +
         ` used the energy of ${e.primary} (${e.secondary}), ` +
         `the water of ${w.primary} (${w.secondary}), ` +
@@ -3266,7 +3561,7 @@ function createConverters(equivalents) {
     };
   }
 
-  return { energy, water, carbon, energyRange, waterRange, carbonRange, forImpact, forTotals, factors: f };
+  return { energy, water, carbon, energyRange, waterRange, carbonRange, forImpact, forImpacts, inSharedUnit, forTotals, factors: f };
 }
 
 const ConversionsModule = { createConverters };
@@ -3415,7 +3710,8 @@ if (typeof module !== 'undefined' && module.exports) {
       inTok,
       outTok,
       opts.reasoningEffort || '',
-      opts.thinkingOn ? 1 : 0,
+      // Unknown is its own state: with no effort, the model's default.
+      opts.thinkingOn === true ? 1 : opts.thinkingOn === false ? 0 : '',
       opts.multiAgent ? 1 : 0,
       opts.floorOnly ? 1 : 0,
       opts.regionKey || '',
@@ -4491,6 +4787,9 @@ if (typeof module !== 'undefined' && module.exports) {
    *   above-median  only a median was published, and the low end is above it
    *   upper-tail  the low end is above the median and the high end above P90
    *   above-p90   even the low end is above the measured P90
+   *
+   * verdict is one short line for under the grade: "OpenAI's measured
+   * median: 0.33 Wh · this estimate's top is likely too high".
    */
   function measuredContext(impact) {
     if (!impact || !impact.model || !impact.energy) return null;
@@ -4539,6 +4838,27 @@ if (typeof module !== 'undefined' && module.exports) {
     } else {
       comparison = `This estimate is in the range ${m.shortName} measured for real queries.`;
     }
+    // One short line for under the grade: the measured median, then which
+    // way the estimate sits against what was measured.
+    const anchor = `${m.shortName}'s measured median${p90 === null ? ` (${m.period})` : ''}: ${wh(med)}`;
+    let verdict;
+    if (p90 === null) {
+      verdict = position === 'above-median'
+        ? `${anchor} · this estimate is above it`
+        : high !== null && high < med
+          ? `${anchor} · this estimate is below it`
+          : `${anchor} · this estimate spans it`;
+    } else if (position === 'above-p90') {
+      verdict = chatSized
+        ? `${anchor} · this estimate is likely too high`
+        : `${anchor} · requests this long are in its largest 10%`;
+    } else if (highOverP90 !== null && highOverP90 >= 3) {
+      verdict = `${anchor} · this estimate's top is likely too high`;
+    } else if (position === 'below-median') {
+      verdict = `${anchor} · this estimate is below it`;
+    } else {
+      verdict = `${anchor} · this estimate is within what ${m.shortName} measured`;
+    }
     // A plain copy, so the context serializes (the MCP server returns JSON).
     const { appliesTo, ...measurement } = m;
     return {
@@ -4549,6 +4869,7 @@ if (typeof module !== 'undefined' && module.exports) {
       highOverP90,
       headline,
       comparison,
+      verdict,
       line: `${headline} ${comparison}`
     };
   }
@@ -4698,25 +5019,52 @@ function formatWhRange(lowWh, highWh) {
 // Labelling an impact (PLAN.md Step 8)
 // ---------------------------------------------------------------------------
 
-// What each estimator is called on screen.
+// What each estimator is called on screen, in plain words.
 const METHOD_CHIPS = {
-  tier: 'estimated · tier',
-  'active-params': 'estimated · from parameters'
+  tier: 'Estimate · from similar models',
+  'active-params': 'Estimate · from model size'
 };
+
+// The note on every estimate: the direction the estimate errs in.
+const ESTIMATE_NOTE = 'Probably an overestimate';
+
+// The grades, cheapest first (GRADE_BANDS order).
+const GRADE_ORDER = Object.freeze(Object.keys(GRADE_COLORS));
+
+/** The grades from low to high inclusive; a null high (a floor) runs to the last grade. */
+function gradesBetween(low, high) {
+  const from = GRADE_ORDER.indexOf(low);
+  if (from < 0) return [];
+  const to = high === null || high === undefined ? GRADE_ORDER.length - 1 : GRADE_ORDER.indexOf(high);
+  return GRADE_ORDER.slice(from, Math.max(from, to) + 1);
+}
+
+/** "most likely about 2.48 Wh", or null without a figure. */
+function likelyPhrase(wh) {
+  return Number.isFinite(wh) ? `most likely about ${formatWh(wh)}` : null;
+}
 
 /**
  * How to label an impact from ImpactEngine.estimateImpact (PLAN.md Step 8).
  * A measured or benchmarked model keeps its single number and grade. A model
  * nobody has measured shows its range, its method, a grade range whenever the
- * range crosses a band, and "likely high": the estimates are built from 2025
- * models on 2025 hardware, the chosen direction of error (PLAN.md Step 2).
+ * range crosses a band, and "Probably an overestimate": the estimates are
+ * built from 2025 models on 2025 hardware, the chosen direction of error
+ * (PLAN.md Step 2).
  *
  * whText is the figure to show: the range for a model that thinks, "≥ …" for
  * a floor, the point otherwise (with rangeText beside it). gradeLow and
- * gradeHigh are for colour; gradeHigh is null for a floor. chipText is the
- * method chip and the note together, for a surface with room for one chip.
+ * gradeHigh are for colour; gradeHigh is null for a floor; gradeSpan lists
+ * every grade the range covers. chipText is the method chip and the note
+ * together, for a surface with room for one chip.
+ *
+ * likelyWh is the one figure to lead with: the median of the engine's
+ * simulated runs when `distribution` (engine.estimateDistribution for the
+ * same query) is given, else the range's geometric centre for a model that
+ * thinks, else the figure itself. Null for a floor, which has no likeliest
+ * value. likelyText words it: "most likely about 2.48 Wh".
  */
-function describeImpact(impact) {
+function describeImpact(impact, distribution = null) {
   const grade = impact.grade;
   const range = impact.energy.range;
   if (!range) {
@@ -4730,11 +5078,14 @@ function describeImpact(impact) {
       floor: false,
       lowWh: wh,
       highWh: wh,
+      likelyWh: wh,
+      likelyText: likelyPhrase(wh),
       whText: formatWh(wh),
       rangeText: null,
       gradeText: grade.grade,
       gradeLow: grade.grade,
       gradeHigh: grade.grade,
+      gradeSpan: [grade.grade],
       gradeLabel: `Eco-grade ${grade.grade}`,
       note: null,
       noteReason: null
@@ -4743,9 +5094,17 @@ function describeImpact(impact) {
   const low = grade.range.low;
   const high = grade.range.high;
   const method = impact.estimate ? impact.estimate.method : null;
-  const methodChip = METHOD_CHIPS[method] || 'estimated';
-  const note = 'likely high';
+  const methodChip = METHOD_CHIPS[method] || 'Estimate';
+  const note = ESTIMATE_NOTE;
   const rangeText = formatWhRange(range.lowWh, range.highWh);
+  const median = distribution && distribution.energy && distribution.energy.p50Wh;
+  const likelyWh = range.floor
+    ? null
+    : Number.isFinite(median) && median > 0
+      ? median
+      : range.rangeOnly
+        ? Math.sqrt(range.lowWh * range.highWh)
+        : impact.energy.wh;
   const thinks = !!(impact.estimate && impact.estimate.thinkingTokens && impact.estimate.thinkingTokens.highTokens > 0);
   let gradeText;
   let gradeLabel;
@@ -4763,16 +5122,19 @@ function describeImpact(impact) {
     estimated: true,
     method,
     methodChip,
-    chipText: `${methodChip} · ${note}`,
+    chipText: `${methodChip} · ${note.charAt(0).toLowerCase()}${note.slice(1)}`,
     rangeOnly: range.rangeOnly,
     floor: range.floor,
     lowWh: range.lowWh,
     highWh: range.highWh,
+    likelyWh,
+    likelyText: likelyPhrase(likelyWh),
     whText: range.rangeOnly ? rangeText : formatWh(impact.energy.wh),
     rangeText,
     gradeText,
     gradeLow: low,
     gradeHigh: high,
+    gradeSpan: gradesBetween(low, high),
     gradeLabel,
     note,
     noteReason: range.floor
@@ -4819,6 +5181,68 @@ function savingClaim(better, worse) {
   return null;
 }
 
+/**
+ * Each row of a comparison measured against its greenest row, the first in
+ * compareModels order, so a Compare row can lead with one figure.
+ *
+ *   greenest  the first row: "Greenest", or "Likely greenest" when another
+ *             row's range overlaps it
+ *   tie       the first row, when no other row is clearly or even probably
+ *             above it (the same figure, or identical ranges): no greenest
+ *             is named, and the text is empty; each other row says "No
+ *             clear difference from …" or "Same as …"
+ *   times     clear of the greenest (savingClaim gives a percentage): the
+ *             ratio of the two likeliest figures (describeImpact likelyWh),
+ *             "≈ 30× Gemini 3.5 Flash-Lite"; two measured figures drop the ≈
+ *   atLeast   a floor clear of the greenest's top, from its least:
+ *             "at least 12× Gemini 3.5 Flash-Lite"
+ *   overlap   the ranges overlap, so no number: "Probably more than … ·
+ *             ranges overlap", or "No clear difference from …"
+ *   same      the same single figure: "Same as …"
+ *
+ * ratio is the number behind times and atLeast, else null. Energy only.
+ * @returns {Array<{kind: string, ratio: number|null, ratioText: string|null, text: string}>}
+ */
+function versusGreenest(results) {
+  const list = Array.isArray(results) ? results.filter(Boolean) : [];
+  if (!list.length) return [];
+  const best = list[0];
+  const b = describeImpact(best);
+  const name = best.model.name;
+  let anyAbove = false;
+  const rows = list.map((r, i) => {
+    if (i === 0) return null;
+    const d = describeImpact(r);
+    const claim = savingClaim(best, r);
+    if (claim) anyAbove = true;
+    if (claim && claim.claim === 'percent') {
+      const floor = d.floor;
+      const ratio = floor ? d.lowWh / b.highWh : d.likelyWh / b.likelyWh;
+      const ratioText = formatRatio(floor ? d.lowWh : d.likelyWh, floor ? b.highWh : b.likelyWh);
+      if (ratioText) {
+        const kind = floor ? 'atLeast' : 'times';
+        const lead = floor ? 'at least ' : (b.estimated || d.estimated ? '≈ ' : '');
+        return { kind, ratio, ratioText, text: `${lead}${ratioText} ${name}` };
+      }
+    }
+    if (claim && claim.claim === 'probably') {
+      return { kind: 'overlap', ratio: null, ratioText: null, text: `Probably more than ${name} · ranges overlap` };
+    }
+    if (!b.estimated && !d.estimated && r.energy.wh === best.energy.wh) {
+      return { kind: 'same', ratio: null, ratioText: null, text: `Same as ${name}` };
+    }
+    return { kind: 'overlap', ratio: null, ratioText: null, text: `No clear difference from ${name}` };
+  });
+  // Nothing even probably above the first row: no row is the greenest.
+  if (list.length > 1 && !anyAbove) {
+    rows[0] = { kind: 'tie', ratio: null, ratioText: null, text: '' };
+    return rows;
+  }
+  const clear = rows.slice(1).every((row) => row.kind === 'times' || row.kind === 'atLeast');
+  rows[0] = { kind: 'greenest', ratio: null, ratioText: null, text: clear ? 'Greenest' : 'Likely greenest' };
+  return rows;
+}
+
 /** A percentage claim's size: "57%", or "at least 54%" from two ranges. */
 function savingPercent(claim) {
   return `${claim.atLeast ? 'at least ' : ''}${claim.percentage}%`;
@@ -4834,16 +5258,32 @@ function savingPhrase(claim) {
 // ---------------------------------------------------------------------------
 
 /**
+ * The one effort rule, for the thinking switch a surface prices: said
+ * outright (true or false), it stands; otherwise a picked thinking level
+ * means thinking is on and "none" means off. With no effort either it stays
+ * unknown, so the engine prices the model's own default state, and picking
+ * a model's default level prices exactly like picking nothing. The web
+ * coach, popup, pill, CLI, MCP server and SDK all price with it.
+ */
+function thinkingFor(effort, thinkingOn) {
+  if (typeof thinkingOn === 'boolean') return thinkingOn;
+  const level = presentCalculator().effortLevel(effort);
+  return level ? level !== 'none' : undefined;
+}
+
+/**
  * The estimateImpact options for a surface's inputs:
  *   { taskMultiplier, effort, thinkingOn, multiAgent, region, embodied }
  * A missing effort or the 'default' region leaves the engine's own default.
+ * thinkingOn follows the one effort rule (thinkingFor): as the surface says
+ * when it knows, else from the effort picked, else unknown.
  */
 function impactOptions(inputs = {}) {
   const tm = Number(inputs.taskMultiplier);
   const opts = {
     taskMultiplier: Number.isFinite(tm) && tm > 0 ? tm : 1,
     reasoningEffort: inputs.effort || undefined,
-    thinkingOn: inputs.thinkingOn === true,
+    thinkingOn: thinkingFor(inputs.effort, inputs.thinkingOn),
     multiAgent: inputs.multiAgent === true,
     regionKey: inputs.region && inputs.region !== 'default' ? inputs.region : undefined,
     includeEmbodied: inputs.embodied !== false
@@ -4871,6 +5311,26 @@ function impactRequest(inputs) {
 // Quick per-model grades
 // ---------------------------------------------------------------------------
 
+/** Two provider names in the order every model list uses: A to Z, case ignored ("xAI" among the X's). */
+function compareProviders(a, b) {
+  return String(a).localeCompare(String(b), 'en', { sensitivity: 'base' });
+}
+
+/**
+ * Models grouped by provider for a picker: [[provider, models], …], the
+ * providers A to Z (compareProviders), each group in catalog order. The
+ * web's model select, Compare picker and Explorer, and the popup's model
+ * select and checklist all list providers this way.
+ */
+function providerGroups(models) {
+  const groups = new Map();
+  for (const m of Array.isArray(models) ? models : []) {
+    if (!groups.has(m.provider)) groups.set(m.provider, []);
+    groups.get(m.provider).push(m);
+  }
+  return [...groups.entries()].sort((a, b) => compareProviders(a[0], b[0]));
+}
+
 /** The typical short query a model's quick grade is taken at. */
 const QUICK_QUERY = Object.freeze({ inTokens: 100, outTokens: 300 });
 
@@ -4879,11 +5339,17 @@ function quickImpact(engine, modelId, inputs = {}) {
   return engine.estimateImpact(impactRequest({ ...inputs, ...QUICK_QUERY, modelId }));
 }
 
-/** describeImpact at the quick query for each model, by id; null when a model can't be priced. */
+/**
+ * describeImpact at the quick query for each model, by id; null when a model
+ * can't be priced. Each model is priced at the effort picking it would leave
+ * it on (effortFor of inputs.effort): the level where it offers it, else its
+ * own default. So a model list's grade is the one picking the model gives.
+ */
 function quickGrades(engine, models, inputs = {}) {
   const out = {};
   for (const m of models) {
-    const impact = quickImpact(engine, m.id, inputs);
+    const model = engine.getModel(m.id);
+    const impact = model ? quickImpact(engine, m.id, { ...inputs, ...switchedEffort(model, inputs.effort) }) : null;
     out[m.id] = impact ? describeImpact(impact) : null;
   }
   return out;
@@ -4941,11 +5407,11 @@ function halveLengthBudget(text) {
   return full.slice(0, offset) + replaced + full.slice(offset + hit[0].length);
 }
 
-/** A multiplier ratio for receipts and summaries: "3.3×", "0.6×", "12×". */
+/** A multiplier ratio for receipts and summaries: "3.3×", "0.6×", "12×", "1,149×". */
 function formatRatio(numerator, denominator) {
   if (!(numerator > 0) || !(denominator > 0)) return null;
   const r = numerator / denominator;
-  return `${r >= 9.95 ? Math.round(r) : r.toFixed(1)}×`;
+  return `${r >= 9.95 ? formatCount(r) : r.toFixed(1)}×`;
 }
 
 /**
@@ -5009,26 +5475,44 @@ function describeReceipt({ observed, estimated = null, capped = null, outTokensO
 function greenerModel(engine, inputs, minPercent = SWITCH_MIN_PERCENT) {
   const ids = engine.listModels().filter((m) => m.sizeClass !== 'Nano').map((m) => m.id);
   if (!ids.includes(inputs.modelId)) ids.push(inputs.modelId);
-  const req = impactRequest(inputs);
-  const cmp = engine.compareModels({
-    modelIds: ids,
-    inputTokens: req.inputTokens,
-    outputTokens: req.outputTokens,
-    options: req.options
-  });
-  const current = cmp.results.find((r) => r.model.id === inputs.modelId);
+  // Each model is priced at the effort a switch would leave it on
+  // (effortFor): the level picked when it offers that level, else its own
+  // default. So the saving claimed is the one the user gets. A pick of the
+  // current model's default carries nothing over, as no pick wouldn't,
+  // unless the surface keeps a wanted level apart from the model's
+  // (inputs.carriedEffort: the popup keeps its saved level across models).
+  const carried = inputs.carriedEffort !== undefined
+    ? inputs.carriedEffort
+    : effortFor(engine.getModel(inputs.modelId), inputs.effort);
+  const results = [];
+  for (const id of ids) {
+    const at = id === inputs.modelId ? inputs : { ...inputs, modelId: id, ...switchedEffort(engine.getModel(id), carried) };
+    const impact = engine.estimateImpact(impactRequest(at));
+    if (impact) results.push(impact);
+  }
+  results.sort((a, b) => a.energy.wh - b.energy.wh);
+  const current = results.find((r) => r.model.id === inputs.modelId);
   if (!current) return null;
   // Every model the ranges say is clearly greener, greenest first (compare
   // order). A switch inside the same provider comes first: the user can make
   // it in the app they already use, without moving their work elsewhere.
   const greener = [];
-  for (const r of cmp.results) {
+  for (const r of results) {
     if (r.model.id === inputs.modelId) continue;
     const claim = savingClaim(r, current);
     if (claim && claim.claim === 'percent' && claim.percentage >= minPercent) greener.push({ model: r.model, claim });
   }
   if (!greener.length) return null;
   return greener.find((g) => g.model.provider === current.model.provider) || greener[0];
+}
+
+// Each effort level's name for a model with no provider vocabulary.
+const GENERIC_EFFORT_LABELS = Object.freeze({ none: 'Off', low: 'Low', standard: 'Standard', high: 'High', xhigh: 'Extra high', max: 'Max' });
+
+/** An effort level as the model's provider names it ("Medium" for OpenAI's standard), else its generic name. */
+function effortLabel(model, level) {
+  const option = model ? effortOptions(model).find((o) => o.level === level) : null;
+  return option ? option.label : (GENERIC_EFFORT_LABELS[level] || String(level));
 }
 
 /**
@@ -5046,7 +5530,7 @@ function effortOptions(model) {
   const C = presentCalculator();
   const levels = C.EFFORT_LEVELS;
   const defaultLevel = model.defaultEffort || 'standard';
-  const generic = { none: 'Off', low: 'Low', standard: 'Standard', high: 'High', xhigh: 'Extra high', max: 'Max' };
+  const generic = GENERIC_EFFORT_LABELS;
   const byLevel = new Map();
   const vocab = model.effortVocab && C.EFFORT_VOCABULARIES[model.effortVocab];
   if (vocab) {
@@ -5067,11 +5551,227 @@ function effortOptions(model) {
 }
 
 /**
+ * The effort to keep when a level picked for one model (its control, a tip,
+ * a setting) carries over to another model: the level when that model
+ * offers it (effortOptions), else null, its own default. A level that
+ * prices exactly like no pick (the model's default, on a model whose
+ * default state is that level) is null too, so picking the default and
+ * picking nothing price and compare alike. A model that can switch
+ * thinking off but names no default keeps every explicit level: there,
+ * picking a level is not the same as leaving it to the model.
+ */
+function effortFor(model, level) {
+  if (!model || !level) return null;
+  const key = presentCalculator().effortLevel(level);
+  const option = key ? effortOptions(model).find((o) => o.level === key) : null;
+  if (!option) return null;
+  const decidesItself = model.thinking === 'optional' && !model.defaultEffort;
+  return option.isDefault && !decidesItself ? null : key;
+}
+
+/**
+ * Why a level can't be priced on a model, for a tool that takes one model
+ * and one level (the MCP server, the CLI), or null when it can: "Claude
+ * Fable 5.2 has no reasoning effort "none"; it offers low (Low), …". A
+ * level the model doesn't offer would price neither what the user asked
+ * nor what the web and popup show (its default), so it is refused.
+ */
+function effortProblem(model, level) {
+  if (!model || !level) return null;
+  const key = presentCalculator().effortLevel(level);
+  if (!key) return null; // an unknown word is the caller's own error
+  const options = effortOptions(model);
+  if (options.some((o) => o.level === key)) return null;
+  if (!options.length) return `${model.name} has no reasoning-effort setting; leave the effort out`;
+  const offered = options.map((o) => `${o.level} (${o.label}${o.isDefault ? ', default' : ''})`).join(', ');
+  return `${model.name} has no reasoning effort "${level}"; it offers ${offered}`;
+}
+
+/** The effort inputs a model gets when a picked level carries over to it (effortFor). */
+function switchedEffort(model, picked) {
+  const level = effortFor(model, picked);
+  return { effort: level || undefined, thinkingOn: level ? level !== 'none' : undefined };
+}
+
+/**
+ * compareModels' optionsFor for a surface's inputs (as impactOptions takes
+ * them): each model priced at the effort picking it would leave it on
+ * (effortFor), the picked level where the model offers it, else its own
+ * default. So a Compare row prices a model as the coach's model tip does
+ * (greenerModel), and as the coach would after a switch to it.
+ */
+function compareOptionsFor(inputs = {}) {
+  return (model) => impactOptions({ ...inputs, ...switchedEffort(model, inputs.effort) });
+}
+
+/**
+ * How an impact's central figure splits: the fixed, input and visible-output
+ * parts the engine fits, and the hidden thinking a model that thinks adds on
+ * top (its central figure less the visible parts; estimated). The split the
+ * coach's energy bar draws. The shares add up to 1.
+ */
+function energySplit(impact) {
+  const { fixedWh, inputWh, outputWh } = impact.energy.breakdown;
+  const visibleWh = fixedWh + inputWh + outputWh;
+  const thinks = !!(impact.estimate && impact.estimate.rangeOnly && impact.estimate.thinkingTokens);
+  const thinkingWh = thinks ? Math.max(0, impact.energy.wh - visibleWh) : 0;
+  const totalWh = Math.max(1e-12, visibleWh + thinkingWh);
+  return {
+    fixedWh,
+    inputWh,
+    outputWh,
+    thinkingWh,
+    visibleWh,
+    totalWh,
+    share: {
+      fixed: fixedWh / totalWh,
+      input: inputWh / totalWh,
+      output: outputWh / totalWh,
+      thinking: thinkingWh / totalWh
+    }
+  };
+}
+
+// The coach offers a lower effort when hidden thinking is at least this
+// share of the central estimate, or the lower effort cuts the top of the
+// range by at least this much.
+const EFFORT_TIP_MIN_SHARE = 0.3;
+
+/** A share as a whole percentage for copy: "18", or "under 1". */
+function shareText(share) {
+  const pct = Math.round(share * 100);
+  return pct >= 1 ? String(pct) : 'under 1';
+}
+
+/**
+ * The lower reasoning effort worth offering on this query, or null. The
+ * coach's effort tip and the right-size banner both use it, so they never
+ * disagree.
+ *
+ * Offered when the model has a lower level than the one priced (its
+ * provider's choices, effortOptions) and either hidden thinking is at least
+ * 30% of the central estimate or that level cuts the top of the range by at
+ * least 30%. The level is the lowest sensible one: thinking off where it
+ * can be switched off (ChatGPT's Instant), else the least effort offered.
+ * Picking it follows the one effort rule: a thinking level switches
+ * thinking on. The claim is worded on the top of the range, which a lower
+ * effort always lowers even when the two ranges overlap:
+ * "Instant (no thinking) caps this at 0.367 Wh instead of 10.8 Wh."
+ *
+ * @param inputs   the coach's inputs, as for impactRequest
+ * @param current  the impact for those inputs, when already worked out
+ */
+function effortSuggestion(engine, inputs, current = null) {
+  if (!engine || !inputs || !inputs.modelId) return null;
+  const model = engine.getModel(inputs.modelId);
+  const options = effortOptions(model);
+  if (options.length < 2) return null;
+  const C = presentCalculator();
+  const levels = C.EFFORT_LEVELS;
+  const active = C.effortLevel(inputs.effort) || model.defaultEffort || 'standard';
+  const target = model.thinking === 'optional' && options.some((o) => o.level === 'none') ? 'none' : options[0].level;
+  if (levels[target].rank >= levels[active].rank) return null;
+  const before = current || engine.estimateImpact(impactRequest(inputs));
+  const after = engine.estimateImpact(impactRequest({ ...inputs, effort: target, thinkingOn: target !== 'none' }));
+  if (!before || !after) return null;
+  // A floor (several agents) has no top to compare.
+  const beforeTopWh = describeImpact(before).highWh;
+  const afterTopWh = describeImpact(after).highWh;
+  if (beforeTopWh === null || afterTopWh === null || !(beforeTopWh > 0)) return null;
+  const cut = 1 - afterTopWh / beforeTopWh;
+  if (!(cut > 0)) return null;
+  const thinkingShare = energySplit(before).share.thinking;
+  if (thinkingShare < EFFORT_TIP_MIN_SHARE && cut < EFFORT_TIP_MIN_SHARE) return null;
+  const targetLabel = options.find((o) => o.level === target).label;
+  const genericOff = target === 'none' && targetLabel === 'Off';
+  const name = target === 'none'
+    ? (genericOff ? 'Turning thinking off' : `${targetLabel} (no thinking)`)
+    : `${targetLabel} effort`;
+  return {
+    targetEffort: target,
+    targetLabel,
+    actionLabel: genericOff ? 'Turn thinking off' : `Use ${targetLabel}`,
+    before,
+    after,
+    beforeTopWh,
+    afterTopWh,
+    topCutPercent: Math.min(99, Math.round(cut * 100)),
+    thinkingShare,
+    claim: savingClaim(after, before),
+    // A benchmarked model has one figure, not a range with a top.
+    sentence: before.energy.range
+      ? `${name} caps this at ${formatWh(afterTopWh)} instead of ${formatWh(beforeTopWh)}.`
+      : `${name} brings this from ${formatWh(beforeTopWh)} to ${formatWh(afterTopWh)}.`
+  };
+}
+
+/** The coach's effort row from an effortSuggestion: ranked with the other tips by its saving. */
+function effortTipRow(suggestion, order) {
+  const pct = suggestion.topCutPercent;
+  const share = suggestion.thinkingShare;
+  const impact = `The top of the range falls ${pct}% on this prompt`;
+  const tip = {
+    kind: 'effort',
+    priority: priorityFor(pct),
+    title: suggestion.targetEffort === 'none' ? 'Answer without hidden thinking' : 'Lower the reasoning effort',
+    description: `${share >= 0.01 ? `Hidden thinking is about ${shareText(share)}% of this estimate. ` : ''}${suggestion.sentence}`,
+    impact,
+    savingsPercent: pct
+  };
+  return {
+    tip,
+    action: {
+      kind: 'effort',
+      label: suggestion.actionLabel,
+      toast: `Effort set to ${suggestion.targetLabel}`,
+      targetEffort: suggestion.targetEffort,
+      targetLabel: suggestion.targetLabel
+    },
+    savingPercent: pct,
+    computed: true,
+    impact,
+    priority: priorityFor(pct),
+    order
+  };
+}
+
+/**
+ * An output-budget tip's description from where this estimate's energy
+ * actually goes, when hidden thinking outweighs the visible answer and the
+ * analyzer's "output tokens dominate" would be wrong. Null to keep the
+ * analyzer's own words.
+ */
+function outputTipDescription(tip, split, savingPercent, budget) {
+  if (!split || !(split.thinkingWh > split.outputWh)) return null;
+  const visible = `The visible answer is ${shareText(split.share.output)}% of this estimate`;
+  // Hidden thinking is estimated from the answer's length, so a shorter
+  // answer saves more than the answer's own share; say why.
+  const why = savingPercent > Math.round(split.share.output * 100) + 5
+    ? ', since a shorter answer needs less hidden thinking too'
+    : '';
+  const saves = `${savingPercent >= 1 ? `about ${savingPercent}%` : 'less than 1%'}${why}`;
+  if (tip.kind === 'output_budget') {
+    return `${visible}; capping it saves ${saves}. Add "answer in ≤100 words" or "bullet points only".`;
+  }
+  if (tip.kind === 'output_budget_long') {
+    const ask = String(tip.description).replace(/\s*Output tokens dominate the energy bill[^.]*\.\s*$/, '');
+    return `${ask} ${visible}; halving it saves ${saves}.`;
+  }
+  if (tip.kind === 'output_budget_ok') {
+    const phrase = budget && budget.phrase ? `"${budget.phrase}" already caps the response length. ` : '';
+    return `${phrase}${visible}, and hidden thinking about ${shareText(split.share.thinking)}%.`;
+  }
+  return null;
+}
+
+/**
  * The one-click action for a coach tip from analyzePrompt, or null when the
  * tip is advice only. Every surface offers the same actions in the same
  * words:
  *   { kind: 'text', label, toast, apply(text) } — apply gives the new prompt
  *   { kind: 'model', label, toast, model, claim } — switch to `model`
+ * The coach's effort row (coachTips) carries a third kind:
+ *   { kind: 'effort', label, toast, targetEffort, targetLabel } — pick that effort
  * ctx is the coach's inputs, as for impactRequest, plus the engine.
  */
 function tipAction(tip, ctx) {
@@ -5127,6 +5827,19 @@ function priorityFor(percent) {
 }
 
 /**
+ * Whether a prompt needs no model at all: the offline solver answers it on
+ * this device (analyzePrompt's outputEstimate.instant), or a tip points to
+ * a calculator, a maps or weather app, or the clock (special_query). Every
+ * surface then leaves out advice on which model to ask and how hard it
+ * should think (coachTips, rightSizeSuggestion's noModel).
+ */
+function needsNoModel(analysis) {
+  if (!analysis) return false;
+  if (analysis.outputEstimate && analysis.outputEstimate.instant) return true;
+  return Array.isArray(analysis.tips) && analysis.tips.some((t) => t.kind === 'special_query');
+}
+
+/**
  * The coach's tips as every surface shows them: each with its one-click
  * action (tipAction), the energy it would save on this prompt where that can
  * be worked out, an impact line from that saving, and a priority that
@@ -5135,23 +5848,34 @@ function priorityFor(percent) {
  *   text actions   the prompt is rewritten and priced again, with the
  *                  answer length re-estimated unless the user set it
  *   model action   the switch's own claim ("at least N% less")
+ *   effort row     a lower reasoning effort (effortSuggestion), its saving
+ *                  the cut in the top of the range
  *   advice only    the analyzer's own estimate, kept as it was
  *
  * A model tip with no clearly greener model is dropped: "right-size the
- * model" with nothing to switch to is noise.
+ * model" with nothing to switch to is noise. So is a rewrite that would make
+ * this prompt cost more (adding "≤100 words" to "12% of 250" stops this
+ * device answering it). A prompt that needs no model (needsNoModel) gets no
+ * model or effort advice. When hidden thinking outweighs
+ * the visible answer, the output-budget tips say so from the actual split
+ * instead of "output tokens dominate". A row that saves under 1% carries
+ * minor: true, for a surface to fold away.
  *
  * @param analysis  analyzePrompt(text)
  * @param ctx       the coach's inputs, as for impactRequest, plus engine;
  *                  outputPinned: true when the user set the answer length
  * @param text      the prompt itself
- * @returns {Array<{tip, action, savingPercent, computed, impact, priority}>}
+ * @returns {Array<{tip, action, savingPercent, computed, impact, priority, minor}>}
  */
 function coachTips(analysis, ctx, text) {
   if (!analysis || !Array.isArray(analysis.tips)) return [];
   const engine = ctx && ctx.engine;
   const before = engine ? engine.estimateImpact(impactRequest(ctx)) : null;
+  const split = before ? energySplit(before) : null;
   const rows = [];
+  const noModel = needsNoModel(analysis);
   analysis.tips.forEach((tip, order) => {
+    if (noModel && tip.kind === 'model') return;
     const action = tipAction(tip, ctx);
     let savingPercent = Number.isFinite(tip.savingsPercent) ? tip.savingsPercent : 0;
     let computed = false;
@@ -5170,6 +5894,8 @@ function coachTips(analysis, ctx, text) {
           outTokens: ctx.outputPinned ? ctx.outTokens : rewritten.outputEstimate.estimated,
           taskMultiplier: rewritten.energyMultiplier
         }));
+        // A rewrite that prices higher is no tip, whatever it tidies.
+        if (after && after.energy.wh > before.energy.wh * (1 + 1e-9)) return;
         if (after && before.energy.wh > 0) {
           savingPercent = Math.max(0, Math.round((1 - after.energy.wh / before.energy.wh) * 100));
           computed = true;
@@ -5179,11 +5905,51 @@ function coachTips(analysis, ctx, text) {
         }
       }
     }
-    rows.push({ tip, action, savingPercent, computed, impact, priority: priorityFor(savingPercent), order });
+    const description = outputTipDescription(tip, split, savingPercent, analysis.outputBudget);
+    const shown = description ? { ...tip, description } : tip;
+    rows.push({ tip: shown, action, savingPercent, computed, impact, priority: priorityFor(savingPercent), order });
   });
+  // A query that shouldn't go to a model at all gets no advice on how hard
+  // the model should think.
+  const effort = before && !noModel ? effortSuggestion(engine, ctx, before) : null;
+  if (effort) rows.push(effortTipRow(effort, analysis.tips.length));
   // Largest saving first; the analyzer's order breaks ties.
   rows.sort((a, b) => (b.savingPercent - a.savingPercent) || (a.order - b.order));
-  return rows.map(({ order, ...row }) => row);
+  return rows.map(({ order, ...row }) => ({ ...row, minor: row.savingPercent < 1 }));
+}
+
+/**
+ * coachTips rows as plain data, for JSON (the MCP server, the CLI's
+ * --json): each tip's kind, words, saving on this prompt and priority, and
+ * its action as what it would do: the rewritten prompt for a text action,
+ * the model for a switch, the level for an effort change.
+ *
+ * @param rows  coachTips(analysis, ctx, text)
+ * @param text  the prompt the rows were made for
+ */
+function coachTipsData(rows, text) {
+  return (Array.isArray(rows) ? rows : []).map((row) => {
+    const a = row.action;
+    let action = null;
+    if (a && a.kind === 'text') {
+      action = { kind: 'text', label: a.label, rewrittenPrompt: typeof text === 'string' ? a.apply(text) : null };
+    } else if (a && a.kind === 'model') {
+      action = { kind: 'model', label: a.label, modelId: a.model.id, modelName: a.model.name };
+    } else if (a && a.kind === 'effort') {
+      action = { kind: 'effort', label: a.label, effort: a.targetEffort, effortLabel: a.targetLabel };
+    }
+    return {
+      kind: row.tip.kind,
+      title: row.tip.title,
+      description: row.tip.description,
+      savingPercent: row.savingPercent,
+      computed: row.computed,
+      impact: row.impact,
+      priority: row.priority,
+      minor: row.minor,
+      action
+    };
+  });
 }
 
 /**
@@ -5236,6 +6002,58 @@ function describeConversationTurn(turnEst, turnNumber) {
   };
 }
 
+/** A link's host for display: "platform.claude.com", without "www.". */
+function hostOf(url) {
+  const m = /^https?:\/\/(?:www\.)?([^/]+)/i.exec(String(url || ''));
+  return m ? m[1] : '';
+}
+
+/**
+ * Source links grouped so each host appears once, with every fact it
+ * vouches for: "platform.claude.com — name, thinking, effort, tier,
+ * pricing, released (fetched, checked 2026-12-08)". url is the host's
+ * first link; links keeps each one. A status of "cited" (the estimators'
+ * papers) isn't shown; mixed statuses and check dates are.
+ */
+function sourcesByHost(links) {
+  const groups = new Map();
+  for (const link of links) {
+    const host = hostOf(link.url);
+    const key = host || link.url || link.facts.join(', ');
+    if (!groups.has(key)) groups.set(key, { host, links: [] });
+    groups.get(key).links.push(link);
+  }
+  const unique = (xs) => [...new Set(xs.filter(Boolean))];
+  return [...groups.values()].map(({ host, links: items }) => {
+    const facts = unique(items.flatMap((l) => l.facts));
+    // Each link's facts not already named, one link's set per clause:
+    // "name, released, tier; OpenAI measured, July 2026".
+    const named = new Set();
+    const clauses = items.map((l) => {
+      const fresh = unique(l.facts).filter((x) => !named.has(x));
+      fresh.forEach((x) => named.add(x));
+      return fresh.join(', ');
+    }).filter(Boolean);
+    const statuses = unique(items.map((l) => l.status));
+    const dates = unique(items.map((l) => l.checkedOn)).sort();
+    const shownStatuses = statuses.filter((st) => st !== 'cited');
+    const checked = dates.length
+      ? `checked ${dates.length > 1 ? `${dates[0]} to ${dates[dates.length - 1]}` : dates[0]}`
+      : '';
+    const paren = [shownStatuses.join(' and '), checked].filter(Boolean).join(', ');
+    return {
+      host,
+      fact: facts.join(', '),
+      facts,
+      url: items[0].url,
+      status: statuses.join(' and '),
+      checkedOn: dates.length ? dates[dates.length - 1] : '',
+      label: `${host ? `${host} — ` : ''}${clauses.join('; ')}${paren ? ` (${paren})` : ''}`,
+      links: items.map((l) => ({ fact: l.facts.join(', '), url: l.url, status: l.status, checkedOn: l.checkedOn }))
+    };
+  });
+}
+
 /**
  * Structured "Why this number?" provenance chain for any Impact (PLAN.md Step 29):
  * estimator / benchmark origin -> coefficients & hidden thinking -> serving host
@@ -5266,13 +6084,21 @@ function explainImpact(impact, engine = null) {
     methodLine = `Fitted linear model (${figure(impact.energy.perTokenOutMwh)} mWh per output token).`;
   }
 
+  // The effort in the provider's own word, as the effort control shows it:
+  // "Medium", never the internal "standard".
   let thinkingLine = null;
+  const effortName = f.reasoningEffort ? effortLabel(record, f.reasoningEffort) : null;
   if (impact.estimate && impact.estimate.thinkingTokens && impact.estimate.thinkingTokens.highTokens > 0) {
     const t = impact.estimate.thinkingTokens;
     const span = t.lowTokens > 0 ? `${formatCount(t.lowTokens)}–${formatCount(t.highTokens)}` : `0–${formatCount(t.highTokens)}`;
-    thinkingLine = `Reasoning (${impact.model.thinking}, effort ${f.reasoningEffort || 'standard'}): adds ${span} hidden chain-of-thought tokens priced at decode cost.`;
-  } else if (impact.model.isReasoning && f.reasoningEffort) {
-    thinkingLine = `Reasoning effort "${f.reasoningEffort}" scales fixed + decode energy.`;
+    const mode = {
+      optional: t.lowTokens > 0 ? 'thinking switched on' : 'thinking may be off, so the low end is 0',
+      always: 'this model always thinks',
+      adaptive: 'the model decides how much to think, so possibly none'
+    }[impact.model.thinking];
+    thinkingLine = `Reasoning effort ${effortName || GENERIC_EFFORT_LABELS.standard}: adds ${span} hidden thinking tokens, priced like output tokens${mode ? ` (${mode})` : ''}.`;
+  } else if (impact.model.isReasoning && effortName) {
+    thinkingLine = `Reasoning effort ${effortName} scales the fixed and output energy.`;
   }
 
   const proxyProvider = f.hostProxyOf && engine && engine.grids && engine.grids.providers
@@ -5290,63 +6116,61 @@ function explainImpact(impact, engine = null) {
     ? `Input clamped at ${formatCount(impact.energy.clamped.atTokens)} tokens (requested ${formatCount(impact.energy.clamped.requestedTokens)}; linear fit supported to ${formatCount(impact.energy.clamped.fittedMaxTokens)}): shown as a lower bound.`
     : null;
 
-  // Each link names where it goes ("platform.claude.com — released,
-  // thinking (fetched, checked …)"), not only what it vouches for.
-  const hostOf = (url) => {
-    const m = /^https?:\/\/(?:www\.)?([^/]+)/i.exec(String(url || ''));
-    return m ? m[1] : '';
-  };
-  let sources = [];
+  // Every link behind the figure, as { facts, url, status, checkedOn }:
+  // the model's own sources, the estimator's basis, then what the provider
+  // measured. Grouped by host below.
+  const links = [];
   if (record && Array.isArray(record.sources) && record.sources.length) {
-    sources = record.sources.map((s) => ({
-      fact: s.fact || 'model',
-      url: s.url,
-      status: s.status,
-      checkedOn: s.checked_on,
-      label: `${hostOf(s.url) ? `${hostOf(s.url)} — ` : ''}${s.fact || 'model'} (${s.status}${s.checked_on ? `, checked ${s.checked_on}` : ''})`
-    }));
+    for (const s of record.sources) {
+      links.push({ facts: String(s.fact || 'model').split(/\s*,\s*/), url: s.url, status: s.status, checkedOn: s.checked_on || '' });
+    }
     // The estimator's own basis, after the model's facts.
     if (impact.estimate && impact.estimate.method === 'tier') {
-      sources.push({
-        fact: 'estimator',
+      links.push({
+        facts: ['the tier estimator\'s reference benchmarks (Jegham et al. 2025, v6)'],
         url: 'https://arxiv.org/abs/2505.09598',
         status: 'cited',
-        checkedOn: '',
-        label: 'arxiv.org — the tier estimator\'s reference benchmarks (Jegham et al. 2025, v6)'
+        checkedOn: ''
       });
     } else if (impact.estimate && impact.estimate.method === 'active-params') {
-      sources.push({
-        fact: 'estimator',
+      links.push({
+        facts: [`EcoLogits, the active-parameter energy model (commit ${String(impact.estimate.inputs.ecologitsCommit).slice(0, 7)})`],
         url: `https://github.com/genai-impact/ecologits/tree/${impact.estimate.inputs.ecologitsCommit}`,
         status: 'cited',
-        checkedOn: '',
-        label: `github.com — EcoLogits, the active-parameter energy model (commit ${String(impact.estimate.inputs.ecologitsCommit).slice(0, 7)})`
+        checkedOn: ''
       });
     }
   } else if (record && record.performanceSource) {
-    sources = [{
-      fact: record.performanceSource,
+    links.push({
+      facts: [`benchmark source: ${record.performanceSource}`],
       url: 'https://arxiv.org/abs/2505.09598',
       status: 'fetched',
-      checkedOn: '',
-      label: `Benchmark source: ${record.performanceSource}`
-    }];
+      checkedOn: ''
+    });
   }
 
+  // The spread of the engine's simulated runs, for the same query the
+  // headline prices (effort, thinking switch, task and floor included).
   let distributionLine = null;
   if (engine && typeof engine.estimateDistribution === 'function' && impact.tokens) {
+    const floor = !!(impact.energy.range && impact.energy.range.floor);
     const dist = engine.estimateDistribution({
       modelId: impact.model.id,
       inputTokens: impact.tokens.input,
       outputTokens: impact.tokens.output,
       options: {
-        reasoningEffort: f.reasoningEffort,
+        reasoningEffort: f.reasoningEffort || undefined,
+        thinkingOn: typeof f.thinkingOn === 'boolean' ? f.thinkingOn : undefined,
+        taskMultiplier: f.taskMultiplier,
+        multiAgent: floor,
         includeEmbodied: f.embodiedFactor > 1
       }
     });
     if (dist) {
       distributionLine =
-        `QMC distribution (P10–P90): ${formatWhRange(dist.energy.p10Wh, dist.energy.p90Wh)} (median ${formatWh(dist.energy.p50Wh)}, grade ${dist.gradeSpan}). ` +
+        `Spread across simulated runs (10th–90th percentile): ${formatWhRange(dist.energy.p10Wh, dist.energy.p90Wh)} ` +
+        `(median ${formatWh(dist.energy.p50Wh)}, grade ${dist.gradeSpan}). ` +
+        'The runs also vary answer length, server load and data-center overheads, so their spread can reach past the headline range. ' +
         dist.attribution.summary;
     }
   }
@@ -5357,15 +6181,15 @@ function explainImpact(impact, engine = null) {
   const measuredLine = measured ? measured.line : null;
   if (measured) {
     for (const s of measured.measurement.sources) {
-      sources.push({
-        fact: 'provider measurement',
+      links.push({
+        facts: [`${measured.measurement.shortName} measured, ${measured.measurement.period}`],
         url: s.url,
         status: s.status,
-        checkedOn: s.checked_on,
-        label: `${hostOf(s.url) ? `${hostOf(s.url)} — ` : ''}${measured.measurement.shortName} measured, ${measured.measurement.period} (${s.status}${s.checked_on ? `, checked ${s.checked_on}` : ''})`
+        checkedOn: s.checked_on || ''
       });
     }
   }
+  const sources = sourcesByHost(links);
 
   return {
     figureText: desc.whText,
@@ -5446,14 +6270,17 @@ const SMALL_MODEL_TASKS = new Set([
 
 /**
  * Send-time right-size advice (PLAN.md Step 27):
- * - Silent for code, debugging, image, and agentic workflows.
- * - Suggests lowering effort on simple prompts when thinking can be turned down.
+ * - Silent for code, debugging, image, and agentic workflows, and when
+ *   ctx.noModel is true: the prompt needs no model (needsNoModel).
+ * - Suggests a lower effort by the coach's effort-tip rule (effortSuggestion).
  * - Suggests a smaller model on summarization / translation / Q&A (or short
  *   general prompts) using range-honest `savingClaim` (never claiming a
  *   percentage when estimated ranges overlap).
  */
 function rightSizeSuggestion(ctx) {
   if (!ctx || !ctx.engine || !ctx.modelId) return null;
+  // Answered on this device, or not a job for a model (needsNoModel).
+  if (ctx.noModel === true) return null;
   const task = ctx.taskTypeRaw || 'GENERAL';
   if (RIGHT_SIZE_SKIP_TASKS.has(task)) return null;
 
@@ -5462,30 +6289,23 @@ function rightSizeSuggestion(ctx) {
   const current = ctx.engine.estimateImpact(impactRequest(ctx));
   if (!current) return null;
 
-  const activeEffort = ctx.effort || model.defaultEffort || 'standard';
-  const highEfforts = new Set(['standard', 'high', 'xhigh', 'max']);
-
   // "Short" is the whole query, input and output: a one-line request for a
   // 2,000-word essay is not short.
   const isShort = current.category === 'short';
 
-  // 1. Effort downshift on a short query when the model can think less.
-  // Only a saving the ranges support is offered: "probably less" is noise.
-  if (isShort && model.isReasoning && model.thinking !== 'always' && highEfforts.has(activeEffort)) {
-    const targetEffort = model.thinking === 'optional' ? 'none' : 'low';
-    const lighter = ctx.engine.estimateImpact(impactRequest({ ...ctx, effort: targetEffort, thinkingOn: targetEffort !== 'none' }));
-    const claim = lighter ? savingClaim(lighter, current) : null;
-    if (claim && claim.claim === 'percent' && claim.percentage >= SWITCH_MIN_PERCENT) {
-      const option = effortOptions(model).find((o) => o.level === targetEffort);
-      const targetLabel = option ? option.label : (targetEffort === 'none' ? 'Off' : 'Low');
-      return {
-        kind: 'effort',
-        targetEffort,
-        targetLabel,
-        claim,
-        headline: `${targetLabel} ${targetEffort === 'none' ? '(no thinking) ' : ''}uses ${savingPhrase(claim)} on this short query.`
-      };
-    }
+  // 1. A lower reasoning effort, by the same rule and in the same words as
+  // the coach's effort tip (effortSuggestion), so the two never disagree.
+  const effort = effortSuggestion(ctx.engine, ctx, current);
+  if (effort) {
+    return {
+      kind: 'effort',
+      targetEffort: effort.targetEffort,
+      targetLabel: effort.targetLabel,
+      actionLabel: effort.actionLabel,
+      claim: effort.claim,
+      topCutPercent: effort.topCutPercent,
+      headline: effort.sentence
+    };
   }
 
   // 2. Model right-sizing on small-model tasks (or short general queries):
@@ -5504,9 +6324,127 @@ function rightSizeSuggestion(ctx) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// The recap share card (PLAN.md Step 46)
+// ---------------------------------------------------------------------------
+
+const RECAP_FONT = 'system-ui, -apple-system, Segoe UI, sans-serif';
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A date as UTC calendar parts, from "2026-11-20", a Date or a timestamp; null otherwise. */
+function calendarDay(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const d = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T00:00:00Z`)
+    : new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return { day: d.getUTCDate(), month: d.getUTCMonth(), year: d.getUTCFullYear() };
+}
+
+/**
+ * A period as people write it: "20 Nov 2026", "1–20 Nov 2026",
+ * "28 Oct – 3 Nov 2026", "28 Dec 2026 – 3 Jan 2027". Either end alone is
+ * that day; neither is ''.
+ */
+function formatDateSpan(from, to) {
+  const a = calendarDay(from);
+  const b = calendarDay(to);
+  const day = (x) => `${x.day} ${MONTHS[x.month]} ${x.year}`;
+  if (!a || !b) return a ? day(a) : b ? day(b) : '';
+  if (a.year === b.year && a.month === b.month) {
+    return a.day === b.day ? day(a) : `${a.day}–${b.day} ${MONTHS[a.month]} ${a.year}`;
+  }
+  if (a.year === b.year) return `${a.day} ${MONTHS[a.month]} – ${day(b)}`;
+  return `${day(a)} – ${day(b)}`;
+}
+
+/**
+ * The recap's period-and-scope line, "1–20 Nov 2026 · 6 contributors ·
+ * estimates", or '' when the data has neither a date range nor more than
+ * one contributor.
+ */
+function recapScopeLine({ fromDate = null, toDate = null, contributors = null } = {}) {
+  const parts = [];
+  const period = formatDateSpan(fromDate, toDate);
+  if (period) parts.push(period);
+  if (Number.isFinite(contributors) && contributors > 1) parts.push(`${formatCount(contributors)} contributors`);
+  if (!parts.length) return '';
+  parts.push('estimates');
+  return parts.join(' · ');
+}
+
+/** Text width in the canvas's current font; an estimate from the font size where measureText is missing. */
+function textWidth(ctx, text) {
+  if (typeof ctx.measureText === 'function') {
+    const m = ctx.measureText(text);
+    if (m && Number.isFinite(m.width)) return m.width;
+  }
+  const px = Number((/(\d+(?:\.\d+)?)px/.exec(String(ctx.font)) || [])[1]) || 16;
+  return String(text).length * px * 0.56;
+}
+
+/** A line cut to fit with "…": after the last whole word that fits, or mid-word for one word too long. */
+function withEllipsis(ctx, line, maxWidth) {
+  const words = line.split(' ');
+  while (words.length > 1 && textWidth(ctx, `${words.join(' ')}…`) > maxWidth) words.pop();
+  let out = words.join(' ');
+  while (out.length > 1 && textWidth(ctx, `${out}…`) > maxWidth) out = out.slice(0, -1);
+  // No dangling "(", "·", comma or full stop before the ellipsis.
+  return `${out.replace(/[\s,;:.·–—(]+$/, '')}…`;
+}
+
+/**
+ * Text broken at word boundaries into at most maxLines lines no wider than
+ * maxWidth; what doesn't fit ends the last line with "…" at a word boundary.
+ */
+function fitLines(ctx, text, maxWidth, maxLines = 1) {
+  const raw = String(text === null || text === undefined ? '' : text).trim().split(/\s+/).filter(Boolean);
+  // A figure keeps its short unit on the same line: "5.4 km", "(2.52 kWh),".
+  const words = [];
+  for (const w of raw) {
+    if (words.length && /\d$/.test(words[words.length - 1]) && /^[A-Za-z%°₂]{1,4}[),.;:]*$/.test(w)) words[words.length - 1] += ` ${w}`;
+    else words.push(w);
+  }
+  const lines = [];
+  let line = '';
+  let i = 0;
+  while (i < words.length && lines.length < maxLines) {
+    const next = line ? `${line} ${words[i]}` : words[i];
+    if (textWidth(ctx, next) <= maxWidth) {
+      line = next;
+      i += 1;
+      continue;
+    }
+    if (!line) {
+      // One word wider than a whole line.
+      line = words[i];
+      i += 1;
+    }
+    lines.push(textWidth(ctx, line) > maxWidth ? withEllipsis(ctx, line, maxWidth) : line);
+    line = '';
+  }
+  if (line && lines.length < maxLines) lines.push(line);
+  if (i < words.length && lines.length) {
+    const last = lines.length - 1;
+    if (!lines[last].endsWith('…')) lines[last] = withEllipsis(ctx, `${lines[last]} ${words[i]}`, maxWidth);
+  }
+  return lines;
+}
+
+/** Draw fitLines' lines from baseline y, one line-height apart; returns how many were drawn. */
+function drawLines(ctx, text, x, y, maxWidth, maxLines, lineHeight) {
+  const lines = fitLines(ctx, text, maxWidth, maxLines);
+  lines.forEach((l, k) => ctx.fillText(l, x, y + k * lineHeight));
+  return lines.length;
+}
+
 /**
  * Render a 1200x630 recap share card onto a 2D `<canvas>` and return its PNG
  * data URL (PLAN.md Step 46). Zero network requests, zero external fonts.
+ * Text is measured and wrapped (at most two lines where there is room) and
+ * cut at a word boundary with "…", never mid-word. With fromDate / toDate
+ * (mergeTeamFiles' range) or more than one contributor, a period-and-scope
+ * line ("1–20 Nov 2026 · 6 contributors · estimates") says what it covers.
  */
 function drawRecapCard(canvas, {
   title = 'Weekly AI Footprint Recap',
@@ -5518,13 +6456,17 @@ function drawRecapCard(canvas, {
   waterSecondary = '',
   carbonPrimary = '',
   carbonSecondary = '',
-  savingsLine = ''
+  savingsLine = '',
+  fromDate = null,
+  toDate = null,
+  contributors = null
 } = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') return null;
   canvas.width = 1200;
   canvas.height = 630;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
+  const font = (weight, px) => `${weight} ${px}px ${RECAP_FONT}`;
 
   ctx.fillStyle = '#0B1120';
   ctx.fillRect(0, 0, 1200, 630);
@@ -5535,17 +6477,30 @@ function drawRecapCard(canvas, {
 
   ctx.fillStyle = '#10B981';
   ctx.fillRect(56, 56, 14, 14);
-  ctx.font = '700 20px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.fillText('ECOPROMPT COACH · LOCAL IMPACT RECAP', 82, 70);
+  ctx.font = font(700, 20);
+  const brand = 'ECOPROMPT COACH · LOCAL IMPACT RECAP';
+  ctx.fillText(brand, 82, 70);
+  const brandEnd = 82 + textWidth(ctx, brand);
+
+  // What the recap covers, right-aligned on the brand row.
+  const scope = recapScopeLine({ fromDate, toDate, contributors });
+  if (scope) {
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = font(500, 18);
+    const [line] = fitLines(ctx, scope, Math.max(200, 1144 - brandEnd - 32), 1);
+    ctx.textAlign = 'right';
+    ctx.fillText(line, 1144, 70);
+    ctx.textAlign = 'left';
+  }
 
   ctx.fillStyle = '#F8FAFC';
-  ctx.font = '800 40px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.fillText(String(title).slice(0, 52), 56, 132);
+  ctx.font = font(800, 40);
+  drawLines(ctx, title, 56, 128, 1088, 1, 44);
 
   if (subtitle) {
     ctx.fillStyle = '#94A3B8';
-    ctx.font = '500 22px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(String(subtitle).slice(0, 88), 56, 172);
+    ctx.font = font(500, 22);
+    drawLines(ctx, subtitle, 56, 166, 1088, 2, 28);
   }
 
   const cards = [
@@ -5555,35 +6510,41 @@ function drawRecapCard(canvas, {
     { label: 'CARBON', p: carbonPrimary || '0 g CO₂e', s: carbonSecondary || '', accent: '#A78BFA' }
   ];
 
+  // The everyday figure takes up to three lines; the technical figures sit
+  // on one baseline under the tallest, two lines where the tiles have room.
+  ctx.font = font(800, 24);
+  const tallest = Math.max(1, ...cards.map((c) => fitLines(ctx, c.p, 218, 3).length));
   cards.forEach((c, idx) => {
     const x = 56 + idx * 276;
-    const y = 216;
+    const y = 222;
     const w = 258;
-    const h = 230;
+    const h = 226;
+    const inner = w - 40;
     ctx.fillStyle = '#111C33';
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = c.accent;
     ctx.fillRect(x, y, w, 6);
-    ctx.font = '700 16px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(c.label, x + 20, y + 40);
+    ctx.font = font(700, 16);
+    ctx.fillText(c.label, x + 20, y + 38);
     ctx.fillStyle = '#F8FAFC';
-    ctx.font = '800 24px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(String(c.p).slice(0, 22), x + 20, y + 104);
+    ctx.font = font(800, 24);
+    drawLines(ctx, c.p, x + 20, y + 82, inner, 3, 30);
+    const sy = y + 82 + tallest * 30 + 16;
     ctx.fillStyle = '#94A3B8';
-    ctx.font = '500 18px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(String(c.s).slice(0, 26), x + 20, y + 148);
+    ctx.font = font(500, 18);
+    drawLines(ctx, c.s, x + 20, sy, inner, sy + 24 <= y + h - 12 ? 2 : 1, 24);
   });
 
   if (savingsLine) {
     ctx.fillStyle = '#064E3B';
     ctx.fillRect(56, 474, 1088, 54);
     ctx.fillStyle = '#A7F3D0';
-    ctx.font = '700 21px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(`🌱 ${String(savingsLine).slice(0, 86)}`, 76, 509);
+    ctx.font = font(700, 21);
+    drawLines(ctx, `🌱 ${savingsLine}`, 76, 509, 1048, 1, 26);
   }
 
   ctx.fillStyle = '#64748B';
-  ctx.font = '500 17px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.font = font(500, 17);
   ctx.fillText('100% client-side · zero prompt text stored · moseskolleh.github.io/promptcoach', 56, 574);
 
   return typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/png') : null;
@@ -5613,10 +6574,16 @@ const PresentModule = {
   BUDGET_DIAL_MODES,
   applyBudgetDial,
   rightSizeSuggestion,
+  needsNoModel,
   drawRecapCard,
+  formatDateSpan,
+  recapScopeLine,
+  fitLines,
   savingClaim,
+  versusGreenest,
   savingPercent,
   savingPhrase,
+  thinkingFor,
   impactOptions,
   impactRequest,
   QUICK_QUERY,
@@ -5627,6 +6594,15 @@ const PresentModule = {
   halveLengthBudget,
   greenerModel,
   effortOptions,
+  effortFor,
+  compareOptionsFor,
+  compareProviders,
+  providerGroups,
+  effortProblem,
+  coachTipsData,
+  energySplit,
+  EFFORT_TIP_MIN_SHARE,
+  effortSuggestion,
   tipAction,
   coachTips,
   TIP_PRIORITY_BANDS,
@@ -5733,14 +6709,23 @@ if (typeof module !== 'undefined' && module.exports) {
       : 0.25;
     const effectiveInput = usage.uncachedInputTokens + usage.cachedInputTokens * cacheDiscount;
     const exactReasoning = usage.reasoningTokens > 0;
+    const given = opts.options || {};
+    const effort = exactReasoning ? 'none' : given.reasoningEffort;
+    const Core = getCore();
     const impact = engine.estimateImpact({
       modelId,
       inputTokens: effectiveInput,
       outputTokens: exactReasoning ? usage.totalDecodeTokens : usage.outputTokens,
       options: {
-        ...opts.options,
-        regionKey: opts.regionKey || (opts.options && opts.options.regionKey),
-        reasoningEffort: exactReasoning ? 'none' : (opts.options && opts.options.reasoningEffort)
+        ...given,
+        regionKey: opts.regionKey || given.regionKey,
+        reasoningEffort: effort,
+        // The page's effort rule (thinkingFor): a picked thinking level
+        // means thinking is on; reported reasoning tokens are counted once,
+        // as output, with thinking off.
+        thinkingOn: exactReasoning
+          ? false
+          : typeof Core.thinkingFor === 'function' ? Core.thinkingFor(effort, given.thinkingOn) : given.thinkingOn
       }
     });
     if (!impact) return null;
@@ -5941,6 +6926,29 @@ if (typeof module !== 'undefined' && module.exports) {
 
   function isCount(x) {
     return typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  }
+
+  // Display names for the provider families a team file groups by (the
+  // keys inferFamily and familyForHost return), spelled as models.json
+  // spells the providers.
+  const FAMILY_NAMES = Object.freeze({
+    openai: 'OpenAI',
+    anthropic: 'Anthropic',
+    google: 'Google',
+    mistral: 'Mistral AI',
+    deepseek: 'DeepSeek',
+    xai: 'xAI',
+    meta: 'Meta',
+    moonshot: 'Moonshot AI',
+    zai: 'Z.ai',
+    alibaba: 'Alibaba',
+    microsoft: 'Microsoft',
+    other: 'Other providers'
+  });
+
+  /** A team file's family key as people say it ('openai' -> 'OpenAI'); unknown keys pass through. */
+  function familyName(key) {
+    return Object.prototype.hasOwnProperty.call(FAMILY_NAMES, key) ? FAMILY_NAMES[key] : String(key);
   }
 
   function canonicalPayload(fileWithoutHash) {
@@ -6246,6 +7254,8 @@ if (typeof module !== 'undefined' && module.exports) {
   const TeamModule = {
     TEAM_SCHEMA,
     TEAM_MIN_CONTRIBUTORS,
+    FAMILY_NAMES,
+    familyName,
     sha256Hex,
     buildTeamFile,
     parseTeamOrHistoryFile,

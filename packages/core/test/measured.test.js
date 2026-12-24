@@ -80,6 +80,17 @@ test('measured context: which models it covers, and where an estimate sits', () 
   assert.strictEqual(hydrogen.position, 'above-median');
   assert.match(hydrogen.comparison, /× the median prompt Google measured in 2025, a fleet older than this model/);
   assert.strictEqual(at('claude-opus-5-5', 100, 300), null);
+  // One short verdict for under the grade, in each position.
+  assert.strictEqual(sol.verdict, 'OpenAI\'s measured median: 0.33 Wh · this estimate\'s top is likely too high');
+  assert.strictEqual(astra.verdict, 'OpenAI\'s measured median: 0.33 Wh · this estimate is likely too high');
+  assert.strictEqual(at('gpt-6.2-sol', 100, 300, 'none').verdict, 'OpenAI\'s measured median: 0.33 Wh · this estimate is within what OpenAI measured');
+  assert.strictEqual(at('gpt-6-luna', 30, 150, 'none').verdict, 'OpenAI\'s measured median: 0.33 Wh · this estimate is below it');
+  assert.strictEqual(long.verdict, 'OpenAI\'s measured median: 0.33 Wh · requests this long are in its largest 10%');
+  assert.strictEqual(hydrogen.verdict, 'Google\'s measured median (2025): 0.24 Wh · this estimate is above it');
+  for (const c of [sol, astra, long, hydrogen]) {
+    assert.ok(c.verdict.length <= 90, c.verdict);
+    assert.ok(c.verdict.startsWith(`${c.measurement.shortName}'s measured median`), c.verdict);
+  }
   // Published figures are shown as published.
   assert.match(sol.headline, /median 0\.33 Wh · 9 in 10 under 2\.7 Wh · mean 2\.9 Wh/);
   // The context serializes (MCP returns it as JSON).

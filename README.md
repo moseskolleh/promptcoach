@@ -115,7 +115,7 @@ reasoning run is an E.
 - 🌍 **About 5 seconds of breathing** (0.04–0.08 g CO₂e)
 
 Nobody has measured a 2026 model, so every figure is an estimate with a
-range and a method chip (*estimated · tier*). The same question to a model
+range and a method chip (*Estimate · from similar models*). The same question to a model
 that always thinks (Claude Opus 5.5 at standard effort): **5.3–12.5 minutes
 of video streaming** (6.90–16.2 Wh) — grade **D–E**. Luna with thinking off
 uses at least 97% less. That's the coaching moment.

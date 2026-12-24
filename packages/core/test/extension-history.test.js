@@ -206,6 +206,20 @@ test('the content script and re-scoring price a send the same way', () => {
     for (const k of Object.keys(again)) assert.strictEqual(again[k], entry[k], `${SENDS[i].modelId} ${k}`);
   }
   assert.strictEqual(History.rescoreRow({ v: 1, energyWh: 1 }, engine), null);
+  // A thinking switch the page never showed is unknown when the send is
+  // priced (the model's default state) and stays unknown when the stored
+  // row (flags.thinkingOn false) is re-scored.
+  for (const m of engine.listModels().filter((x) => x.thinking === 'optional')) {
+    const live = engine.estimateImpact(core.impactRequest({
+      modelId: m.id, inTokens: 120, outTokens: 400, effort: undefined, thinkingOn: undefined, region: 'default', embodied: true
+    }));
+    const row = History.makeEntry({
+      host: 'chatgpt.com', modelId: m.id, modelSource: 'picker', taskType: 'GENERAL', inTokens: 120, outTokensEst: 400,
+      effort: undefined, flags: { multiAgent: false, thinkingOn: undefined }, region: 'default', embodied: true, ts: START
+    }, live);
+    assert.strictEqual(row.flags.thinkingOn, false, m.id);
+    assert.strictEqual(History.rescoreRow(row, engine).energyWh, live.energy.wh, m.id);
+  }
   assert.strictEqual(History.conversationUrl('https://claude.ai/chat/abc?x=1#y'), 'https://claude.ai/chat/abc');
   assert.strictEqual(History.conversationUrl('not a url'), null);
 });

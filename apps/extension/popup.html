@@ -37,10 +37,14 @@
   </div>
 
   <!-- Tab bar (segmented control) -->
-  <nav class="tabs" role="tablist" aria-label="Popup views">
-    <button class="tab is-active" role="tab" data-tab="coach" aria-selected="true">Coach</button>
-    <button class="tab" role="tab" data-tab="compare" aria-selected="false">Compare</button>
-    <button class="tab" role="tab" data-tab="impact" aria-selected="false">Impact</button>
+  <!-- A landmark around the tab list (role="tablist" on the <nav> itself
+       would replace its navigation role). -->
+  <nav class="tabs-nav" aria-label="Popup views">
+    <div class="tabs" role="tablist">
+      <button class="tab is-active" role="tab" data-tab="coach" aria-selected="true">Coach</button>
+      <button class="tab" role="tab" data-tab="compare" aria-selected="false">Compare</button>
+      <button class="tab" role="tab" data-tab="impact" aria-selected="false">Impact</button>
+    </div>
   </nav>
 
   <p id="model-notice" class="model-notice" role="status" hidden></p>
@@ -68,10 +72,7 @@
           <select id="model-select" class="select" aria-label="Model"></select>
         </div>
         <select id="effort-select" class="select select-effort hidden" aria-label="Reasoning effort">
-          <option value="" selected>Model's default effort</option>
-          <option value="low">Low effort</option>
-          <option value="standard">Standard effort</option>
-          <option value="high">High effort</option>
+          <option value="" selected>Default effort</option>
         </select>
       </div>
 
@@ -106,6 +107,9 @@
           </div>
         </div>
 
+        <!-- An answer from the local solver: the model's estimate folds under this line. -->
+        <button type="button" class="ask-fold hidden" id="popup-ask-fold" aria-expanded="false" aria-controls="coach-metrics"></button>
+
         <div class="metrics card" id="coach-metrics">
           <div class="metric-row">
             <span class="metric-icon icon-energy" aria-hidden="true">
@@ -137,6 +141,9 @@
           </div>
         </div>
 
+        <!-- The biggest saving, right under the numbers it changes -->
+        <ul class="tips tips-top" id="top-tip-list" aria-label="Top tip"></ul>
+
         <p class="rightsize-banner card hidden" id="coach-rightsize"></p>
 
         <details class="why-drawer card" id="coach-why">
@@ -153,8 +160,8 @@
 
         <button type="button" class="btn btn-primary hidden" id="trim-btn">Trim &amp; copy optimized prompt</button>
 
-        <h2 class="section-title">Coaching tips</h2>
-        <ul class="tips" id="tips-list"></ul>
+        <h2 class="section-title" id="tips-title">More tips</h2>
+        <ul class="tips" id="tips-list" aria-labelledby="tips-title"></ul>
       </div>
     </section>
 
@@ -176,18 +183,24 @@
         <h2 class="section-title">Select models <span class="count-pill" id="compare-count">2 / 4</span></h2>
         <button type="button" class="text-btn" id="compare-reset-btn">Reset pair</button>
       </div>
+      <label class="visually-hidden" for="compare-search">Find a model to compare</label>
+      <input type="search" class="compare-search" id="compare-search" placeholder="Find a model or provider…" autocomplete="off">
       <div class="model-checklist card" id="model-checklist"></div>
+      <p class="compare-no-match hidden" id="compare-no-match" role="status">No models match that search.</p>
 
       <div class="savings-banner hidden" id="savings-banner"></div>
 
       <div class="compare-table-wrap hidden" id="compare-table-wrap">
-        <table class="compare-table">
+        <!-- One group per model: a heading row (name, grade, how it stands
+             against the greenest), then its three figures in one unit per column. -->
+        <table class="compare-table" id="compare-table">
+          <caption class="visually-hidden">Each model against the greenest, then its energy, water and carbon per query</caption>
           <thead>
-            <tr><th>Model</th><th></th><th>Energy</th><th>Water</th><th>Carbon</th></tr>
+            <tr><th scope="col">Energy</th><th scope="col">Water</th><th scope="col">Carbon</th></tr>
           </thead>
-          <tbody id="compare-tbody"></tbody>
         </table>
       </div>
+      <p class="compare-note hidden" id="compare-note">Every estimate here comes from published research and is probably an overestimate: it is built from 2025 models on 2025 hardware.</p>
 
       <div class="empty-state" id="compare-empty">
         <p class="empty-title">Select at least 2 models</p>

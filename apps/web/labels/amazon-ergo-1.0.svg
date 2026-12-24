@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="348" height="132" viewBox="0 0 348 132" role="img" aria-labelledby="epc-title">
-  <title id="epc-title">Amazon Ergo 1.0 (Amazon) — EcoPrompt grade D–E, 8.79–52.8 Wh per typical prompt (estimated · from parameters, catalog 2026-12-23)</title>
+  <title id="epc-title">Amazon Ergo 1.0 (Amazon) — EcoPrompt grade D–E, 8.79–52.8 Wh per typical prompt (Estimate · from model size, catalog 2026-12-23)</title>
   <defs>
     <linearGradient id="epc-grade-span" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="#F97316"/>
@@ -36,6 +36,6 @@
   <text x="176" y="70.5" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="17" font-weight="800" fill="#0B1120">D–E</text>
   <text x="228" y="61" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="9.5" font-weight="600" fill="#94A3B8">Typical query</text>
   <text x="228" y="76" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="11.5" font-weight="700" fill="#F1F5F9">8.79–52.8 Wh</text>
-  <text x="134" y="100" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="9.5" fill="#CBD5E1">Method: estimated · from parameters · estimated</text>
+  <text x="134" y="100" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="9.5" fill="#CBD5E1">Method: Estimate · from model size</text>
   <text x="134" y="115" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="8.5" fill="#64748B">100 in / 300 out tokens · standard effort · zero tracking</text>
 </svg>

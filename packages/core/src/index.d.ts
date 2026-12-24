@@ -161,7 +161,14 @@ export interface ImpactOptions {
   reasoningEffort?: EffortLevel | 'medium' | string;
   /** Several agents answer at once (Grok Heavy): an estimated model's figure becomes a floor. */
   multiAgent?: boolean;
-  /** The page shows thinking switched on: an optional-thinking model pays the least thinking, like one that always thinks. */
+  /**
+   * The page shows thinking switched on: an optional-thinking model pays the least thinking, like one that always thinks.
+   * Left out with a reasoningEffort given, the switch is unknown: thinking may not run, so the low end is 0. To price
+   * "a picked level means thinking on" (as every shipped surface does), pass thinkingFor(effort), or build the
+   * options with impactOptions, so a pick of the model's default prices as no pick.
+   * Left out (unknown) with no reasoningEffort either, an optional model is in its catalog default state:
+   * default_effort "none" means off, a thinking level means on; with no default_effort thinking is not assumed.
+   */
   thinkingOn?: boolean;
   /** Override the carbon grid (regions in grids.json); energy and water are unaffected. */
   regionKey?: string;
@@ -247,6 +254,8 @@ export interface Impact {
   factors: {
     taskMultiplier: number;
     reasoningEffort: EffortLevel | null;
+    /** Optional-thinking models: whether thinking was priced on. Null for every other model. */
+    thinkingOn: boolean | null;
     pue: number;
     wueOnsite: number;
     wueOffsite: number;
@@ -377,8 +386,19 @@ export class ImpactEngine {
     options?: ImpactOptions;
   }): TurnEstimate | null;
   gradeFor(energyWh: number): GradeResult;
-  /** Omitting modelIds compares what listModels() would list. */
-  compareModels(request: { modelIds?: string[]; includeReference?: boolean; inputTokens: number; outputTokens: number; options?: ImpactOptions }): Comparison;
+  /**
+   * Omitting modelIds compares what listModels() would list. optionsFor gives
+   * each model its own options (compareOptionsFor: the picked effort where a
+   * model offers it, else its default); else every model gets `options`.
+   */
+  compareModels(request: {
+    modelIds?: string[];
+    includeReference?: boolean;
+    inputTokens: number;
+    outputTokens: number;
+    options?: ImpactOptions;
+    optionsFor?: (model: ModelRecord) => ImpactOptions;
+  }): Comparison;
   /** Totals over impacts, history records, or earlier totals (a day's summary). */
   aggregate(impacts: Array<Impact | HistoryLike | Totals | null | undefined> | null | undefined): Totals;
 }
@@ -524,6 +544,8 @@ export interface OutputEstimate {
   /** What the task type alone would predict, before any budget. */
   baseline: number;
   budgeted: boolean;
+  /** Set when the offline solver answers the query (solveInstantQuery): a short answer, INSTANT_ANSWER_TOKENS. */
+  instant?: true;
 }
 
 export type TipKind =
@@ -534,7 +556,9 @@ export type TipKind =
   | 'output_budget'
   | 'output_budget_ok'
   | 'output_budget_long'
-  | 'model';
+  | 'model'
+  /** Added by coachTips, never by the analyzer: a lower reasoning effort. */
+  | 'effort';
 
 export interface Tip {
   kind: TipKind;
@@ -585,6 +609,8 @@ export function detectOutputBudget(input: string | PromptContext): OutputBudget 
 export function maskProtectedSpans(text: string): string;
 /** How many protected-span scans have run, for the one-scan test. */
 export const ANALYZER_STATS: { spanScans: number };
+/** Output tokens a model would write for a query the offline solver answers: one short line. */
+export const INSTANT_ANSWER_TOKENS: number;
 export function estimateOutputTokens(taskType: TaskType | string, inputTokens: number, budget?: OutputBudget | null): OutputEstimate;
 export function getOptimizationTips(
   politeWords: PoliteWords,
@@ -622,7 +648,31 @@ export interface Converters {
    * secondary otherwise. `times` repeats the same query.
    */
   forImpact(impact: Impact, times?: number): { energy: Relatable; water: Relatable; carbon: Relatable };
-  forTotals(totals: Totals, periodLabel?: string): { energy: Relatable; water: Relatable; carbon: Relatable; sentence: string };
+  /**
+   * forImpact for impacts shown side by side (Compare): one everyday unit per
+   * metric across the whole set, so a bigger number always means a bigger
+   * footprint. The thing is chosen from every figure the rows show; the whole
+   * column then takes one step of its ladder (seconds → minutes → hours of an
+   * LED bulb, drops → teaspoons → glasses of water) at which every count is
+   * under 1,000 and every low end at least 0.1. A metric no unit fits shows
+   * its technical figure on every row (everyday: false). A null impact gives
+   * null. opts.unitFrom: other impacts to take the thing from instead (the
+   * coach keeps the thing it showed while only the effort changes).
+   */
+  forImpacts(
+    impacts: Array<Impact | null>,
+    opts?: { unitFrom?: Array<Impact | null> }
+  ): Array<{ energy: Relatable & { everyday: boolean }; water: Relatable & { everyday: boolean }; carbon: Relatable & { everyday: boolean } } | null>;
+  /**
+   * An amount of one metric beside a forImpacts set (Compare's saving per 100
+   * queries): in the column's everyday unit, a time or distance stepped up to
+   * a larger unit from 100 ("6.4 days of an LED bulb"), when it counts under
+   * 1,000 of it; else, or when the column reads technical, in its own
+   * everyday unit. sameUnit says which.
+   */
+  inSharedUnit(impacts: Array<Impact | null>, metric: 'energy' | 'water' | 'carbon', amount: number): Relatable & { sameUnit: boolean };
+  /** "Your 142 queries this week used …"; with { team: true }, "Your team's 480 queries used …". */
+  forTotals(totals: Totals, periodLabel?: string | null, opts?: { team?: boolean }): { energy: Relatable; water: Relatable; carbon: Relatable; sentence: string };
   factors: Record<string, number>;
 }
 
@@ -632,15 +682,22 @@ export function createConverters(equivalents?: EquivalentsData | null): Converte
 export interface ImpactDescription {
   estimated: boolean;
   method: EstimateMethod | null;
-  /** "estimated · tier" or "estimated · from parameters"; null when measured or benchmarked. */
+  /** "Estimate · from similar models" (tier) or "Estimate · from model size" (active-params); null when measured or benchmarked. */
   methodChip: string | null;
-  /** The method chip and the note as one chip: "estimated · tier · likely high"; null when measured or benchmarked. */
+  /** The method chip and the note as one chip: "Estimate · from similar models · probably an overestimate"; null when measured or benchmarked. */
   chipText: string | null;
   rangeOnly: boolean;
   floor: boolean;
   lowWh: number;
   /** Null for a floor. */
   highWh: number | null;
+  /**
+   * The one figure to lead with: the median of the engine's simulated runs when a distribution was passed,
+   * else the range's geometric centre for a model that thinks, else the figure itself. Null for a floor.
+   */
+  likelyWh: number | null;
+  /** "most likely about 2.48 Wh"; null for a floor. */
+  likelyText: string | null;
   /** The figure to show: the range when the model thinks, "≥ …" for a floor, else the point. */
   whText: string;
   /** The Wh range of an estimate; null when measured or benchmarked. */
@@ -650,9 +707,11 @@ export interface ImpactDescription {
   gradeLow: Grade;
   /** Null for a floor. */
   gradeHigh: Grade | null;
+  /** Every grade the range covers, cheapest first: ['B', 'C', 'D', 'E']; a floor runs to E. */
+  gradeSpan: Grade[];
   /** For screen readers: "Eco-grade B to E". */
   gradeLabel: string;
-  /** "likely high" on every estimate; null otherwise. */
+  /** "Probably an overestimate" on every estimate; null otherwise. */
   note: string | null;
   noteReason: string | null;
 }
@@ -711,7 +770,8 @@ export interface ReceiptDescription {
   capHint: string | null;
 }
 
-export function describeImpact(impact: Impact): ImpactDescription;
+/** `distribution` is engine.estimateDistribution for the same query: its median becomes likelyWh. */
+export function describeImpact(impact: Impact, distribution?: { energy: { p50Wh: number } } | null): ImpactDescription;
 export function describeReceipt(input: {
   observed: Impact;
   estimated?: Impact | null;
@@ -721,6 +781,18 @@ export function describeReceipt(input: {
   thinkSeconds?: number | null;
 }): ReceiptDescription;
 export function savingClaim(better: Impact, worse: Impact): SavingClaim | null;
+/** How one row of a comparison stands against its greenest (first) row. */
+export interface VersusGreenest {
+  kind: 'greenest' | 'times' | 'atLeast' | 'overlap' | 'same';
+  /** The ratio behind 'times' and 'atLeast'; null otherwise. */
+  ratio: number | null;
+  /** "30×"; null without a ratio. */
+  ratioText: string | null;
+  /** "Likely greenest", "≈ 30× Gemini 3.5 Flash-Lite", "Probably more than … · ranges overlap". */
+  text: string;
+}
+/** Each row of compareModels' results against the first: a multiplier only where the ranges don't overlap. */
+export function versusGreenest(results: Impact[]): VersusGreenest[];
 /** "57%" or "at least 54%". */
 export function savingPercent(claim: SavingClaim): string;
 /** "57% less energy" or "at least 54% less energy". */
@@ -733,14 +805,28 @@ export interface QueryInputs {
   outTokens?: number;
   taskMultiplier?: number;
   effort?: ReasoningEffort | string | null;
+  /** True or false when the page says; left out when unknown (the model's default state with no effort picked). */
   thinkingOn?: boolean;
   multiAgent?: boolean;
   /** A grid region key; 'default' or empty keeps the host's grid. */
   region?: string | null;
   /** False leaves out the embodied uplift. */
   embodied?: boolean;
+  /**
+   * The level a model switch carries to the new model (greenerModel), when a
+   * surface keeps a wanted level apart from the model's own; by default
+   * effortFor(current model, effort). Null carries nothing (its default).
+   */
+  carriedEffort?: string | null;
 }
+/** The one effort rule: thinkingOn as said, else on for a picked thinking level and off for none, else unknown. */
+export function thinkingFor(effort: ReasoningEffort | string | null | undefined, thinkingOn?: boolean | null): boolean | undefined;
 export function impactOptions(inputs?: QueryInputs): ImpactOptions;
+/**
+ * compareModels' optionsFor: each model priced at the effort picking it would
+ * leave it on (effortFor), the picked level where offered, else its default.
+ */
+export function compareOptionsFor(inputs?: QueryInputs): (model: ModelRecord) => ImpactOptions;
 /** The estimateImpact request for a surface's inputs: the same inputs give the same number everywhere. */
 export function impactRequest(inputs: QueryInputs & { modelId: string; inTokens: number; outTokens: number }): ImpactRequest;
 
@@ -765,7 +851,9 @@ export function greenerModel(
 
 export type TipAction =
   | { kind: 'text'; label: string; toast: string; apply(text: string): string }
-  | { kind: 'model'; label: string; toast: string; model: ModelSummary; claim: SavingClaim };
+  | { kind: 'model'; label: string; toast: string; model: ModelSummary; claim: SavingClaim }
+  /** coachTips' effort row: pick `targetEffort` ("Use Instant"). */
+  | { kind: 'effort'; label: string; toast: string; targetEffort: string; targetLabel: string };
 /** The one-click action for a coach tip, or null when the tip is advice only. */
 export function tipAction(
   tip: Tip,
@@ -801,22 +889,114 @@ export interface ImpactExplanation {
   measuredLine: string | null;
   measured: MeasuredContext | null;
   noteReason: string | null;
-  sources: Array<{ fact: string; url: string; status: string; checkedOn: string; label: string }>;
+  /**
+   * The links behind the figure, one entry per host with every fact it vouches for:
+   * "platform.claude.com — name, thinking, effort; released (fetched, checked 2026-12-08)".
+   * url is the host's first link; links keeps each one.
+   */
+  sources: Array<{
+    host: string;
+    fact: string;
+    facts: string[];
+    url: string;
+    status: string;
+    checkedOn: string;
+    label: string;
+    links: Array<{ fact: string; url: string; status: string; checkedOn: string }>;
+  }>;
 }
 /** A model's reasoning-effort choices in its provider's words, cheapest first. */
 export interface EffortOption { level: string; label: string; isDefault: boolean }
 export function effortOptions(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined): EffortOption[];
+/** Two provider names in the order every model list uses: A to Z, case ignored. */
+export function compareProviders(a: string, b: string): number;
+/** Models grouped by provider, providers A to Z (case ignored), each group in catalog order. */
+export function providerGroups<T extends { provider: string }>(models: T[]): Array<[string, T[]]>;
+/** Why a level can't be priced on a model (it isn't offered), or null when it can. */
+export function effortProblem(model: { name: string; isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string | null | undefined): string | null;
+/** The effort a model keeps when a level picked elsewhere carries over: the level if offered and not its default, else null. */
+export function effortFor(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string | null | undefined): string | null;
 /** The coach's tips with actions, savings on this prompt and priorities, largest saving first. */
 export interface CoachTipRow {
   tip: { kind: string; title: string; description: string; impact: string | null; priority: string; savingsPercent: number };
-  action: unknown;
+  action: TipAction | null;
   savingPercent: number;
   computed: boolean;
   impact: string | null;
   priority: 'high' | 'medium' | 'low';
+  /** The row saves under 1%: a surface may fold it away. */
+  minor: boolean;
 }
+/**
+ * The coach's tips with actions, savings on this prompt and priorities, largest saving first. Includes an
+ * effort row (effortSuggestion) when a lower reasoning effort is worth offering, and words the output-budget
+ * tips from the actual energy split when hidden thinking outweighs the visible answer.
+ */
 export function coachTips(analysis: unknown, ctx: Record<string, unknown> & { engine: ImpactEngine; outputPinned?: boolean }, text: string): CoachTipRow[];
+/** A coachTips row as plain data (MCP coach_prompt, the CLI's --json). */
+export interface CoachTipData {
+  kind: string;
+  title: string;
+  description: string;
+  savingPercent: number;
+  computed: boolean;
+  impact: string | null;
+  priority: string;
+  minor: boolean;
+  action:
+    | { kind: 'text'; label: string; rewrittenPrompt: string | null }
+    | { kind: 'model'; label: string; modelId: string; modelName: string }
+    | { kind: 'effort'; label: string; effort: string; effortLabel: string }
+    | null;
+}
+export function coachTipsData(rows: CoachTipRow[], text: string): CoachTipData[];
+/** The prompt needs no model: this device answers it, or a tip points to another app. */
+export function needsNoModel(analysis: unknown): boolean;
 export const TIP_PRIORITY_BANDS: ReadonlyArray<{ priority: 'high' | 'medium' | 'low'; minPercent: number }>;
+
+/** Where an impact's central figure goes, as the coach's energy bar draws it; the shares add up to 1. */
+export interface EnergySplit {
+  fixedWh: number;
+  inputWh: number;
+  outputWh: number;
+  /** The central figure less the visible parts, for a model that thinks (estimated); else 0. */
+  thinkingWh: number;
+  visibleWh: number;
+  totalWh: number;
+  share: { fixed: number; input: number; output: number; thinking: number };
+}
+export function energySplit(impact: Impact): EnergySplit;
+/** The least hidden-thinking share, or cut in the top of the range, for the coach to offer a lower effort: 0.3. */
+export const EFFORT_TIP_MIN_SHARE: number;
+export interface EffortSuggestion {
+  /** The lowest sensible level: 'none' where thinking can be switched off, else the least effort offered. */
+  targetEffort: string;
+  /** The provider's word for it: "Instant", "Low", "Off". */
+  targetLabel: string;
+  /** "Use Instant", or "Turn thinking off" for a generic Off. */
+  actionLabel: string;
+  before: Impact;
+  after: Impact;
+  beforeTopWh: number;
+  afterTopWh: number;
+  /** How far the top of the range falls, in percent (at most 99). */
+  topCutPercent: number;
+  /** Hidden thinking's share of the central estimate. */
+  thinkingShare: number;
+  claim: SavingClaim | null;
+  /** "Instant (no thinking) caps this at 0.367 Wh instead of 10.8 Wh." */
+  sentence: string;
+}
+/**
+ * The lower reasoning effort worth offering on this query, or null: the model offers a lower level and hidden
+ * thinking is >= 30% of the central estimate or that level cuts the top of the range by >= 30%. The coach's
+ * effort tip and rightSizeSuggestion both use it.
+ */
+export function effortSuggestion(
+  engine: ImpactEngine,
+  inputs: QueryInputs & { modelId: string; inTokens: number; outTokens: number },
+  current?: Impact | null
+): EffortSuggestion | null;
 export function explainImpact(impact: Impact | null | undefined, engine?: ImpactEngine | null): ImpactExplanation | null;
 
 // ---------------------------------------------------------------- measured.js
@@ -852,6 +1032,8 @@ export interface MeasuredContext {
   highOverP90: number | null;
   headline: string;
   comparison: string;
+  /** One short line for under the grade: "OpenAI's measured median: 0.33 Wh · this estimate's top is likely too high". */
+  verdict: string;
   line: string;
 }
 export const PROVIDER_MEASUREMENTS: ReadonlyArray<ProviderMeasurement>;
@@ -922,10 +1104,10 @@ export const BUDGET_DIAL_MODES: Readonly<Record<BudgetDialModeId, Readonly<{ id:
 export function applyBudgetDial(text: string, mode?: BudgetDialModeId): { text: string; applied: boolean; words: number | null };
 
 export type RightSizeSuggestion =
-  | { kind: 'effort'; targetEffort: string; claim: SavingClaim; headline: string }
+  | { kind: 'effort'; targetEffort: string; targetLabel: string; actionLabel: string; claim: SavingClaim | null; topCutPercent: number; headline: string }
   | { kind: 'model'; model: ModelSummary; claim: SavingClaim; headline: string };
 export function rightSizeSuggestion(
-  ctx: QueryInputs & { engine: ImpactEngine; modelId: string; inTokens: number; outTokens: number; taskTypeRaw?: TaskTypeKey }
+  ctx: QueryInputs & { engine: ImpactEngine; modelId: string; inTokens: number; outTokens: number; taskTypeRaw?: TaskTypeKey; /** The prompt needs no model (needsNoModel): no suggestion. */ noModel?: boolean }
 ): RightSizeSuggestion | null;
 
 // ------------------------------------------------------------- calibration.js
@@ -979,6 +1161,10 @@ export interface TeamFile {
   contentHash: string;
   hashValid?: boolean;
 }
+/** Display names for the provider family keys a team file groups by. */
+export const FAMILY_NAMES: Readonly<Record<string, string>>;
+/** A family key as people say it ('openai' -> 'OpenAI'); unknown keys pass through. */
+export function familyName(key: string): string;
 export function sha256Hex(str: string): string;
 export function buildTeamFile(input: unknown, opts?: { fromDate?: string; toDate?: string; exportedDate?: string }): TeamFile;
 export function parseTeamOrHistoryFile(raw: unknown): TeamFile | null;
@@ -1054,7 +1240,29 @@ export function evaluateWeeklyGoal(
   weekEnergyWh: number,
   goalKey?: string
 ): { active: boolean; goalKey: string; label: string; limitWh: number | null; usedWh: number; pct: number; withinGoal: boolean; headline: string | null };
-export function drawRecapCard(canvas: unknown, opts?: Record<string, unknown>): string | null;
+export function drawRecapCard(canvas: unknown, opts?: {
+  title?: string;
+  subtitle?: string;
+  queries?: number;
+  energyPrimary?: string;
+  energySecondary?: string;
+  waterPrimary?: string;
+  waterSecondary?: string;
+  carbonPrimary?: string;
+  carbonSecondary?: string;
+  savingsLine?: string;
+  /** The period covered (mergeTeamFiles' fromDate / toDate): "2026-11-01", a Date or a timestamp. */
+  fromDate?: string | number | Date | null;
+  toDate?: string | number | Date | null;
+  /** More than one adds "6 contributors" to the scope line. */
+  contributors?: number | null;
+}): string | null;
+/** "20 Nov 2026", "1–20 Nov 2026", "28 Oct – 3 Nov 2026", "28 Dec 2026 – 3 Jan 2027"; '' with neither end. */
+export function formatDateSpan(from?: string | number | Date | null, to?: string | number | Date | null): string;
+/** The recap's period-and-scope line: "1–20 Nov 2026 · 6 contributors · estimates", or ''. */
+export function recapScopeLine(scope?: { fromDate?: string | number | Date | null; toDate?: string | number | Date | null; contributors?: number | null }): string;
+/** Text broken at word boundaries into at most maxLines lines no wider than maxWidth (ctx.measureText); the rest ends in "…". */
+export function fitLines(ctx: { font: string; measureText?(text: string): { width: number } }, text: string, maxWidth: number, maxLines?: number): string[];
 
 // --------------------------------------------------------------------- entry
 

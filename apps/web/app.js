@@ -41,6 +41,17 @@
     if (node.textContent !== text) node.textContent = text;
   }
 
+  /**
+   * Scroll an element into view, smoothly unless the reader asked for
+   * reduced motion: CSS scroll-behavior does not reach scrollIntoView's
+   * own behavior option, so every scroll the app starts goes through here.
+   */
+  function scrollToEl(node, opts = {}) {
+    if (!node) return;
+    const reduce = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    node.scrollIntoView({ ...opts, behavior: reduce ? 'auto' : 'smooth' });
+  }
+
   function debounce(fn, ms) {
     let t = null;
     return function (...args) {
@@ -49,14 +60,29 @@
     };
   }
 
-  const {
+  // Core's figure helpers. Bound again once the bundle has run (loadData),
+  // so "Try again" after a failed load brings them in too.
+  let {
     formatWh,
     formatMl,
     formatG,
     describeImpact,
     savingClaim,
     savingPhrase
-  } = window.EcoPromptCore;
+  } = window.EcoPromptCore || {};
+
+  /**
+   * Go to a section the way a link to it goes: the page's CSS smooth scroll,
+   * which reduced motion turns off, and the focus start point moves there.
+   */
+  function followFragment(id) {
+    const link = el('a');
+    link.href = `#${id}`;
+    link.hidden = true;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
 
   function clamp(v, min, max) {
     return Math.min(max, Math.max(min, v));
@@ -123,17 +149,9 @@
     node.setAttribute('aria-label', desc.gradeLabel);
   }
 
-  function estimateChips(desc) {
-    const chips = [];
-    if (!desc.estimated) return chips;
-    const method = el('span', 'info-chip', desc.methodChip);
-    method.dataset.kind = 'estimated';
-    chips.push(method);
-    const note = el('span', 'info-chip', desc.note);
-    note.dataset.kind = 'likely-high';
-    note.title = desc.noteReason;
-    chips.push(note);
-    return chips;
+  /** A sentence's first letter in capitals: "most likely…" leads a line. */
+  function capitalize(text) {
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
   }
 
   /* ============================ 2. State ============================ */
@@ -143,7 +161,8 @@
     conv: null,
     modelsRaw: null,
 
-    modelId: EcoPromptCore.DEFAULT_MODEL_ID,
+    // Read from core once loaded; a missing bundle is reported by boot().
+    modelId: window.EcoPromptCore ? window.EcoPromptCore.DEFAULT_MODEL_ID : null,
     regionKey: 'default',
     // null = price each model at its own default effort (the rule every
     // view uses); a level key once the user picks one.
@@ -152,8 +171,13 @@
     outputTouched: false,
     analysis: null,
     impact: null,
+    // The coach's everyday figures for state.impact (coachRelatable).
+    coachRel: null,
 
     compareIds: [],
+    // True once the user picks Compare's models (chips, a preset, the
+    // explorer); until then Compare follows the coach's model.
+    compareEdited: false,
     compareTouched: false,
     compareInput: 100,
     compareOutput: 300,
@@ -167,9 +191,12 @@
     explorerKind: '',
     explorerSource: '',
     explorerSort: 'short-asc',
+    explorerShowAll: false,
 
     teamFiles: [],
 
+    // The offline solver's answer to the current prompt, when it has one.
+    instant: null,
     coachInView: true,
     demoTimer: null
   };
@@ -200,7 +227,8 @@
   /* ============================ 3. Data loading ============================ */
 
   async function loadData() {
-    if (!EcoPromptCore.createBundledEngine) throw new Error('vendor/core.bundle.js did not load');
+    if (!window.EcoPromptCore || !EcoPromptCore.createBundledEngine) throw new Error('vendor/core.bundle.js did not load');
+    ({ formatWh, formatMl, formatG, describeImpact, savingClaim, savingPhrase } = EcoPromptCore);
     const { engine, converters } = EcoPromptCore.createBundledEngine();
     state.modelsRaw = EcoPromptCore.data.models;
     referenceImpactCache.clear();
@@ -240,7 +268,51 @@
     return models.find((m) => m.thinking === 'always') || models.find((m) => m.isReasoning) || null;
   }
 
+  /**
+   * Compare's own set while it follows the coach: the coach's model; the
+   * greener model the coach's tip would offer for this prompt (core
+   * greenerModel), or else the lowest-energy model likely below it; and one
+   * frontier peer, the large model from another provider whose short-query
+   * estimate sits closest to the coach model's. The peer is a well-known
+   * frontier model (priced by tier, as the big closed labs' are) where one
+   * fits, and never one whose range spans three grades or more, which would
+   * only overlap everything and let the first banner claim nothing.
+   */
   function defaultCompareIds() {
+    const coachId = state.modelId;
+    const coach = state.engine.getModel(coachId);
+    if (!coach) return balancedTrioIds();
+    const q = EcoPromptCore.QUICK_QUERY;
+    const inputs = state.analysis
+      ? coachInputs(state.analysis)
+      : { modelId: coachId, inTokens: q.inTokens, outTokens: q.outTokens, ...effortInputs(), region: state.regionKey };
+    const likely = (id) => describeImpact(shortQueryImpact(id)).likelyWh || shortQueryImpact(id).energy.wh;
+    const coachWh = likely(coachId);
+    // No clearly greener model (the ranges overlap): the lowest-energy one
+    // that is likely greener, so the set still shows the low end.
+    const greener = EcoPromptCore.greenerModel(state.engine, inputs);
+    const alt = greener
+      ? greener.model
+      : modelsByShortQuery((m) => m.sizeClass !== 'Nano' && m.id !== coachId).find((m) => likely(m.id) < coachWh);
+    const peers = state.engine.listModels()
+      .filter((m) => m.sizeClass === 'Large' && m.id !== coachId && m.provider !== coach.provider && (!alt || m.id !== alt.id))
+      .filter((m) => describeImpact(shortQueryImpact(m.id)).gradeSpan.length < 3);
+    const byTier = peers.filter((m) => {
+      const record = state.engine.getModel(m.id);
+      return !record.estimate || record.estimate.method === 'tier';
+    });
+    const peer = (byTier.length ? byTier : peers)
+      .map((m) => ({ m, gap: Math.abs(Math.log(likely(m.id) / coachWh)) }))
+      .sort((a, b) => a.gap - b.gap || (alt && a.m.provider === alt.provider) - (alt && b.m.provider === alt.provider))[0];
+    const ids = [...new Set([coachId, alt && alt.id, peer && peer.m.id].filter(Boolean))];
+    for (const id of balancedTrioIds()) {
+      if (ids.length >= 3) break;
+      if (!ids.includes(id)) ids.push(id);
+    }
+    return ids;
+  }
+
+  function balancedTrioIds() {
     const models = state.engine.listModels();
     const small = modelsByShortQuery((m) => m.sizeClass === 'Small')[0];
     const large = models.find((m) => m.sizeClass === 'Large' && m.thinking !== 'always');
@@ -270,13 +342,20 @@
     return record && record.hostKey === 'openai_fleet' ? 'OpenAI' : null;
   }
 
-  function renderMeasured(impact) {
+  function renderMeasured(impact, ctx) {
     const card = $('measured-card');
-    const ctx = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(impact) : null;
+    const verdict = $('grade-verdict');
     if (!ctx) {
       card.classList.add('hidden');
+      verdict.classList.add('hidden');
       return;
     }
+    // The verdict under the grade row, linking to the card below it.
+    const link = $('grade-verdict-link');
+    clearChildren(link);
+    link.append(ctx.verdict, el('span', 'grade-verdict-arrow', ' ↓'));
+    link.lastChild.setAttribute('aria-hidden', 'true');
+    verdict.classList.remove('hidden');
     const m = ctx.measurement;
     card.classList.remove('hidden');
     $('measured-period').textContent = `${m.shortName} · ${m.period}`;
@@ -284,9 +363,8 @@
     $('measured-headline').textContent = ctx.headline;
     $('measured-comparison').textContent = ctx.comparison;
     $('measured-scope').textContent = `Fleet-wide: ${m.scope} ${m.boundary.split('. ').slice(-2).join('. ')}`;
-    const link = $('measured-link');
     const src = m.sources.find((s) => s.status === 'fetched') || m.sources[0];
-    link.href = src.url;
+    $('measured-link').href = src.url;
 
     const band = $('measured-band');
     const lowPct = scalePct(ctx.lowWh);
@@ -310,40 +388,64 @@
       (Number.isFinite(m.energyWh.p90) ? ` and 90th percentile of ${m.energyWh.p90} Wh` : '') + '.');
   }
 
+  /**
+   * The hero's rotating facts: what providers measured for questions people
+   * know (ChatGPT, Gemini), next to one estimate for a long answer from a
+   * model that always thinks first, each in an everyday unit.
+   */
   function buildDemoFacts() {
     const engine = state.engine;
     const conv = state.conv;
     const facts = [];
-    const short = { inputTokens: EcoPromptCore.QUICK_QUERY.inTokens, outputTokens: EcoPromptCore.QUICK_QUERY.outTokens };
-    const tag = (impact) => (impact.estimate ? ', estimated' : '');
+    const measured = EcoPromptCore.PROVIDER_MEASUREMENTS || [];
+    const openai = measured.find((m) => m.provider === 'OpenAI');
+    const google = measured.find((m) => m.provider === 'Google');
+    const everyday = (wh) => conv.energy(wh).primary;
 
-    const thinker = firstThinker(engine.listModels());
-    const thinking = thinker && engine.estimateImpact({ modelId: thinker.id, ...short });
-    if (thinking) {
-      const e = conv.forImpact(thinking).energy;
+    // Measured figures read as their reports give them ("0.33 Wh").
+    if (openai) {
+      const med = openai.energyWh.median;
       facts.push({
-        badge: 'REASONING',
-        text: `One ${thinking.model.name} answer ≈ ${e.primary} (${e.secondary}${tag(thinking)}).`
+        badge: 'MEASURED',
+        text: `A typical ChatGPT question: ${med} Wh (OpenAI's measured median, ${openai.period}) ≈ ${everyday(med)}.`
       });
     }
 
-    const cmp = engine.compareModels({ ...short });
-    const claim = cmp.best && cmp.worst && cmp.best !== cmp.worst ? savingClaim(cmp.best, cmp.worst) : null;
-    if (claim) {
+    // A long answer (1,200 tokens, about 900 words) from a large model that
+    // always thinks first; a familiar one where the catalog has it.
+    const thinkers = engine.listModels().filter((m) => m.thinking === 'always' && m.sizeClass === 'Large');
+    const thinker = thinkers.find((m) => /\bOpus\b/.test(m.name)) || thinkers[0] || firstThinker(engine.listModels());
+    const long = thinker && engine.estimateImpact(EcoPromptCore.impactRequest({ modelId: thinker.id, inTokens: 200, outTokens: 1200 }));
+    if (long) {
+      const r = long.energy.range;
+      const wh = r && r.highWh !== null && r.highWh !== undefined
+        ? EcoPromptCore.formatWhRange(r.lowWh, r.highWh)
+        : formatWh(long.energy.wh);
+      const unit = r && r.highWh !== null && r.highWh !== undefined
+        ? conv.energyRange(r.lowWh, r.highWh).primary
+        : everyday(long.energy.wh);
       facts.push({
-        badge: 'SPREAD',
-        text: `Same question, different model: ${cmp.best.model.name} ` +
-          `${claim.claim === 'probably' ? 'probably uses less energy' : `uses ${savingPhrase(claim)}`} than ${cmp.worst.model.name}.`
+        badge: 'ESTIMATE',
+        text: `A long answer (about 900 words) from ${long.model.name}, which always thinks first: ${wh} ≈ ${unit}.`
       });
     }
 
-    const everyday = modelsByShortQuery((m) => m.sizeClass !== 'Nano')[0];
-    const daily = everyday && engine.estimateImpact({ modelId: everyday.id, ...short });
-    if (daily) {
-      const rel = conv.forImpact(daily, 25);
+    if (google) {
+      const med = google.energyWh.median;
       facts.push({
-        badge: 'DAILY · 25×',
-        text: `25 ${daily.model.name} queries a day: ${rel.energy.primary}, and ${rel.water.primary}.`
+        badge: 'MEASURED',
+        text: `A typical Gemini prompt: ${med} Wh (Google's measured median, ${google.period}) ≈ ${everyday(med)}.`
+      });
+    }
+
+    // A day of use adds up at the average, not the median: long,
+    // reasoning-heavy jobs pull the total up (the hero says so above).
+    if (openai && Number.isFinite(openai.energyWh.mean)) {
+      const mean = openai.energyWh.mean;
+      const day = mean * 25;
+      facts.push({
+        badge: '25 A DAY',
+        text: `25 ChatGPT questions a day at OpenAI's measured average (${mean} Wh): ${formatWh(day)} ≈ ${everyday(day)}.`
       });
     }
 
@@ -355,6 +457,7 @@
     if (!facts.length) return;
     const textEl = $('demo-fact-text');
     const emojiEl = $('demo-fact-emoji');
+    const factEl = $('demo-fact');
     const dotsEl = $('demo-dots');
     const pauseBtn = $('demo-pause-btn');
     clearChildren(dotsEl);
@@ -363,20 +466,35 @@
     const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     let paused = reducedMotion;
 
-    const show = (idx) => {
-      i = idx;
-      const fact = facts[idx];
+    const fill = (fact) => {
       emojiEl.textContent = fact.badge;
       textEl.textContent = fact.text;
+    };
+
+    // Hold the card at its tallest fact, so the rotation never moves the
+    // page below it; measured again whenever the card's width changes.
+    const reserveHeight = () => {
+      factEl.style.minHeight = '';
+      let tallest = 0;
+      for (const fact of facts) {
+        fill(fact);
+        tallest = Math.max(tallest, factEl.getBoundingClientRect().height);
+      }
+      fill(facts[i]);
+      if (tallest > 0) factEl.style.minHeight = `${Math.ceil(tallest)}px`;
+    };
+
+    const show = (idx) => {
+      i = idx;
+      fill(facts[idx]);
       Array.from(dotsEl.children).forEach((d, j) => {
         d.classList.toggle('active', j === idx);
         d.setAttribute('aria-pressed', String(j === idx));
       });
       if (!reducedMotion) {
-        const wrap = $('demo-fact');
-        wrap.classList.remove('fact-swap');
-        void wrap.offsetWidth;
-        wrap.classList.add('fact-swap');
+        factEl.classList.remove('fact-swap');
+        void factEl.offsetWidth;
+        factEl.classList.add('fact-swap');
       }
     };
 
@@ -391,7 +509,7 @@
       pauseBtn.setAttribute('aria-pressed', String(paused));
       pauseBtn.setAttribute('aria-label', paused ? 'Resume example rotation' : 'Pause example rotation');
       pauseBtn.title = paused ? 'Resume rotation' : 'Pause rotation';
-      pauseBtn.textContent = paused ? '▶' : '⏸';
+      $('demo-pause-icon').setAttribute('href', paused ? '#i-play' : '#i-pause');
     };
 
     if (!pauseBtn.dataset.bound) {
@@ -405,7 +523,7 @@
     facts.forEach((f, idx) => {
       const dot = el('button');
       dot.type = 'button';
-      dot.setAttribute('aria-label', `Show fact ${idx + 1}: ${f.badge}`);
+      dot.setAttribute('aria-label', `Show fact ${idx + 1}: ${f.badge.toLowerCase()}`);
       dot.addEventListener('click', () => {
         show(idx);
         syncTimer();
@@ -413,30 +531,63 @@
       dotsEl.appendChild(dot);
     });
 
+    reserveHeight();
+    if ('ResizeObserver' in window && !factEl.dataset.observed) {
+      factEl.dataset.observed = 'true';
+      let lastWidth = factEl.getBoundingClientRect().width;
+      new ResizeObserver(debounce(() => {
+        const w = factEl.getBoundingClientRect().width;
+        if (Math.abs(w - lastWidth) < 1) return;
+        lastWidth = w;
+        reserveHeight();
+      }, 120)).observe(factEl);
+    }
     show(0);
     syncTimer();
   }
 
   /* ============================ 5. Coach ============================ */
 
+  /**
+   * Under the model select, the selected model's grade at a short query:
+   * the grade it most likely gets and the other end of its range ("Most
+   * likely E at a short query, from D"), so a range never reads as one grade.
+   */
+  function syncModelGradeNote() {
+    const impact = shortQueryImpact(state.modelId);
+    const note = $('model-grade-note');
+    if (!impact) {
+      note.classList.add('hidden');
+      return;
+    }
+    const desc = describeImpact(impact);
+    paintGrade($('model-grade-pill'), desc);
+    let text = 'at a short query';
+    if (desc.gradeSpan.length >= 2 && desc.likelyWh !== null) {
+      const likely = state.engine.gradeFor(desc.likelyWh).grade;
+      text = likely === desc.gradeHigh
+        ? `most likely ${likely} at a short query, from ${desc.gradeLow}`
+        : `most likely ${likely} at a short query, up to ${desc.gradeHigh}`;
+    }
+    $('model-grade-text').textContent = capitalize(text);
+    note.classList.remove('hidden');
+  }
+
   function populateModelSelect() {
     const select = $('model-select');
     clearChildren(select);
     const models = state.engine.listModels();
-
-    const groups = new Map();
-    for (const m of models) {
-      if (!groups.has(m.provider)) groups.set(m.provider, []);
-      groups.get(m.provider).push(m);
-    }
+    const groups = EcoPromptCore.providerGroups(models);
+    // Name and the grades a short query spans, "Claude Opus 5.6 · D–E":
+    // short enough that the closed select shows the grade at every width.
+    // The selected model's likeliest grade is said under the select
+    // (syncModelGradeNote).
     const option = (m) => {
       const impact = shortQueryImpact(m.id);
       const desc = impact ? describeImpact(impact) : null;
       const opt = document.createElement('option');
       opt.value = m.id;
-      // Name and grade only: every current model reasons and is estimated,
-      // so those words carried nothing and pushed the grade out of view.
-      opt.textContent = `${m.name} — Grade ${desc ? desc.gradeText : '?'}`;
+      opt.textContent = `${m.name} · ${desc ? desc.gradeText : '?'}`;
       return opt;
     };
     for (const [provider, list] of groups) {
@@ -457,7 +608,10 @@
     syncSuccessorBanner();
   }
 
+  // Everything under the model select that follows the model: its grade
+  // note, and the banner for an older model.
   function syncSuccessorBanner() {
+    syncModelGradeNote();
     const banner = $('successor-banner');
     const model = state.engine.getModel(state.modelId);
     if (!model || model.status === 'current') {
@@ -481,10 +635,13 @@
   function compareWithSuccessor() {
     const successorId = $('successor-compare-btn').dataset.successorId;
     if (!successorId) return;
+    state.compareEdited = true;
     state.compareIds = [state.modelId, successorId];
     renderCompareChips();
+    // A hand-picked pair: Compare no longer follows the coach, and says so.
+    syncCompareContextBar();
     renderCompare();
-    $('compare').scrollIntoView({ behavior: 'smooth' });
+    scrollToEl($('compare'));
   }
 
   function populateRegionSelect() {
@@ -506,48 +663,99 @@
     select.value = state.regionKey;
   }
 
-  /** The effort inputs every estimate uses: the user's pick, else each model's own default. */
   /**
-   * The one effort rule: no pick means the model's own default; picking a
-   * thinking level on a model with a thinking switch means the switch is on,
-   * so the low end includes thinking. Used for the coach, Compare and saved
-   * prompts alike.
+   * The one effort rule: no pick means the model's own default, thinking
+   * switch included (left unknown, so the engine prices the catalog's
+   * default state); picking a thinking level on a model with a thinking
+   * switch means the switch is on, so the low end includes thinking. Used for
+   * the coach, Compare and saved prompts alike.
    */
   function effortFlags(e) {
-    return { effort: e || undefined, thinkingOn: !!e && e !== 'none' };
+    return { effort: e || undefined, thinkingOn: e ? e !== 'none' : undefined };
   }
 
   function effortInputs() {
     return effortFlags(state.reasoningEffort);
   }
 
-  /** The level the coach's model is priced at: the user's pick or its default. */
+  // The segment for "no effort picked" on a model whose default state is
+  // neither thinking nor not thinking (see effortChoices).
+  const AUTO_EFFORT = 'auto';
+
+  /**
+   * The effort segments for a model: its provider's choices (core
+   * effortOptions), cheapest first, the default marked. A segment always
+   * prices what it says, so tapping the default changes nothing. One case
+   * needs its own segment: a model that can switch thinking off but whose
+   * catalog names no default is priced, until a level is picked, as "may or
+   * may not think, up to its standard level" — not the same as picking that
+   * level, which switches thinking on. That state is Auto.
+   */
+  function effortChoices(model) {
+    const options = EcoPromptCore.effortOptions(model);
+    if (options.length < 2 || model.thinking !== 'optional' || model.defaultEffort) return options;
+    const upTo = options.find((o) => o.isDefault);
+    return [
+      { level: AUTO_EFFORT, label: 'Auto', isDefault: true, upTo: upTo ? upTo.label : null },
+      ...options.map((o) => ({ ...o, isDefault: false }))
+    ];
+  }
+
+  /** The segment the coach's model is priced at: the user's pick, else its default state. */
   function activeEffortLevel() {
-    const model = state.engine.getModel(state.modelId);
-    return state.reasoningEffort || (model && model.defaultEffort) || 'standard';
+    if (state.reasoningEffort) return state.reasoningEffort;
+    const def = effortChoices(state.engine.getModel(state.modelId)).find((o) => o.isDefault);
+    return def ? def.level : 'standard';
+  }
+
+  /**
+   * A level as the state stores it for a model (core effortFor): Auto, the
+   * model's default, or a level the model doesn't offer is "none picked".
+   * So tapping the default segment prices and compares like no pick, and a
+   * level carried over from another model never leaves the control with no
+   * segment checked.
+   */
+  function storedEffort(model, level) {
+    return level === AUTO_EFFORT ? null : EcoPromptCore.effortFor(model, level);
   }
 
   function syncReasoningControl() {
     const model = state.engine.getModel(state.modelId);
-    const options = EcoPromptCore.effortOptions(model);
+    const options = effortChoices(model);
     const field = $('reasoning-field');
     field.classList.toggle('hidden', options.length < 2);
     const control = $('reasoning-control');
-    const active = activeEffortLevel();
+    // The default segment stands in if the priced level isn't offered, so
+    // one segment is always checked and reachable with Tab.
+    const active = options.some((o) => o.level === activeEffortLevel())
+      ? activeEffortLevel()
+      : (options.find((o) => o.isDefault) || options[0] || {}).level;
     clearChildren(control);
     for (const o of options) {
       const btn = el('button', '', o.label);
       btn.type = 'button';
       btn.setAttribute('role', 'radio');
       btn.dataset.effort = o.level;
-      if (o.isDefault) btn.title = `${o.label} is ${model.name}'s default`;
+      if (o.isDefault) {
+        // "Instant · default": the default is said on the segment itself.
+        const mark = el('span', 'seg-default', ' · default');
+        mark.setAttribute('aria-hidden', 'true');
+        btn.appendChild(mark);
+        btn.appendChild(el('span', 'visually-hidden', ', default'));
+        btn.dataset.default = 'true';
+        btn.title = o.level === AUTO_EFFORT
+          ? `${model.name} decides whether to think${o.upTo ? `, up to ${o.upTo}` : ''}`
+          : `${o.label} is ${model.name}'s default`;
+      }
       const checked = o.level === active;
       btn.setAttribute('aria-checked', String(checked));
       btn.tabIndex = checked ? 0 : -1;
       control.appendChild(btn);
     }
-    const def = options.find((o) => o.isDefault);
-    $('reasoning-default-note').textContent = def ? `default: ${def.label}` : '';
+    const auto = options.find((o) => o.level === AUTO_EFFORT);
+    $('reasoning-default-note').textContent = auto
+      ? `Auto: ${model.name} decides whether to think${auto.upTo ? ` (up to ${auto.upTo})` : ''}, so the range starts at no thinking. Pick a level to price only that level.`
+      : '';
   }
 
   function setSegmentWidths(impact) {
@@ -627,13 +835,61 @@
     });
   }
 
-  function switchModelAction(model, toast) {
-    state.modelId = model.id;
-    $('model-select').value = model.id;
+  function selectModel(modelId, effort) {
+    state.modelId = modelId;
+    state.reasoningEffort = storedEffort(state.engine.getModel(modelId), effort);
+    $('model-select').value = modelId;
     syncReasoningControl();
     syncSuccessorBanner();
     updateCoach();
-    showToast(toast);
+  }
+
+  /** Switch model from a tip or the right-size banner, with Undo. */
+  function switchModelAction(model, toast) {
+    const prev = { modelId: state.modelId, effort: state.reasoningEffort };
+    const prevName = state.engine.getModel(prev.modelId).name;
+    // The effort carries over where the new model offers it, else the new
+    // model's default: the tip's saving was worked out the same way (core
+    // greenerModel).
+    selectModel(model.id, prev.effort);
+    showToast(toast, {
+      label: 'Undo',
+      onClick: () => {
+        selectModel(prev.modelId, prev.effort);
+        showToast(`Back to ${prevName}`);
+      }
+    });
+  }
+
+  function applyEffort(level) {
+    state.reasoningEffort = storedEffort(state.engine.getModel(state.modelId), level);
+    syncReasoningControl();
+    // updateCoach ends with the Compare context bar and Compare.
+    updateCoach();
+  }
+
+  /** The effort the coach prices, in the provider's word: "Medium", or "the default (Instant)". */
+  function effortName(level) {
+    const choices = effortChoices(state.engine.getModel(state.modelId));
+    const picked = level && choices.find((o) => o.level === level);
+    if (picked) return picked.label;
+    const def = choices.find((o) => o.isDefault);
+    return def ? `the default (${def.label})` : 'the default';
+  }
+
+  /** Pick a reasoning effort from a tip or the right-size banner, everywhere it is priced, with Undo. */
+  function setEffortAction(level, toast) {
+    if (!level) return;
+    const before = state.impact;
+    const prev = state.reasoningEffort;
+    applyEffort(level);
+    showToast(toast + EcoPromptCore.changeNote(before, state.impact), {
+      label: 'Undo',
+      onClick: () => {
+        applyEffort(prev);
+        showToast(`Effort back to ${effortName(prev)}`);
+      }
+    });
   }
 
   // The coach's tips (core coachTips): each with its action, the saving it
@@ -657,7 +913,9 @@
       label: action.label,
       onClick: action.kind === 'model'
         ? () => switchModelAction(action.model, action.toast)
-        : () => applyPromptChange(action.apply($('prompt-input').value), action.toast)
+        : action.kind === 'effort'
+          ? () => setEffortAction(action.targetEffort, action.toast)
+          : () => applyPromptChange(action.apply($('prompt-input').value), action.toast)
     };
   }
 
@@ -682,15 +940,53 @@
     return node;
   }
 
+  // Tips that save under 1% (core marks them minor) fold into one line.
+  const tidy = { node: null, buttons: new Map() };
+
+  function tidyNode(rows) {
+    if (!tidy.node) {
+      tidy.node = tipNode();
+      tidy.node.item.classList.add('tip-tidy');
+      tidy.node.item.dataset.kind = 'tidy';
+      tidy.node.item.dataset.priority = 'low';
+      tidy.node.title.textContent = 'Tidy-ups';
+      tidy.node.priority.textContent = 'under 1% each';
+      tidy.node.actions = el('div', 'tip-tidy-actions');
+    }
+    const node = tidy.node;
+    setText(node.desc, `Tidier, not greener: ${rows.map((r) => r.tip.title).join(' · ')}.`);
+    const buttons = [];
+    for (const row of rows) {
+      const action = tipButton(row.action);
+      if (!action) continue;
+      if (!tidy.buttons.has(row.tip.kind)) {
+        const btn = el('button', 'btn btn-ghost btn-sm tip-action');
+        btn.type = 'button';
+        btn.addEventListener('click', () => btn.onAction && btn.onAction());
+        tidy.buttons.set(row.tip.kind, btn);
+      }
+      const btn = tidy.buttons.get(row.tip.kind);
+      setText(btn, action.label);
+      btn.onAction = action.onClick;
+      buttons.push(btn);
+    }
+    syncChildren(node.actions, buttons);
+    syncChildren(node.body, [node.head, node.desc, ...(buttons.length ? [node.actions] : [])]);
+    return node.item;
+  }
+
   function renderTips(analysis) {
     const seen = {};
-    const items = rankedTips(analysis).map((row) => {
+    const rows = rankedTips(analysis);
+    const minor = rows.filter((row) => row.minor);
+    const items = rows.filter((row) => !row.minor).map((row) => {
       const tip = row.tip;
       seen[tip.kind] = (seen[tip.kind] || 0) + 1;
       const key = `${tip.kind}#${seen[tip.kind]}`;
       if (!tipNodes.has(key)) tipNodes.set(key, tipNode());
       const node = tipNodes.get(key);
       node.item.dataset.priority = row.priority;
+      node.item.dataset.kind = tip.kind;
       setText(node.title, tip.title);
       setText(node.priority, row.priority);
       setText(node.desc, tip.description);
@@ -701,7 +997,235 @@
       syncChildren(node.body, [node.head, node.desc, ...(row.impact ? [node.impact] : []), ...(action ? [node.btn] : [])]);
       return node.item;
     });
+    if (minor.length) items.push(tidyNode(minor));
     syncChildren($('tips-list'), items);
+    // No tips: one line says why, rather than a heading over nothing.
+    const empty = $('tips-empty');
+    empty.classList.toggle('hidden', items.length > 0);
+    if (!items.length) {
+      empty.textContent = state.instant
+        ? 'Nothing to shrink: this was answered on your device, at 0 Wh.'
+        : 'Nothing to shrink: this prompt is already lean for this model.';
+    }
+  }
+
+  /**
+   * The right-size banner (core rightSizeSuggestion), kept in agreement
+   * with the tips: it shows only advice the tips don't already give, and
+   * none for a query that needs no model at all (answered on this device,
+   * or a tip pointing to a calculator, a maps or weather app, or the clock).
+   */
+  let rightSizeAction = null;
+
+  function renderRightSize(analysis, rows, answeredHere) {
+    const rsEl = $('web-rightsize');
+    const noModel = answeredHere || EcoPromptCore.needsNoModel(analysis);
+    const rs = EcoPromptCore.rightSizeSuggestion
+      ? EcoPromptCore.rightSizeSuggestion({
+          engine: state.engine,
+          ...coachInputs(analysis),
+          taskTypeRaw: analysis.taskTypeRaw,
+          noModel
+        })
+      : null;
+    const shown = rs && (rs.kind === 'effort' || rs.kind === 'model') && !rows.some((r) => r.tip.kind === rs.kind);
+    rsEl.classList.toggle('hidden', !shown);
+    if (!shown) {
+      $('web-rightsize-text').textContent = '';
+      rightSizeAction = null;
+      return;
+    }
+    $('web-rightsize-text').textContent = `💡 ${rs.headline}`;
+    const btn = $('web-rightsize-btn');
+    if (rs.kind === 'effort') {
+      btn.textContent = rs.actionLabel || `Use ${rs.targetLabel}`;
+      rightSizeAction = () => setEffortAction(rs.targetEffort, `Effort set to ${rs.targetLabel}`);
+    } else {
+      btn.textContent = `Switch to ${rs.model.name}`;
+      rightSizeAction = () => switchModelAction(rs.model, `🔁 Switched to ${rs.model.name} — ${savingPhrase(rs.claim)} on this prompt`);
+    }
+  }
+
+  // The impact the coach's everyday things were last chosen for: the first
+  // for this prompt, model and grid. While only the effort or the answer
+  // length changes, the metric cards keep the thing they show where it
+  // still fits (core forImpacts, unitFrom), so a change reads as a new
+  // number, not a new thing to picture ("minutes of an LED bulb" stays,
+  // rather than turning into "seconds of a microwave").
+  let unitAnchor = null;
+
+  function coachRelatable(impact, text) {
+    const key = JSON.stringify([text, impact.model.id, state.regionKey]);
+    if (!unitAnchor || unitAnchor.key !== key) unitAnchor = { key, impact };
+    const single = state.conv.forImpact(impact);
+    if (unitAnchor.impact === impact) return single;
+    const shared = state.conv.forImpacts([impact], { unitFrom: [unitAnchor.impact] })[0];
+    const out = {};
+    for (const m of ['energy', 'water', 'carbon']) out[m] = shared[m].everyday ? shared[m] : single[m];
+    return out;
+  }
+
+  /** What a query answered on this device costs: 0 Wh, as a grade description. */
+  function zeroGrade() {
+    const g = state.engine.gradeFor(0).grade;
+    return { gradeText: g, gradeLow: g, gradeHigh: g, gradeSpan: [g], gradeLabel: `Eco-grade ${g}` };
+  }
+
+  /** A model estimate in one phrase: "most likely about 0.31 Wh (0.25–0.40 Wh)". */
+  function estimatePhrase(impact, desc) {
+    if (!desc.estimated) return formatWh(impact.energy.wh);
+    if (desc.floor) return `at least ${formatWh(desc.lowWh)}`;
+    return `${desc.likelyText} (${desc.rangeText})`;
+  }
+
+  /**
+   * The grade row: the badge, the A–E strip under it (the grades the
+   * estimate spans filled, the provider's measured median marked), the
+   * likeliest figure as the headline and the full range under it. An
+   * answer from the offline solver (instant) shows its 0 Wh instead.
+   */
+  function renderGrade(impact, desc, measured, instant = null) {
+    const shown = instant ? zeroGrade() : desc;
+    paintGrade($('grade-badge'), shown, $('grade-letter'));
+    // Named by its visible text ("B–E grade") and what it opens.
+    $('grade-badge').removeAttribute('aria-label');
+    setText($('grade-caption'), instant ? '0 Wh' : 'grade');
+    $('grade-badge-sr').textContent = ` (${shown.gradeLabel}): what the grades mean`;
+
+    // An answer from the offline solver leads with its 0 Wh; the model's
+    // estimate folds into one line under it.
+    $('grade-detail').classList.toggle('hidden', !!instant);
+    $('instant-fold').classList.toggle('hidden', !instant);
+    $('instant-fold-text').textContent = instant
+      ? `If you asked ${impact.model.name} instead: ${estimatePhrase(impact, desc)}.`
+      : '';
+    if (instant) {
+      measured = null;
+      desc = shown;
+    }
+
+    let headline;
+    let detail = '';
+    if (instant) {
+      headline = '0 Wh: answered on this device';
+    } else if (!desc.estimated) {
+      headline = `${formatWh(impact.energy.wh)} per query`;
+      detail = `eco-score ${impact.grade.score}/100` +
+        (impact.energy.extrapolated ? ' · extrapolated beyond benchmark range' : '');
+    } else if (desc.floor) {
+      headline = `At least ${formatWh(desc.lowWh)} per query`;
+      detail = 'No upper end: several agents answer at once';
+    } else {
+      headline = `${capitalize(desc.likelyText)} per query`;
+      detail = `Full range: ${desc.rangeText}`;
+    }
+    $('grade-headline').textContent = headline;
+    $('grade-detail').textContent = detail;
+
+    const median = measured ? measured.measurement.energyWh.median : null;
+    const medianGrade = Number.isFinite(median) ? state.engine.gradeFor(median).grade : null;
+    $('grade-strip').querySelectorAll('.grade-cell').forEach((cell) => {
+      cell.classList.toggle('is-spanned', desc.gradeSpan.includes(cell.dataset.cell));
+      cell.classList.toggle('is-median', cell.dataset.cell === medianGrade);
+    });
+    const note = $('grade-strip-note');
+    note.textContent = medianGrade ? `▲ ${measured.measurement.shortName}'s median` : '';
+    note.classList.toggle('hidden', !medianGrade);
+
+    $('grade-bands').querySelectorAll('li[data-band]').forEach((li) => {
+      li.classList.toggle('is-spanned', desc.gradeSpan.includes(li.dataset.band));
+    });
+    const span = instant
+      ? `Answered on this device with no model call: 0 Wh, grade ${desc.gradeSpan[0]}`
+      : desc.gradeSpan.length > 1
+        ? `This estimate spans grades ${desc.gradeSpan[0]} to ${desc.gradeSpan[desc.gradeSpan.length - 1]}`
+        : `This estimate is grade ${desc.gradeSpan[0]}`;
+    $('grade-explain-span').textContent = medianGrade
+      ? `${span}; ${measured.measurement.shortName}'s measured median (${median} Wh) is grade ${medianGrade}.`
+      : `${span}.`;
+  }
+
+  // The coach's two estimate chips as toggletips: buttons that open a short
+  // note on why, with a link to the methodology. A hover title reached
+  // neither touch nor keyboard users. Made once, so an open note and a
+  // focused chip survive a re-render.
+  const coachChips = { method: null, note: null, open: null };
+
+  /** Why a model is estimated, and from what, in plain words. */
+  function estimateMethodNote(impact) {
+    const est = impact.estimate;
+    if (!est) return '';
+    const inp = est.inputs || {};
+    const lead = 'No lab publishes this model\'s own energy per query, so it is priced';
+    if (est.method === 'active-params') {
+      return `${lead} from its size${inp.activeB ? ` (${inp.activeB} billion parameters at work per token)` : ''}, scaled from open models that published research measured.`;
+    }
+    const n = Array.isArray(inp.members) ? inp.members.length : 0;
+    return `${lead} from published measurements of ${n ? `${n} ` : ''}similar ${inp.tier === 'small' ? 'small' : 'frontier'} models: their middle figure and their spread.`;
+  }
+
+  function estimateChip(kind) {
+    const btn = el('button', 'info-chip');
+    btn.type = 'button';
+    btn.dataset.kind = kind;
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-controls', 'estimate-tip');
+    btn.addEventListener('click', () => toggleEstimateTip(btn));
+    return btn;
+  }
+
+  function toggleEstimateTip(chip) {
+    const opening = coachChips.open !== chip;
+    for (const c of [coachChips.method, coachChips.note]) c.setAttribute('aria-expanded', String(opening && c === chip));
+    coachChips.open = opening ? chip : null;
+    $('estimate-tip-text').textContent = opening ? chip.dataset.tip : '';
+    $('estimate-tip').classList.toggle('hidden', !opening);
+  }
+
+  function closeEstimateTip({ focusChip = false } = {}) {
+    const chip = coachChips.open;
+    if (!chip) return;
+    toggleEstimateTip(chip);
+    if (focusChip) chip.focus();
+  }
+
+  function renderEstimateChips(impact, desc) {
+    const row = $('grade-chips');
+    if (!coachChips.method) {
+      coachChips.method = estimateChip('estimated');
+      coachChips.note = estimateChip('likely-high');
+      row.append(coachChips.method, coachChips.note);
+      // Escape or a tap elsewhere closes the note.
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && coachChips.open) closeEstimateTip({ focusChip: true });
+      });
+      document.addEventListener('click', (e) => {
+        if (coachChips.open && !row.contains(e.target) && !$('estimate-tip').contains(e.target)) closeEstimateTip();
+      });
+    }
+    row.classList.toggle('hidden', !desc.estimated);
+    if (!desc.estimated) {
+      closeEstimateTip();
+      return;
+    }
+    setText(coachChips.method, desc.methodChip);
+    coachChips.method.dataset.tip = estimateMethodNote(impact);
+    setText(coachChips.note, desc.note);
+    coachChips.note.dataset.tip = desc.noteReason || '';
+    if (coachChips.open) setText($('estimate-tip-text'), coachChips.open.dataset.tip);
+  }
+
+  function setInstantFold(open) {
+    $('results-body').classList.toggle('is-instant-open', open);
+    $('instant-fold-btn').setAttribute('aria-expanded', String(open));
+    $('instant-fold-btn').textContent = open ? 'Hide details' : 'Show details';
+  }
+
+  function toggleGradeExplain() {
+    const badge = $('grade-badge');
+    const open = badge.getAttribute('aria-expanded') !== 'true';
+    badge.setAttribute('aria-expanded', String(open));
+    $('grade-explain').classList.toggle('hidden', !open);
   }
 
   function updateCoach() {
@@ -716,6 +1240,8 @@
 
     if (!analysis) {
       state.impact = null;
+      state.coachRel = null;
+      state.instant = null;
       state.outputTouched = false;
       emptyEl.classList.remove('hidden');
       bodyEl.classList.add('hidden');
@@ -726,6 +1252,7 @@
       $('web-rightsize-text').textContent = '';
       updateStickyPill();
       syncCompareContextBar();
+      renderCompare();
       return;
     }
 
@@ -753,6 +1280,9 @@
     bodyEl.classList.remove('hidden');
 
     const instant = EcoPromptCore.solveInstantQuery ? EcoPromptCore.solveInstantQuery(text) : null;
+    state.instant = instant;
+    bodyEl.classList.toggle('is-instant', !!instant);
+    if (!instant) setInstantFold(false);
     if (instant) {
       $('instant-banner').classList.remove('hidden');
       $('instant-answer').textContent = `${instant.answer}`;
@@ -762,20 +1292,20 @@
       $('instant-banner').classList.add('hidden');
     }
 
+    // The likeliest figure is the range's geometric centre, as Compare's
+    // multipliers, the model list and the Explorer take it, so one model
+    // has one "most likely" everywhere. The "Why this number?" drawer
+    // reports the simulated runs' spread and median on their own line.
     const desc = describeImpact(impact);
-    paintGrade($('grade-badge'), desc, $('grade-letter'));
+    const measured = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(impact) : null;
+    renderGrade(impact, desc, measured, instant);
     $('grade-summary').textContent =
       `${impact.model.name} · ${analysis.taskType} · ${impact.category} query`;
-    $('grade-detail').textContent = desc.estimated
-      ? (desc.rangeOnly ? `${desc.whText} per query` : `about ${desc.whText} per query (${desc.rangeText})`)
-      : `${formatWh(impact.energy.wh)} per query · eco-score ${impact.grade.score}/100` +
-        (impact.energy.extrapolated ? ' · extrapolated beyond benchmark range' : '');
-    const chipRow = $('grade-chips');
-    clearChildren(chipRow);
-    for (const chip of estimateChips(desc)) chipRow.appendChild(chip);
-    chipRow.classList.toggle('hidden', !desc.estimated);
+    renderEstimateChips(impact, instant ? { estimated: false } : desc);
 
-    const rel = state.conv.forImpact(impact);
+    const rel = coachRelatable(impact, text);
+    // The floating grade bar says the energy as this card does.
+    state.coachRel = rel;
     $('energy-primary').textContent = rel.energy.primary;
     $('energy-secondary').textContent = rel.energy.secondary;
     $('energy-range').textContent = desc.estimated
@@ -802,24 +1332,7 @@
 
     setSegmentWidths(impact);
 
-    const rs = EcoPromptCore.rightSizeSuggestion
-      ? EcoPromptCore.rightSizeSuggestion({
-          engine: state.engine,
-          ...coachInputs(analysis),
-          taskTypeRaw: analysis.taskTypeRaw
-        })
-      : null;
-    const rsEl = $('web-rightsize');
-    if (rs && rs.kind === 'effort') {
-      rsEl.classList.remove('hidden');
-      $('web-rightsize-text').textContent = `💡 ${rs.headline}`;
-      const btn = $('web-rightsize-btn');
-      btn.textContent = `Use ${rs.targetLabel}`;
-      btn.dataset.effort = rs.targetEffort;
-    } else {
-      rsEl.classList.add('hidden');
-      $('web-rightsize-text').textContent = '';
-    }
+    renderRightSize(analysis, rankedTips(analysis), !!instant);
 
     const why = EcoPromptCore.explainImpact ? EcoPromptCore.explainImpact(impact, state.engine) : null;
     if (why) {
@@ -854,11 +1367,12 @@
       $('why-drawer').classList.add('hidden');
     }
 
-    renderMeasured(impact);
+    renderMeasured(impact, measured);
     renderTips(analysis);
     updateStickyPill();
-    $('coach-live-summary').textContent =
-      `${impact.model.name}, grade ${desc.gradeText}, ${rel.energy.primary} (${rel.energy.secondary}).`;
+    $('coach-live-summary').textContent = instant
+      ? `Answered on this device: ${instant.answer}, 0 Wh. ${$('instant-fold-text').textContent}`
+      : `${impact.model.name}, grade ${desc.gradeText}. ${$('grade-headline').textContent}, ${rel.energy.primary}.`;
 
     $('copy-trimmed-btn').classList.toggle(
       'hidden', analysis.politeWords.totalTokensSaved === 0
@@ -880,32 +1394,112 @@
 
   const updateCoachDebounced = debounce(updateCoach, 220);
 
+  // A select, a slider or the prompt being edited: the sticky grade stays out
+  // of the way (on a phone it would sit over the controls being changed).
+  const EDITING_FIELDS = 'select, input[type="range"], textarea';
+  let editingField = false;
+
+  // Which way the result is, for the bar's arrow on a phone.
+  function pointStickyArrow() {
+    $('sticky-pill').classList.toggle('result-below', $('coach-results').getBoundingClientRect().top > 0);
+  }
+
+  function showStickyPill(show) {
+    if (show) pointStickyArrow();
+    $('sticky-pill').classList.toggle('hidden', !show);
+    document.documentElement.classList.toggle('has-sticky-pill', show);
+  }
+
   function updateStickyPill() {
     const pill = $('sticky-pill');
     if (!state.impact) {
-      pill.classList.add('hidden');
+      showStickyPill(false);
       return;
     }
-    paintGrade($('sticky-grade'), describeImpact(state.impact));
-    const range = state.impact.energy.range;
-    $('sticky-text').textContent = range
-      ? state.conv.energyRange(range.lowWh, range.highWh).primary
-      : state.conv.energy(state.impact.energy.wh).primary;
-    pill.classList.toggle('hidden', state.coachInView);
+    if (state.instant) {
+      paintGrade($('sticky-grade'), zeroGrade());
+      $('sticky-text').textContent = '0 Wh · answered on this device';
+    } else {
+      paintGrade($('sticky-grade'), describeImpact(state.impact));
+      // The energy card's own words, so the bar and the card name the
+      // same everyday thing for the same estimate.
+      const range = state.impact.energy.range;
+      $('sticky-text').textContent = state.coachRel
+        ? state.coachRel.energy.primary
+        : range
+          ? state.conv.energyRange(range.lowWh, range.highWh).primary
+          : state.conv.energy(state.impact.energy.wh).primary;
+    }
+    showStickyPill(!state.coachInView && !editingField);
   }
 
   function initStickyPill() {
+    const syncEditing = () => {
+      const active = document.activeElement;
+      const editing = !!(active && active.matches && active.matches(EDITING_FIELDS));
+      if (editing !== editingField) {
+        editingField = editing;
+        updateStickyPill();
+      }
+    };
+    document.addEventListener('focusin', syncEditing);
+    // Leaving the page's fields altogether fires no focusin: look again
+    // once focus has settled.
+    document.addEventListener('focusout', () => setTimeout(syncEditing, 0));
+    // The hero's prompt field: a prompt goes to the coach, which grades it;
+    // an empty one lands on the coach's prompt, ready to type.
+    $('hero-try').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = $('hero-prompt').value.trim();
+      if (!text) {
+        scrollToEl($('coach'), { block: 'start' });
+        focusPromptAfterScroll();
+        return;
+      }
+      $('prompt-input').value = text;
+      state.outputTouched = false;
+      updateCoach();
+      $('hero-prompt').value = '';
+      $('hero-prompt').blur();
+      // On a phone the result sits under the inputs, so go straight to it;
+      // elsewhere the coach shows both side by side.
+      const phone = !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+      scrollToEl(phone ? $('coach-results') : $('coach'), { block: 'start' });
+    });
     $('sticky-pill').addEventListener('click', () => {
-      $('coach-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scrollToEl($('coach-results'), { block: 'start' });
     });
     if (!('IntersectionObserver' in window)) return;
-    // The pill appears whenever the footprint itself is off screen — on a
-    // phone that includes typing in the prompt, with the results below.
+    // The pill appears whenever the footprint itself is off screen, except
+    // while a field is being edited (EDITING_FIELDS).
+    // The bar's arrow is kept on scroll: a jump can pass the result
+    // without the observer below seeing it cross.
+    let arrowFrame = 0;
+    window.addEventListener('scroll', () => {
+      if (arrowFrame || $('sticky-pill').classList.contains('hidden')) return;
+      arrowFrame = requestAnimationFrame(() => {
+        arrowFrame = 0;
+        pointStickyArrow();
+      });
+    }, { passive: true });
     const observer = new IntersectionObserver((entries) => {
-      state.coachInView = entries[0].isIntersecting;
+      state.coachInView = entries[entries.length - 1].isIntersecting;
       updateStickyPill();
     }, { rootMargin: '-64px 0px 0px 0px' });
     observer.observe($('coach-results'));
+  }
+
+  function focusPromptAfterScroll() {
+    let done = false;
+    const focus = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('scrollend', focus);
+      $('prompt-input').focus({ preventScroll: true });
+    };
+    if ('onscrollend' in window) window.addEventListener('scrollend', focus);
+    // No scroll at all (already there), or no scrollend event: a fallback.
+    setTimeout(focus, 1000);
   }
 
   function loadExamplePrompt(index) {
@@ -914,7 +1508,11 @@
     $('prompt-input').value = ex.text;
     state.outputTouched = false;
     updateCoach();
-    $('prompt-input').focus();
+    // On a phone the result is below the fold: focusing the prompt would
+    // open the keyboard and hide the grade bar, so nothing on screen would
+    // show what the example costs. Focus stays on the chip there, and the
+    // bar shows the grade with an arrow down to the result.
+    if (!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches)) $('prompt-input').focus();
   }
 
   function initExampleChips() {
@@ -987,7 +1585,7 @@
     }
     state.regionKey = clean.region;
     $('region-select').value = state.regionKey;
-    state.reasoningEffort = clean.effort;
+    state.reasoningEffort = storedEffort(state.engine.getModel(state.modelId), clean.effort);
     state.outputTouched = clean.outTokens !== null;
     if (state.outputTouched) {
       state.outputTokens = clean.outTokens;
@@ -997,7 +1595,7 @@
     syncReasoningControl();
     updateCoach();
     renderCompare();
-    requestAnimationFrame(() => $('coach').scrollIntoView({ behavior: 'smooth' }));
+    requestAnimationFrame(() => scrollToEl($('coach')));
   }
 
   function applySharedLink() {
@@ -1011,6 +1609,13 @@
         effort: params.get('e'),
         outTokens: Number(params.get('o'))
       });
+      // Once opened, the link becomes #coach, as a shared text does below:
+      // Back (after the save toast's View, or a nav link) then never puts
+      // its prompt over the user's edits, and opening the same link again
+      // is a real change of address that opens it again.
+      if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(null, '', location.pathname + location.search + '#coach');
+      }
       return true;
     }
     // PWA Web Share Target intake (PLAN.md Step 38): ?text=…&title=…&url=…
@@ -1055,6 +1660,10 @@
       updateCoach();
     });
     $('successor-compare-btn').addEventListener('click', compareWithSuccessor);
+    $('grade-badge').addEventListener('click', toggleGradeExplain);
+    $('instant-fold-btn').addEventListener('click', () => {
+      setInstantFold(!$('results-body').classList.contains('is-instant-open'));
+    });
 
     $('region-select').addEventListener('change', (e) => {
       state.regionKey = e.target.value;
@@ -1063,43 +1672,28 @@
       renderCompare();
     });
 
-    $('web-rightsize-btn').addEventListener('click', (e) => {
-      const level = e.currentTarget.dataset.effort;
-      if (!level) return;
-      const before = state.impact;
-      state.reasoningEffort = level;
-      syncReasoningControl();
-      updateCoach();
-      syncCompareContextBar();
-      renderCompare();
-      showToast(`Effort set to ${e.currentTarget.textContent.replace(/^Use /, '')}` + EcoPromptCore.changeNote(before, state.impact));
+    $('web-rightsize-btn').addEventListener('click', () => {
+      if (rightSizeAction) rightSizeAction();
     });
 
     $('reasoning-control').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-effort]');
       if (!btn) return;
-      state.reasoningEffort = btn.dataset.effort;
-      syncReasoningControl();
-      updateCoach();
-      syncCompareContextBar();
-      renderCompare();
+      applyEffort(btn.dataset.effort);
     });
     $('reasoning-control').addEventListener('keydown', (e) => {
       const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
       if (!keys.includes(e.key)) return;
       e.preventDefault();
       const btns = Array.from($('reasoning-control').querySelectorAll('button[data-effort]'));
-      const idx = btns.findIndex((b) => b.dataset.effort === activeEffortLevel());
-      if (idx < 0 || !btns.length) return;
+      if (!btns.length) return;
+      // From the checked segment (syncReasoningControl always checks one).
+      const idx = Math.max(0, btns.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
       const step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : -1;
-      const next = btns[(idx + step + btns.length) % btns.length];
-      state.reasoningEffort = next.dataset.effort;
-      syncReasoningControl();
-      const focusBtn = $('reasoning-control').querySelector(`button[data-effort="${next.dataset.effort}"]`);
+      const next = btns[(idx + step + btns.length) % btns.length].dataset.effort;
+      applyEffort(next);
+      const focusBtn = $('reasoning-control').querySelector(`button[data-effort="${next}"]`);
       if (focusBtn) focusBtn.focus();
-      updateCoach();
-      syncCompareContextBar();
-      renderCompare();
     });
 
     const slider = $('output-slider');
@@ -1151,6 +1745,12 @@
     initExampleChips();
     initStickyPill();
 
+    // Compare opens on this prompt: the same sync as Compare's own
+    // "Sync to Coach" button, then the link moves the page there.
+    $('compare-prompt-btn').addEventListener('click', () => {
+      $('compare-sync-reset').click();
+    });
+
     $('save-library-btn').addEventListener('click', () => {
       if (!state.analysis || !state.impact) {
         showToast('Type a prompt first, then save it');
@@ -1190,7 +1790,49 @@
     $('compare-output-value').textContent = String(state.compareOutput);
   }
 
+  // While the user hasn't picked models in Compare, it follows the coach:
+  // its model, a greener one and a frontier peer (defaultCompareIds), kept
+  // in step whenever the coach's model, prompt, effort or grid changes.
+  let compareSeedKey = null;
+
+  function followCoach() {
+    if (state.compareEdited || !state.engine) return;
+    const a = state.analysis;
+    const key = JSON.stringify([
+      state.modelId, a ? a.tokens : null, a ? state.outputTokens : null, a ? a.energyMultiplier : null,
+      state.reasoningEffort, state.regionKey
+    ]);
+    if (key === compareSeedKey) return;
+    compareSeedKey = key;
+    const ids = defaultCompareIds();
+    if (JSON.stringify(ids) === JSON.stringify(state.compareIds)) return;
+    state.compareIds = ids;
+    $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    renderCompareChips();
+    renderCompare();
+  }
+
+  /**
+   * Point Compare back at the coach: the coach prompt's token lengths, and
+   * the coach's model with a greener model and a frontier peer, in place of
+   * any models or lengths the user picked. For a "Compare this prompt"
+   * action in the coach.
+   */
+  function syncCompareToCoach() {
+    state.compareEdited = false;
+    state.compareTouched = false;
+    compareSeedKey = null;
+    if (state.analysis) {
+      state.compareInput = state.analysis.tokens;
+      state.compareOutput = state.outputTokens;
+      syncCompareSliders();
+    }
+    syncCompareContextBar();
+    renderCompare();
+  }
+
   function syncCompareContextBar() {
+    followCoach();
     const syncStatus = $('compare-sync-status');
     const envEl = $('compare-context-env');
     const resetBtn = $('compare-sync-reset');
@@ -1202,25 +1844,26 @@
       ? EcoPromptCore.effortOptions(state.engine.getModel(state.modelId)).find((o) => o.level === state.reasoningEffort)
       : null;
     envEl.textContent = state.reasoningEffort
-      ? `${regionName} · ${effortOpt ? effortOpt.label : state.reasoningEffort} effort for every model`
+      ? `${regionName} · ${effortOpt ? effortOpt.label : state.reasoningEffort} effort where offered, else each model's default`
       : `${regionName} · each model at its default effort`;
 
     if (state.compareTouched) {
-      syncStatus.textContent = 'Custom token lengths';
-      resetBtn.classList.toggle('hidden', !state.analysis);
+      syncStatus.textContent = state.compareEdited ? 'Your models · custom token lengths' : 'Custom token lengths';
+    } else if (state.analysis) {
+      syncStatus.textContent = state.compareEdited ? 'Your models · Coach prompt lengths' : 'Synced with Coach prompt';
     } else {
-      syncStatus.textContent = state.analysis
-        ? 'Synced with Coach prompt'
-        : 'Standard reference query (100 in / 300 out)';
-      resetBtn.classList.add('hidden');
+      syncStatus.textContent = state.compareEdited
+        ? 'Your models · standard query (100 in / 300 out)'
+        : 'Coach model · standard query (100 in / 300 out)';
     }
+    resetBtn.classList.toggle('hidden', !(state.compareEdited || (state.compareTouched && state.analysis)));
   }
 
   function applyComparePreset(preset) {
     const models = state.engine.listModels();
     let ids = [];
     if (preset === 'default') {
-      ids = defaultCompareIds();
+      ids = balancedTrioIds();
     } else if (preset === 'small-vs-large') {
       const smalls = modelsByShortQuery((m) => m.sizeClass === 'Small' || m.sizeClass === 'Nano').slice(0, 2);
       const larges = modelsByShortQuery((m) => m.sizeClass === 'Large').slice(-2);
@@ -1235,14 +1878,16 @@
       ids = modelsByShortQuery((m) => open.has(m.id)).slice(0, 4).map((m) => m.id);
     }
     if (ids.length < 2) {
-      ids = defaultCompareIds();
+      ids = balancedTrioIds();
       preset = 'default';
       showToast('Not enough models for that preset — showing the balanced trio');
     }
     $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.comparePreset === preset));
     });
+    state.compareEdited = true;
     state.compareIds = ids;
+    syncCompareContextBar();
     renderCompareChips();
     syncCompareChipStates();
     renderCompare();
@@ -1263,6 +1908,8 @@
       }
       state.compareIds.push(modelId);
     }
+    state.compareEdited = true;
+    syncCompareContextBar();
     // A hand-picked set is no longer the preset.
     $('compare-presets').querySelectorAll('button[data-compare-preset]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
     syncCompareChipStates();
@@ -1275,6 +1922,7 @@
     $('compare-picker-names').textContent = state.compareIds
       .map((id) => (state.engine.getModel(id) || { name: id }).name)
       .join(' · ');
+    renderCompareSelected();
     $('compare-chips').querySelectorAll('.chip').forEach((chip) => {
       chip.setAttribute('aria-pressed', String(state.compareIds.includes(chip.dataset.modelId)));
     });
@@ -1294,12 +1942,9 @@
       .filter((m) => m && m.status !== 'current');
     const all = [...state.engine.listModels(), ...older];
 
-    const groups = new Map();
-    for (const m of all) {
-      const groupName = m.status === 'current' ? m.provider : 'Older';
-      if (!groups.has(groupName)) groups.set(groupName, []);
-      groups.get(groupName).push(m);
-    }
+    // Providers A to Z, as every model list orders them; older models last.
+    const groups = EcoPromptCore.providerGroups(all.filter((m) => m.status === 'current'));
+    if (older.length) groups.push(['Older', older]);
 
     for (const [provider, list] of groups) {
       const row = el('div', 'compare-provider-row');
@@ -1321,16 +1966,93 @@
       wrap.appendChild(row);
     }
     syncCompareChipStates();
+    filterCompareChips();
+  }
+
+  // The chosen models at the top of the open picker, each a tap to remove,
+  // so they needn't be found among every provider's.
+  function renderCompareSelected() {
+    const wrap = $('compare-selected');
+    const focusedId = wrap.contains(document.activeElement) ? document.activeElement.dataset.modelId : null;
+    clearChildren(wrap);
+    wrap.appendChild(el('span', 'compare-selected-label', 'Chosen'));
+    for (const id of state.compareIds) {
+      const m = state.engine.getModel(id) || { name: id };
+      const chip = el('button', 'chip');
+      chip.type = 'button';
+      chip.dataset.modelId = id;
+      chip.setAttribute('aria-label', `Remove ${m.name}`);
+      const impact = shortQueryImpact(id);
+      const dot = el('span', 'chip-grade-dot');
+      if (impact) dot.dataset.grade = impact.grade.grade;
+      const x = el('span', 'chip-remove', '×');
+      x.setAttribute('aria-hidden', 'true');
+      chip.append(dot, document.createTextNode(m.name), x);
+      chip.addEventListener('click', () => {
+        if (!toggleCompareModel(id)) return;
+        // Focus stays in the row after the chip it was on goes.
+        const next = wrap.querySelector('button');
+        if (next) next.focus();
+      });
+      wrap.appendChild(chip);
+    }
+    if (focusedId) {
+      const again = wrap.querySelector(`button[data-model-id="${CSS.escape(focusedId)}"]`);
+      if (again) again.focus();
+    }
+  }
+
+  // "Done": fold the picker and bring the results into view, with focus on
+  // the picker's summary so the keyboard stays where the user was.
+  function closeComparePicker() {
+    const picker = $('compare-picker');
+    picker.open = false;
+    picker.querySelector('summary').focus({ preventScroll: true });
+    scrollToEl($('compare-results'), { block: 'start' });
+  }
+
+  // The picker's search: chips whose model or provider matches, and the
+  // provider rows that still have one.
+  function filterCompareChips() {
+    const q = $('compare-search').value.trim().toLowerCase();
+    let shown = 0;
+    $('compare-chips').querySelectorAll('.compare-provider-row').forEach((row) => {
+      const provider = row.querySelector('.compare-provider-label').textContent.toLowerCase();
+      let any = false;
+      row.querySelectorAll('.chip').forEach((chip) => {
+        const hit = !q || provider.includes(q) || chip.textContent.toLowerCase().includes(q);
+        chip.classList.toggle('hidden', !hit);
+        if (hit) any = true;
+      });
+      row.classList.toggle('hidden', !any);
+      if (any) shown++;
+    });
+    $('compare-no-match').classList.toggle('hidden', shown > 0);
+  }
+
+  // A figure and, when it says something more, its technical second line
+  // (forImpacts shows the technical figure itself when no unit fits a set).
+  function compareFigure(node, primary, tech) {
+    node.appendChild(el('span', null, primary));
+    if (tech && tech !== primary) node.appendChild(el('span', 'cm-tech', tech));
+    return node;
   }
 
   function compareMetricRow(label, primary, tech) {
     const row = el('div', 'compare-metric');
     row.appendChild(el('span', 'cm-label', label));
-    const val = el('span', 'cm-value');
-    val.appendChild(el('span', null, primary));
-    val.appendChild(el('span', 'cm-tech', tech));
-    row.appendChild(val);
+    row.appendChild(compareFigure(el('span', 'cm-value'), primary, tech));
     return row;
+  }
+
+  // A row's lead: how it stands against the greenest row (core
+  // versusGreenest), "≈ 30× Gemini 3.5 Flash-Lite", or the greenest's tag.
+  function compareLead(vs) {
+    if (vs.kind === 'greenest') return el('span', 'best-tag', vs.text);
+    if (!vs.text) return document.createDocumentFragment();
+    const lead = el('span', 'compare-vs', vs.text);
+    lead.dataset.kind = vs.kind;
+    return lead;
   }
 
   let compareDrawnKey = null;
@@ -1339,7 +2061,7 @@
   function compareKey() {
     return JSON.stringify([
       state.compareIds, state.compareInput, state.compareOutput,
-      state.compareTaskMultiplier, state.reasoningEffort, state.regionKey
+      state.compareTaskMultiplier, state.reasoningEffort, state.regionKey, state.modelId
     ]);
   }
 
@@ -1352,70 +2074,81 @@
   }
 
   function drawCompare() {
+    // Each model at the effort picking it would leave it on (core
+    // compareOptionsFor): the coach's level where offered, else its own
+    // default, as the coach's model tip prices a switch.
     const cmp = state.engine.compareModels({
       modelIds: state.compareIds,
       inputTokens: state.compareInput,
       outputTokens: state.compareOutput,
-      options: EcoPromptCore.impactOptions({
+      optionsFor: EcoPromptCore.compareOptionsFor({
         taskMultiplier: state.compareTaskMultiplier,
         ...effortInputs(),
         region: state.regionKey
       })
     });
+    const results = cmp.results;
+    // One everyday unit per metric across the rows, so they read against
+    // each other; each row led by how it stands against the greenest.
+    const rels = state.conv.forImpacts(results);
+    const versus = EcoPromptCore.versusGreenest(results);
+    const descs = results.map((r) => describeImpact(r));
 
     const banner = $('savings-banner');
-    const claim = cmp.best && cmp.worst && cmp.best !== cmp.worst ? savingClaim(cmp.best, cmp.worst) : null;
+    // From the most energy-hungry row; the coach's own model when it ties
+    // for that place, since that is the switch the user would make.
+    const coachRow = results.find((r) => r.model.id === state.modelId);
+    const from = coachRow && cmp.worst && coachRow !== cmp.best && coachRow.energy.wh >= cmp.worst.energy.wh
+      ? coachRow
+      : cmp.worst;
+    const claim = cmp.best && from && cmp.best !== from ? savingClaim(cmp.best, from) : null;
     if (claim && claim.claim === 'percent') {
-      const per100 = state.conv.energy(claim.energyWh * 100);
+      // The saving in the same everyday thing as the Energy column.
+      const per100 = state.conv.inSharedUnit(results, 'energy', claim.energyWh * 100);
+      const amount = `${claim.atLeast ? 'at least ' : ''}${per100.primary} (${per100.secondary})`;
       $('savings-text').textContent =
-        `Switching from ${cmp.worst.model.name} to ${cmp.best.model.name} saves ` +
-        (claim.atLeast
-          ? `at least ${claim.percentage}% — at least ${per100.primary} per 100 queries.`
-          : `${claim.percentage}% — that's ${per100.primary} per 100 queries.`);
+        `Switching from ${from.model.name} to ${cmp.best.model.name} saves ` +
+        `${EcoPromptCore.savingPercent(claim)} of the energy: ${amount} per 100 queries.`;
       banner.classList.remove('hidden');
     } else if (claim) {
       $('savings-text').textContent =
-        `${cmp.best.model.name} probably uses less energy than ${cmp.worst.model.name}, ` +
+        `${cmp.best.model.name} probably uses less energy than ${from.model.name}, ` +
         'but their estimated ranges overlap, so no saving is claimed.';
       banner.classList.remove('hidden');
     } else {
       banner.classList.add('hidden');
     }
-    $('compare-live-summary').textContent = cmp.best
-      ? `Compared ${cmp.results.length} models: ${cmp.best.model.name} is lowest energy.`
-      : '';
+    $('compare-live-summary').textContent = !cmp.best
+      ? ''
+      : versus[0].kind === 'tie'
+        ? `Compared ${results.length} models: no clear difference in energy.`
+        : `Compared ${results.length} models: ${cmp.best.model.name} is lowest energy.`;
 
     const wrap = $('compare-results');
     clearChildren(wrap);
-    const greenest = cmp.results.some((r) => r.energy.range) ? 'Likely greenest' : 'Greenest';
+    const metrics = (rel) => [['Energy', rel.energy], ['Water', rel.water], ['Carbon', rel.carbon]];
+    const yourTag = () => el('span', 'your-tag', 'Your model');
 
     // Mobile cards
     const cards = el('div', 'compare-cards');
-    cmp.results.forEach((r, idx) => {
-      const rel = state.conv.forImpact(r);
-      const card = el('div', 'compare-card' + (idx === 0 ? ' is-best' : ''));
+    results.forEach((r, idx) => {
+      const desc = descs[idx];
+      const card = el('div', 'compare-card' + (idx === 0 && versus[0].kind === 'greenest' ? ' is-best' : ''));
       const head = el('div', 'compare-card-head');
       const nameWrap = el('div');
-      nameWrap.appendChild(el('div', 'compare-card-name', r.model.name));
+      const nameRow = el('div', 'compare-card-name', r.model.name);
+      nameWrap.appendChild(nameRow);
       nameWrap.appendChild(el('div', 'compare-card-provider', r.model.provider));
       head.appendChild(nameWrap);
-      const desc = describeImpact(r);
-      const headRight = el('div');
-      if (idx === 0) headRight.appendChild(el('span', 'best-tag', greenest));
       const pill = el('span', 'grade-pill');
       paintGrade(pill, desc);
-      pill.style.marginLeft = '0.5em';
-      headRight.appendChild(pill);
-      head.appendChild(headRight);
+      head.appendChild(pill);
       card.appendChild(head);
-      if (desc.estimated) {
-        const chips = el('div', 'grade-chips');
-        for (const chip of estimateChips(desc)) chips.appendChild(chip);
-        card.appendChild(chips);
-      }
-      card.appendChild(compareMetricRow('Energy', rel.energy.primary, rel.energy.secondary));
-      card.appendChild(compareMetricRow('Water', rel.water.primary, rel.water.secondary));
-      card.appendChild(compareMetricRow('Carbon', rel.carbon.primary, rel.carbon.secondary));
+      const leadRow = el('div', 'compare-lead');
+      leadRow.appendChild(compareLead(versus[idx]));
+      if (r.model.id === state.modelId) leadRow.appendChild(yourTag());
+      card.appendChild(leadRow);
+      for (const [label, rel] of metrics(rels[idx])) card.appendChild(compareMetricRow(label, rel.primary, rel.secondary));
       cards.appendChild(card);
     });
     wrap.appendChild(cards);
@@ -1423,7 +2156,7 @@
     // Desktop ledger table
     const table = el('table', 'compare-table');
     table.appendChild(el('caption', 'visually-hidden',
-      'Model comparison: eco-grade, energy, water and carbon per query'));
+      'Model comparison: each model against the greenest, eco-grade, energy, water and carbon per query'));
     const thead = el('thead');
     const headRow = el('tr');
     for (const h of ['Model', 'Grade', 'Energy', 'Water', 'Carbon']) {
@@ -1435,49 +2168,38 @@
     table.appendChild(thead);
 
     const tbody = el('tbody');
-    cmp.results.forEach((r, idx) => {
-      const rel = state.conv.forImpact(r);
-      const tr = el('tr', idx === 0 ? 'is-best' : '');
-      const tdModel = el('td');
-      tdModel.appendChild(el('span', 'cell-model', r.model.name));
-      const desc = describeImpact(r);
-      if (idx === 0) {
-        const tag = el('span', 'best-tag', greenest);
-        tag.style.marginLeft = '0.5em';
-        tdModel.appendChild(tag);
-      }
+    results.forEach((r, idx) => {
+      const tr = el('tr', idx === 0 && versus[0].kind === 'greenest' ? 'is-best' : '');
+      const tdModel = el('th');
+      tdModel.scope = 'row';
+      const nameLine = el('span', 'cell-model-line');
+      nameLine.appendChild(el('span', 'cell-model', r.model.name));
+      if (r.model.id === state.modelId) nameLine.appendChild(yourTag());
+      tdModel.appendChild(nameLine);
+      const lead = el('span', 'cell-lead');
+      lead.appendChild(compareLead(versus[idx]));
+      tdModel.appendChild(lead);
       tdModel.appendChild(el('span', 'cell-provider', r.model.provider));
-      if (desc.estimated) {
-        const chips = el('div', 'grade-chips');
-        for (const chip of estimateChips(desc)) chips.appendChild(chip);
-        tdModel.appendChild(chips);
-      }
       tr.appendChild(tdModel);
 
       const tdGrade = el('td');
       const pill = el('span', 'grade-pill');
-      paintGrade(pill, desc);
+      paintGrade(pill, descs[idx]);
       tdGrade.appendChild(pill);
       tr.appendChild(tdGrade);
 
-      const cell = (primary, tech) => {
-        const td = el('td');
-        td.appendChild(el('span', null, primary));
-        td.appendChild(el('span', 'cm-tech', tech));
-        return td;
-      };
-      tr.appendChild(cell(rel.energy.primary, rel.energy.secondary));
-      tr.appendChild(cell(rel.water.primary, rel.water.secondary));
-      tr.appendChild(cell(rel.carbon.primary, rel.carbon.secondary));
+      for (const [, rel] of metrics(rels[idx])) tr.appendChild(compareFigure(el('td'), rel.primary, rel.secondary));
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
     wrap.appendChild(table);
 
-    renderCompareChart(cmp.results);
+    // The caveat once, not on every row.
+    $('compare-note').classList.toggle('hidden', !descs.some((d) => d.estimated));
+
+    renderCompareChart(results, descs);
   }
 
-  const chartBarWidths = new Map();
   let chartResults = [];
   let chartDrawnWidth = 0;
 
@@ -1490,98 +2212,153 @@
     if (chartResults.length && wrap && Math.round(wrap.clientWidth) !== chartDrawnWidth) renderCompareChart(chartResults);
   }, 150));
 
-  function renderCompareChart(results) {
+  // A decade's tick label on the chart's Wh axis: "0.01", "1", "100 Wh", "1 kWh".
+  function decadeLabel(k, withUnit) {
+    if (k >= 3) return `1${'0'.repeat(k - 3)} kWh`;
+    const n = k < 0 ? `0.${'0'.repeat(-k - 1)}1` : `1${'0'.repeat(k)}`;
+    return withUnit ? `${n} Wh` : n;
+  }
+
+  /**
+   * Energy per query on a log axis: each model's estimated range as a bar
+   * floating from its low end to its high end (a single figure as a dot),
+   * and, where the provider has measured its own fleet (core
+   * measuredContext), that median as a tick on the model's row. The axis
+   * covers 0.01–100 Wh, as the measured card's does, widened a decade at a
+   * time when a figure falls outside it.
+   */
+  function renderCompareChart(results, descs = results.map((r) => describeImpact(r))) {
     const wrap = $('compare-chart');
     clearChildren(wrap);
     chartResults = results;
-    if (!results.length) return;
+    const legend = $('compare-chart-legend');
+    if (!results.length) {
+      legend.classList.add('hidden');
+      return;
+    }
 
     const NS = 'http://www.w3.org/2000/svg';
-    const rowH = 54;
-    const labelH = 19;
-    const barH = 16;
-    const width = Math.max(280, Math.round(wrap.clientWidth || 620));
+    const svgEl = (tag, attrs, cls) => {
+      const node = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+      if (cls) node.setAttribute('class', cls);
+      return node;
+    };
+    const rowH = 48;
+    const labelH = 18;
+    const barH = 12;
+    const axisH = 24;
+    const width = Math.max(260, Math.round(wrap.clientWidth || 620));
     chartDrawnWidth = Math.round(wrap.clientWidth || 620);
-    const height = results.length * rowH + 6;
-    const descs = results.map(describeImpact);
-    const reserve = descs.some((d) => d.estimated) ? 130 : 95;
-    const span = width - reserve;
-    const topWh = (r, d) => (d.estimated ? (d.highWh === null ? d.lowWh : d.highWh) : r.energy.wh);
-    const maxWh = Math.max(...results.map((r, i) => topWh(r, descs[i])), 1e-9);
-    const valueText = (r, d) => (d.estimated ? d.rangeText : formatWh(r.energy.wh));
+    const padX = 6;
+    const plotW = width - padX * 2;
 
-    const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    svg.setAttribute('width', String(width));
-    svg.setAttribute('height', String(height));
-    svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label',
-      'Bar chart of energy per query: ' +
-      results.map((r, i) => `${r.model.name} ${valueText(r, descs[i])}`).join(', '));
-
-    const bars = [];
-    results.forEach((r, i) => {
-      const y = i * rowH;
-      const label = document.createElementNS(NS, 'text');
-      label.setAttribute('x', '0');
-      label.setAttribute('y', String(y + labelH - 5));
-      label.setAttribute('class', 'chart-label');
-      label.textContent = r.model.name;
-      svg.appendChild(label);
-
-      const track = document.createElementNS(NS, 'rect');
-      track.setAttribute('x', '0');
-      track.setAttribute('y', String(y + labelH));
-      track.setAttribute('width', String(width));
-      track.setAttribute('height', String(barH));
-      track.setAttribute('rx', '4');
-      track.setAttribute('class', 'chart-track');
-      svg.appendChild(track);
-
+    const rows = results.map((r, i) => {
       const d = descs[i];
-      const solidWh = d.estimated ? d.lowWh : r.energy.wh;
-      const targetW = Math.max(8, (solidWh / maxWh) * span);
-      let endW = targetW;
-      if (d.estimated) {
-        endW = d.highWh === null ? span : Math.max(targetW, (d.highWh / maxWh) * span);
-        const rangeBar = document.createElementNS(NS, 'rect');
-        rangeBar.setAttribute('x', '0');
-        rangeBar.setAttribute('y', String(y + labelH));
-        rangeBar.setAttribute('width', String(endW));
-        rangeBar.setAttribute('height', String(barH));
-        rangeBar.setAttribute('rx', '4');
-        rangeBar.setAttribute('class', i === 0 ? 'chart-span is-best' : 'chart-span');
-        svg.appendChild(rangeBar);
-      }
-      const bar = document.createElementNS(NS, 'rect');
-      bar.setAttribute('x', '0');
-      bar.setAttribute('y', String(y + labelH));
-      bar.setAttribute('width', String(chartBarWidths.get(r.model.id) || 8));
-      bar.setAttribute('height', String(barH));
-      bar.setAttribute('rx', '4');
-      bar.setAttribute('class', i === 0 ? 'chart-bar is-best' : 'chart-bar');
-      svg.appendChild(bar);
-      bars.push({ bar, targetW });
-      chartBarWidths.set(r.model.id, targetW);
+      const ctx = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(r) : null;
+      return {
+        r,
+        d,
+        low: d.lowWh,
+        high: d.highWh, // null: a floor, open to the right
+        point: d.estimated && d.rangeOnly ? null : r.energy.wh,
+        median: ctx ? ctx.measurement.energyWh.median : null,
+        medianBy: ctx ? ctx.measurement.shortName : null,
+        valueText: d.estimated ? (d.floor ? `≥ ${formatWh(d.lowWh)}` : d.rangeText) : formatWh(r.energy.wh)
+      };
+    });
+    const figures = rows.flatMap((row) => [row.low, row.high, row.point, row.median]).filter((v) => Number.isFinite(v) && v > 0);
+    const minLog = Math.min(-2, Math.floor(Math.log10(Math.min(...figures))));
+    const maxLog = Math.max(2, Math.ceil(Math.log10(Math.max(...figures))));
+    const x = (wh) => padX + ((Math.log10(Math.max(wh, 10 ** minLog)) - minLog) / (maxLog - minLog)) * plotW;
 
-      const value = document.createElementNS(NS, 'text');
-      value.setAttribute('x', String(endW + 8));
-      value.setAttribute('y', String(y + labelH + barH - 3));
-      value.setAttribute('class', 'chart-value');
-      value.textContent = valueText(r, d);
+    const height = rows.length * rowH + axisH;
+    const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, width, height, role: 'img' });
+    const medians = rows.filter((row) => row.median !== null);
+    svg.setAttribute('aria-label',
+      'Energy per query on a log scale: ' +
+      rows.map((row) => `${row.r.model.name} ${row.valueText}` +
+        (row.median !== null ? ` (${row.medianBy}'s measured median ${row.median} Wh)` : '')).join(', '));
+
+    // Decade gridlines and their labels, behind the bars. On a narrow
+    // chart with many decades, every second or third label is left out so
+    // none overlap; the first and last always show.
+    const plotBottom = rows.length * rowH;
+    const decades = maxLog - minLog;
+    const widest = Math.max(...Array.from({ length: decades + 1 }, (_, i) => decadeLabel(minLog + i, true).length));
+    const every = Math.max(1, Math.ceil(((widest * 7 + 10) * decades) / plotW));
+    const labelled = (k) => k === maxLog || ((k - minLog) % every === 0 && maxLog - k >= every);
+    // "Wh" on the largest Wh label; kWh labels carry their own unit.
+    let whUnitAt = null;
+    for (let k = minLog; k <= Math.min(maxLog, 2); k++) if (labelled(k)) whUnitAt = k;
+    for (let k = minLog; k <= maxLog; k++) {
+      const gx = x(10 ** k);
+      svg.appendChild(svgEl('line', { x1: gx, x2: gx, y1: labelH - 2, y2: plotBottom }, 'chart-grid'));
+      if (!labelled(k)) continue;
+      const anchor = k === minLog ? 'start' : k === maxLog ? 'end' : 'middle';
+      const tick = svgEl('text', { x: k === minLog ? 0 : k === maxLog ? width : gx, y: plotBottom + 16, 'text-anchor': anchor }, 'chart-tick');
+      tick.textContent = decadeLabel(k, k === whUnitAt);
+      svg.appendChild(tick);
+    }
+
+    // No row is marked greenest when none is even probably lower (core versusGreenest).
+    const named = EcoPromptCore.versusGreenest(results)[0];
+    rows.forEach((row, i) => {
+      const y = i * rowH;
+      const best = i === 0 && named && named.kind === 'greenest' ? ' is-best' : '';
+      const label = svgEl('text', { x: 0, y: y + labelH - 5 }, 'chart-label');
+      label.textContent = row.r.model.name;
+      svg.appendChild(label);
+      const value = svgEl('text', { x: width, y: y + labelH - 5, 'text-anchor': 'end' }, 'chart-value');
+      value.textContent = row.valueText;
       svg.appendChild(value);
+
+      const barY = y + labelH + 4;
+      svg.appendChild(svgEl('line', { x1: padX, x2: width - padX, y1: barY + barH / 2, y2: barY + barH / 2 }, 'chart-track'));
+      if (row.d.estimated) {
+        const x0 = x(row.low);
+        const x1 = row.high === null ? width - padX : x(row.high);
+        svg.appendChild(svgEl('rect', { x: x0, y: barY, width: Math.max(4, x1 - x0), height: barH, rx: barH / 2 },
+          `chart-range${best}${row.high === null ? ' is-open' : ''}`));
+      }
+      if (row.point !== null) {
+        svg.appendChild(svgEl('circle', { cx: x(row.point), cy: barY + barH / 2, r: row.d.estimated ? 3 : 5 }, `chart-point${best}`));
+      }
+      if (row.median !== null) {
+        const mx = x(row.median);
+        svg.appendChild(svgEl('line', { x1: mx, x2: mx, y1: barY - 4, y2: barY + barH + 4 }, 'chart-median'));
+      }
     });
 
     wrap.appendChild(svg);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        bars.forEach(({ bar, targetW }) => bar.setAttribute('width', String(targetW)));
-      });
-    });
+
+    // The legend names only the marks this chart draws.
+    const keys = [];
+    if (rows.some((row) => row.d.estimated)) keys.push(['range', 'Estimated range, low to high']);
+    if (rows.some((row) => row.point !== null)) keys.push(['point', rows.some((row) => row.d.estimated && row.point !== null) ? 'Central estimate' : 'Single figure']);
+    if (medians.length) {
+      const who = [...new Set(medians.map((row) => row.medianBy))];
+      keys.push(['median', who.length === 1
+        ? `${who[0]}'s measured median query`
+        : `${who.map((w) => `${w}'s`).join(' and ')} measured median queries`]);
+    }
+    clearChildren(legend);
+    for (const [kind, text] of keys) {
+      const item = el('span', 'chart-key');
+      const swatch = el('span', `chart-swatch chart-swatch-${kind}`);
+      swatch.setAttribute('aria-hidden', 'true');
+      item.append(swatch, document.createTextNode(text));
+      legend.appendChild(item);
+    }
+    legend.classList.toggle('hidden', !keys.length);
   }
 
   function initCompare() {
-    $('compare-picker').open = !(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+    // Folded at every width once two models are chosen: the presets and the
+    // summary of names are enough to change them, and the results stay in view.
+    $('compare-picker').open = state.compareIds.length < 2;
+    $('compare-search').addEventListener('input', debounce(filterCompareChips, 100));
+    $('compare-picker-done').addEventListener('click', closeComparePicker);
     renderCompareChips();
     syncCompareSliders();
     syncCompareContextBar();
@@ -1598,16 +2375,7 @@
       applyComparePreset(btn.dataset.comparePreset);
     });
 
-    $('compare-sync-reset').addEventListener('click', () => {
-      state.compareTouched = false;
-      if (state.analysis) {
-        state.compareInput = state.analysis.tokens;
-        state.compareOutput = state.outputTokens;
-        syncCompareSliders();
-      }
-      syncCompareContextBar();
-      renderCompare();
-    });
+    $('compare-sync-reset').addEventListener('click', syncCompareToCoach);
 
     const inSlider = $('compare-input-slider');
     const outSlider = $('compare-output-slider');
@@ -1686,12 +2454,25 @@
 
   function initExplorerToolbar() {
     const providerSelect = $('explorer-provider');
-    const providers = [...new Set(state.engine.listModels().map((m) => m.provider))].sort();
+    const listed = state.engine.listModels();
+    const providers = [...new Set(listed.map((m) => m.provider))].sort(EcoPromptCore.compareProviders);
     for (const p of providers) {
       const opt = document.createElement('option');
       opt.value = p;
-      opt.textContent = p;
+      opt.textContent = `${p} (${listed.filter((m) => m.provider === p).length})`;
       providerSelect.appendChild(opt);
+    }
+    $('explorer-more-btn').addEventListener('click', () => {
+      state.explorerShowAll = !state.explorerShowAll;
+      renderExplorer();
+      // "Show fewer" shortens the list by thousands of pixels: bring the
+      // button, which keeps focus, back into view at the list's new end,
+      // rather than leave the reader in the sections below.
+      if (!state.explorerShowAll) $('explorer-more-btn').scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
+    if (window.matchMedia) {
+      const mq = window.matchMedia(EXPLORER_COMPACT);
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', renderExplorer);
     }
     fillExplorerFilter($('explorer-kind'), EXPLORER_KINDS, (m) => [explorerKindOf(m)]);
     fillExplorerFilter($('explorer-source'), EXPLORER_SOURCES, explorerSourcesOf);
@@ -1717,9 +2498,94 @@
     });
   }
 
+  // At phone width the explorer is a list of one-line rows that open on tap;
+  // it shows the first few models until the user asks for all of them.
+  const EXPLORER_COMPACT = '(max-width: 760px)';
+  const EXPLORER_FIRST = { compact: 8, grid: 12 };
+  const EXPLORER_SORT_WORDS = {
+    'short-asc': 'energy at a short query, lowest first',
+    'long-asc': 'energy at a long query (10,000 in / 1,500 out), lowest first',
+    'name-asc': 'name, A to Z',
+    provider: 'provider, then lowest energy'
+  };
+  const explorerOpen = new Set();
+
+  function explorerCompact() {
+    return !!(window.matchMedia && window.matchMedia(EXPLORER_COMPACT).matches);
+  }
+
+  function explorerFiltered() {
+    return !!(state.explorerSearch.trim() || state.explorerProvider || state.explorerKind || state.explorerSource);
+  }
+
+  /**
+   * The log axis every Explorer row shares: 0.01–100 Wh, as the measured
+   * card's, widened a decade at a time until it holds every current model's
+   * short-query range, so no bar is cut off at an end. Taken from the whole
+   * catalog, not the filtered rows, so a filter never moves the bars.
+   */
+  const explorerScaleMemo = {};
+  function explorerScale(query = 'short') {
+    if (explorerScaleMemo[query]) return explorerScaleMemo[query];
+    const figures = [];
+    for (const m of state.engine.listModels()) {
+      const impact = explorerImpact(m.id, query);
+      if (!impact) continue;
+      const d = describeImpact(impact);
+      figures.push(d.lowWh, d.highWh, impact.energy.wh);
+    }
+    const shown = figures.filter((v) => Number.isFinite(v) && v > 0);
+    explorerScaleMemo[query] = {
+      minLog: Math.min(MEASURED_SCALE.minLog, Math.floor(Math.log10(Math.min(...shown)))),
+      maxLog: Math.max(MEASURED_SCALE.maxLog, Math.ceil(Math.log10(Math.max(...shown))))
+    };
+    return explorerScaleMemo[query];
+  }
+
+  /** A model's Explorer figure: at the short query, or the long one (10,000 in / 1,500 out). */
+  function explorerImpact(modelId, query) {
+    return query === 'long' ? referenceImpact(modelId, 10000, 1500) : shortQueryImpact(modelId);
+  }
+
+  /** The Explorer note's words for its axis: "0.01 Wh to 10 kWh". */
+  function explorerScaleText(query = 'short') {
+    const { minLog, maxLog } = explorerScale(query);
+    return `${decadeLabel(minLog, true)} to ${decadeLabel(maxLog, true)}`;
+  }
+
+  /**
+   * A short-query range drawn on one log axis that every Explorer row
+   * shares (explorerScale), so ranges compare by eye: where a range sits
+   * and how wide it is. Its colours run between the grades it spans.
+   * Decorative: the figures are in the text beside it.
+   */
+  function explorerRangeBar(desc, query = 'short') {
+    const { minLog, maxLog } = explorerScale(query);
+    const pos = (wh) => Math.min(100, Math.max(0, ((Math.log10(wh) - minLog) / (maxLog - minLog)) * 100));
+    const bar = el('span', 'explorer-range');
+    bar.setAttribute('aria-hidden', 'true');
+    for (let d = minLog + 1; d < maxLog; d += 1) {
+      const tick = el('span', 'explorer-range-tick');
+      tick.style.left = `${pos(10 ** d)}%`;
+      bar.appendChild(tick);
+    }
+    const fill = el('span', 'explorer-range-fill');
+    const low = pos(desc.lowWh);
+    // A floor runs to the end of the axis; a single figure is a short mark.
+    const high = desc.highWh === null ? 100 : pos(desc.highWh);
+    fill.style.left = `${Math.min(low, 98.5)}%`;
+    fill.style.width = `${Math.max(1.5, high - low)}%`;
+    fill.dataset.grade = desc.gradeLow;
+    fill.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow;
+    bar.appendChild(fill);
+    return bar;
+  }
+
   function renderExplorer() {
     const grid = $('explorer-grid');
     clearChildren(grid);
+    const compact = explorerCompact();
+    grid.classList.toggle('is-compact', compact);
 
     const allModels = state.engine.listModels();
     const models = allModels
@@ -1731,31 +2597,93 @@
       }))
       .filter((x) => x.short);
 
+    const byShort = (a, b) => a.short.energy.wh - b.short.energy.wh;
     if (state.explorerSort === 'long-asc') {
       models.sort((a, b) => (a.long ? a.long.energy.wh : Infinity) - (b.long ? b.long.energy.wh : Infinity));
     } else if (state.explorerSort === 'name-asc') {
       models.sort((a, b) => a.meta.name.localeCompare(b.meta.name));
+    } else if (state.explorerSort === 'provider') {
+      models.sort((a, b) => EcoPromptCore.compareProviders(a.meta.provider, b.meta.provider) || byShort(a, b));
     } else {
-      models.sort((a, b) => a.short.energy.wh - b.short.energy.wh);
+      models.sort(byShort);
     }
 
-    $('explorer-count').textContent = `Showing ${models.length} of ${allModels.length} current models`;
+    // The first few, unless the user filtered or asked for all.
+    const first = EXPLORER_FIRST[compact ? 'compact' : 'grid'];
+    const capped = !state.explorerShowAll && !explorerFiltered() && models.length > first + 2;
+    const shown = capped ? models.slice(0, first) : models;
+    $('explorer-count').textContent = `Showing ${shown.length} of ${allModels.length} current models`;
+    // The bars and a phone row's figure follow the sort: the long query's
+    // when sorted by it, else the short query's.
+    const query = state.explorerSort === 'long-asc' ? 'long' : 'short';
+    $('explorer-scale-query').textContent = query === 'long' ? 'long-query' : 'short-query';
+    $('explorer-scale').textContent = explorerScaleText(query);
+    $('explorer-sorted').textContent = `Sorted by ${EXPLORER_SORT_WORDS[state.explorerSort] || EXPLORER_SORT_WORDS['short-asc']}`;
     $('explorer-no-match').classList.toggle('hidden', models.length > 0);
+    const moreBtn = $('explorer-more-btn');
+    const canFold = state.explorerShowAll && !explorerFiltered() && models.length > first + 2;
+    moreBtn.classList.toggle('hidden', !capped && !canFold);
+    moreBtn.textContent = capped ? `Show all ${models.length} models` : 'Show fewer';
+    moreBtn.setAttribute('aria-expanded', String(!capped));
 
-    for (const { meta, short, long } of models) {
-      const card = el('article', 'explorer-card');
-
-      const head = el('div', 'explorer-head');
-      const names = el('div');
-      names.appendChild(el('div', 'explorer-name', meta.name));
-      names.appendChild(el('div', 'explorer-provider', `${meta.provider} · ${meta.host} · ${meta.sizeClass}`));
-      head.appendChild(names);
+    let group = null;
+    for (const { meta, short, long } of shown) {
+      if (state.explorerSort === 'provider' && meta.provider !== group) {
+        group = meta.provider;
+        const n = models.filter((x) => x.meta.provider === group).length;
+        const heading = el('h3', 'explorer-group', group);
+        heading.appendChild(el('span', 'explorer-group-count', ` · ${n} ${n === 1 ? 'model' : 'models'}`));
+        grid.appendChild(heading);
+      }
+      const card = el('article', compact ? 'explorer-card is-compact' : 'explorer-card');
       const desc = describeImpact(short);
+      const sorted = query === 'long' && long ? long : short;
+      const bar = explorerRangeBar(describeImpact(sorted), sorted === long ? 'long' : 'short');
+      const whOf = (impact) => (impact.energy.range ? describeImpact(impact).rangeText : formatWh(impact.energy.wh));
+      const kind = (EXPLORER_KINDS.find(([k]) => k === explorerKindOf(meta)) || [null, null])[1];
+      const metaLine = [meta.host, meta.sizeClass, kind].filter(Boolean).join(' · ');
       const pill = el('span', 'grade-pill');
       paintGrade(pill, desc);
       pill.setAttribute('aria-label', `${desc.gradeLabel} at a short query`);
-      head.appendChild(pill);
-      card.appendChild(head);
+
+      // On a phone, one row (grade, name, short-query range) that opens to
+      // the rest; elsewhere, the whole card.
+      let body = card;
+      if (compact) {
+        const moreId = `explorer-more-${meta.id.replace(/[^a-z0-9-]/gi, '-')}`;
+        const open = explorerOpen.has(meta.id);
+        const row = el('button', 'explorer-row');
+        row.type = 'button';
+        row.setAttribute('aria-expanded', String(open));
+        row.setAttribute('aria-controls', moreId);
+        const main = el('span', 'explorer-row-main');
+        main.appendChild(el('span', 'explorer-name', meta.name));
+        if (state.explorerSort !== 'provider') main.appendChild(el('span', 'explorer-provider', meta.provider));
+        row.append(pill, main, el('span', 'explorer-row-range', whOf(sorted)));
+        const chevron = el('span', 'explorer-row-chevron');
+        chevron.setAttribute('aria-hidden', 'true');
+        row.append(chevron, bar);
+        card.appendChild(row);
+        body = el('div', 'explorer-more');
+        body.id = moreId;
+        body.hidden = !open;
+        body.appendChild(el('p', 'explorer-provider', metaLine));
+        row.addEventListener('click', () => {
+          const next = row.getAttribute('aria-expanded') !== 'true';
+          row.setAttribute('aria-expanded', String(next));
+          body.hidden = !next;
+          if (next) explorerOpen.add(meta.id);
+          else explorerOpen.delete(meta.id);
+        });
+      } else {
+        const head = el('div', 'explorer-head');
+        const names = el('div');
+        names.appendChild(el('div', 'explorer-name', meta.name));
+        names.appendChild(el('div', 'explorer-provider', `${meta.provider} · ${metaLine}`));
+        head.appendChild(names);
+        head.appendChild(pill);
+        card.appendChild(head);
+      }
 
       const stats = el('div', 'explorer-stats');
       const mkStat = (label, value) => {
@@ -1764,32 +2692,24 @@
         s.appendChild(el('span', 'stat-value', value));
         return s;
       };
-      const whOf = (impact) => (impact.energy.range ? describeImpact(impact).rangeText : formatWh(impact.energy.wh));
-      stats.appendChild(mkStat('Short query', whOf(short)));
-      if (long) stats.appendChild(mkStat('Long query', whOf(long)));
-      card.appendChild(stats);
+      const shortStat = mkStat('Short query', whOf(short));
+      const longStat = long ? mkStat('Long query', whOf(long)) : null;
+      if (!compact) (sorted === long && longStat ? longStat : shortStat).appendChild(bar);
+      stats.appendChild(shortStat);
+      if (longStat) stats.appendChild(longStat);
+      body.appendChild(stats);
 
-      const chips = el('div', 'explorer-chips');
-      if (desc.estimated) {
-        for (const chip of estimateChips(desc)) chips.appendChild(chip);
-      } else {
-        const src = el('span', 'info-chip', meta.dataSource);
-        src.dataset.kind = meta.dataSource;
-        chips.appendChild(src);
-      }
-      if (meta.isReasoning) {
-        const rc = el('span', 'info-chip', 'reasoning');
-        rc.dataset.kind = 'reasoning';
-        chips.appendChild(rc);
-      }
+      // The estimate caveat is said once, in the section note; a card
+      // keeps only what is its own: a figure its provider reported.
       const anchor = providerAnchor(meta.id);
       if (anchor && typeof anchor.energy_wh === 'number') {
+        const chips = el('div', 'explorer-chips');
         const ac = el('span', 'info-chip', `${meta.provider}-reported: ${anchor.energy_wh} Wh`);
         ac.dataset.kind = 'anchor';
         if (anchor.label) ac.title = anchor.label;
         chips.appendChild(ac);
+        body.appendChild(chips);
       }
-      card.appendChild(chips);
 
       const actions = el('div', 'explorer-actions');
       const coachBtn = el('button', 'icon-btn', 'Coach');
@@ -1800,7 +2720,7 @@
         syncReasoningControl();
         syncSuccessorBanner();
         updateCoach();
-        $('coach').scrollIntoView({ behavior: 'smooth' });
+        scrollToEl($('coach'));
         showToast(`Coach switched to ${meta.name}`);
       });
 
@@ -1815,7 +2735,7 @@
         if (changed && state.compareIds.includes(meta.id)) {
           showToast(`${meta.name} added to Compare`, {
             label: 'View',
-            onClick: () => $('compare').scrollIntoView({ behavior: 'smooth' })
+            onClick: () => scrollToEl($('compare'))
           });
         }
       });
@@ -1834,7 +2754,8 @@
       });
 
       actions.append(coachBtn, cmpBtn, badgeBtn);
-      card.appendChild(actions);
+      body.appendChild(actions);
+      if (body !== card) card.appendChild(body);
       grid.appendChild(card);
     }
   }
@@ -1903,7 +2824,7 @@
     });
     writeLibrary(items);
     renderLibrary();
-    showToast('Saved to your library');
+    showToast('Saved to your library', { label: 'View', onClick: () => followFragment('library') });
   }
 
   const libraryCards = new Map();
@@ -1920,7 +2841,11 @@
     head.appendChild(pill);
     card.appendChild(head);
 
-    card.appendChild(el('p', 'library-item-text', it.text || ''));
+    // The box keeps the padding; the text inside it is clamped to three
+    // lines, so no part of a fourth line shows in the padding.
+    const preview = el('div', 'library-item-text');
+    preview.appendChild(el('p', 'library-item-clamp', it.text || ''));
+    card.appendChild(preview);
 
     const model = state.engine.getModel(it.modelId);
     const meta = el('div', 'library-item-meta');
@@ -2129,6 +3054,9 @@
     const csvBtn = $('team-export-csv-btn');
     const pngBtn = $('team-export-png-btn');
 
+    const sample = teamIsSample();
+    $('team-sample-btn').classList.toggle('hidden', state.teamFiles.length > 0);
+    $('team-sample-note').classList.toggle('hidden', !sample);
     if (!state.teamFiles.length) {
       emptyEl.classList.remove('hidden');
       dashEl.classList.add('hidden');
@@ -2155,12 +3083,12 @@
     const hashNote = invalidHashes
       ? ` · ⚠️ ${invalidHashes} file(s) had a modified content hash`
       : ' · ✓ SHA-256 content hashes verified';
-    const narrative = state.conv.forTotals(merged.totals, merged.contributors === 1 ? 'across your history' : 'for your team');
+    const narrative = teamNarrative(merged);
     const savingsNote = merged.savingsWh > 0
       ? ` · 🌱 Avoided ${state.conv.energy(merged.savingsWh).primary}`
       : '';
 
-    $('team-summary-text').textContent = `${modeLabel}${hashNote}${savingsNote} — ${narrative.sentence}`;
+    $('team-summary-text').textContent = `${sample ? 'Sample data · ' : ''}${modeLabel}${hashNote}${savingsNote} — ${narrative.sentence}`;
     $('team-stat-queries').textContent = EcoPromptCore.formatCount(merged.totals.queries);
     $('team-stat-queries-sub').textContent = `${merged.activeDays} active ${merged.activeDays === 1 ? 'day' : 'days'}`;
     $('team-stat-energy').textContent = narrative.energy.primary;
@@ -2198,7 +3126,7 @@
       for (const [fam, v] of families) {
         const li = el('li', 'team-family-item');
         li.append(
-          el('strong', null, fam),
+          el('strong', null, EcoPromptCore.familyName ? EcoPromptCore.familyName(fam) : fam),
           el('span', 'team-family-meta',
             `${EcoPromptCore.formatCount(v.queries)} queries · ${formatWh(v.energyWh)} · ${formatMl(v.waterMl)} · ${formatG(v.carbonG)}`)
         );
@@ -2235,6 +3163,89 @@
     }
   }
 
+  function teamIsSample() {
+    return state.teamFiles.length > 0 && state.teamFiles.every((f) => f.sample);
+  }
+
+  /**
+   * Six made-up contributors, so the dashboard can be seen before anyone
+   * has exported a real file. Each is a team file built with core's own
+   * buildTeamFile from this catalog's estimates for the models the
+   * extension assumes on each chat site, over the last three weeks.
+   * Seeded, so it is the same sample every time; marked `sample` and
+   * labelled "Sample data" wherever it shows.
+   */
+  function sampleTeamFiles() {
+    const engine = state.engine;
+    let seed = 20261223;
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const sites = ['chatgpt.com', 'claude.ai', 'gemini.google.com', 'chat.mistral.ai', 'chat.deepseek.com', 'grok.com'];
+    const picks = sites
+      .map((host) => ({ host, modelId: (EcoPromptCore.hostDefault(host) || {}).modelId }))
+      .filter((p) => p.modelId && engine.getModel(p.modelId));
+    if (!picks.length) return [];
+    // Mostly short chat questions, some longer jobs.
+    const sizes = [[60, 200, 0.35], [150, 350, 0.35], [400, 700, 0.2], [1200, 1000, 0.1]];
+    const pickSize = () => {
+      let r = rand();
+      for (const sz of sizes) {
+        if ((r -= sz[2]) <= 0) return sz;
+      }
+      return sizes[0];
+    };
+    const priced = new Map();
+    const figures = (modelId, inTokens, outTokens) => {
+      const key = `${modelId}|${inTokens}|${outTokens}`;
+      if (!priced.has(key)) {
+        const impact = engine.estimateImpact(EcoPromptCore.impactRequest({ modelId, inTokens, outTokens }));
+        const range = impact.energy.range;
+        priced.set(key, {
+          energyWh: impact.energy.wh,
+          waterMl: impact.water.ml,
+          carbonG: impact.carbon.gCO2e,
+          grade: impact.grade.grade,
+          ...(range ? { lowWh: range.lowWh, highWh: range.highWh } : {})
+        });
+      }
+      return priced.get(key);
+    };
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    const DAY = 86400000;
+    const files = [];
+    for (let c = 0; c < 6; c++) {
+      const favourite = picks[c % Math.min(3, picks.length)];
+      const queries = 25 + Math.floor(rand() * 50);
+      const rows = [];
+      for (let q = 0; q < queries; q++) {
+        const site = rand() < 0.7 ? favourite : picks[Math.floor(rand() * picks.length)];
+        const [inTokens, outTokens] = pickSize();
+        rows.push({
+          ts: today.getTime() - (1 + Math.floor(rand() * 21)) * DAY + Math.floor(rand() * 6) * 3600000,
+          host: site.host,
+          modelId: site.modelId,
+          ...figures(site.modelId, inTokens, outTokens)
+        });
+      }
+      const file = EcoPromptCore.parseTeamOrHistoryFile(
+        EcoPromptCore.buildTeamFile(rows, { savingsWh: Math.round(rand() * 40) / 10 })
+      );
+      if (file) files.push({ ...file, sample: true });
+    }
+    return files;
+  }
+
+  function loadSampleTeam() {
+    state.teamFiles = sampleTeamFiles();
+    renderTeamRollup();
+    showToast(state.teamFiles.length
+      ? 'Sample data loaded: six made-up contributors'
+      : 'No sample could be built from this catalog');
+  }
+
   async function loadTeamJsonFiles(fileList) {
     const files = Array.from(fileList || []);
     if (!files.length) return;
@@ -2245,6 +3256,8 @@
         const raw = JSON.parse(text);
         const parsed = EcoPromptCore.parseTeamOrHistoryFile(raw);
         if (parsed) {
+          // Real files replace the sample rather than mixing with it.
+          if (teamIsSample()) state.teamFiles = [];
           state.teamFiles.push(parsed);
           added += 1;
         }
@@ -2267,7 +3280,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ecoprompt-rollup-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `ecoprompt-${teamIsSample() ? 'sample-' : ''}rollup-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -2275,14 +3288,26 @@
     showToast('Rollup CSV exported');
   }
 
+  /** "Your team's 480 queries used …", or "Your 120 queries across your history used …" for one file. */
+  function teamNarrative(merged) {
+    return merged.contributors === 1
+      ? state.conv.forTotals(merged.totals, 'across your history')
+      : state.conv.forTotals(merged.totals, null, { team: true });
+  }
+
   function exportTeamPng() {
     if (!state.teamFiles.length || !EcoPromptCore.drawRecapCard) return;
     const merged = EcoPromptCore.mergeTeamFiles(state.teamFiles);
-    const narrative = state.conv.forTotals(merged.totals, merged.contributors === 1 ? 'across your history' : 'for your team');
+    const narrative = teamNarrative(merged);
     const canvas = document.createElement('canvas');
     EcoPromptCore.drawRecapCard(canvas, {
-      title: merged.contributors === 1 ? 'Personal AI Footprint Recap' : `Team AI Footprint (${merged.contributors} members)`,
+      title: merged.contributors === 1
+        ? 'Personal AI Footprint Recap'
+        : `Team AI Footprint (${merged.contributors} members${teamIsSample() ? ', sample data' : ''})`,
       subtitle: narrative.sentence,
+      fromDate: merged.fromDate,
+      toDate: merged.toDate,
+      contributors: merged.contributors,
       queries: merged.totals.queries,
       energyPrimary: narrative.energy.primary,
       energySecondary: narrative.energy.secondary,
@@ -2297,7 +3322,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `ecoprompt-recap-${new Date().toISOString().slice(0, 10)}.png`;
+      a.download = `ecoprompt-${teamIsSample() ? 'sample-' : ''}recap-${new Date().toISOString().slice(0, 10)}.png`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -2310,6 +3335,7 @@
     const dropzone = $('team-dropzone');
     const input = $('team-files-input');
     $('team-drop-btn').addEventListener('click', () => input.click());
+    $('team-sample-btn').addEventListener('click', loadSampleTeam);
     input.addEventListener('change', (e) => {
       if (e.target.files && e.target.files.length) loadTeamJsonFiles(e.target.files);
       e.target.value = '';
@@ -2382,56 +3408,53 @@
     toast.addEventListener('focusout', () => setTimeout(release, 0));
   }
 
+  /** A default title: the prompt's start, cut at a word boundary. */
+  function defaultSaveTitle(text, max = 60) {
+    const flat = text.replace(/\s+/g, ' ').trim();
+    if (flat.length <= max) return flat;
+    const head = flat.slice(0, max + 1);
+    const space = head.lastIndexOf(' ');
+    const cut = space >= max / 2 ? head.slice(0, space) : flat.slice(0, max);
+    return `${cut.replace(/[\s,;:.!?\u2013\u2014-]+$/, '')}…`;
+  }
+
   function openSaveModal() {
-    const text = $('prompt-input').value.trim();
-    const auto = text.slice(0, 40) + (text.length > 40 ? '…' : '');
-    $('save-title-input').value = auto;
-    $('save-modal').classList.remove('hidden');
+    const dialog = $('save-modal');
+    $('save-title-input').value = defaultSaveTitle($('prompt-input').value);
+    if (typeof dialog.showModal === 'function') {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
     $('save-title-input').focus();
     $('save-title-input').select();
   }
 
   function closeSaveModal() {
-    $('save-modal').classList.add('hidden');
+    const dialog = $('save-modal');
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
     $('save-library-btn').focus();
   }
 
   function initModal() {
+    const dialog = $('save-modal');
     $('save-modal-cancel').addEventListener('click', closeSaveModal);
-    $('save-modal-confirm').addEventListener('click', () => {
+    // Save (or Enter in the title) submits the form; saving happens here,
+    // before the dialog closes, so the library shows it at once.
+    $('save-modal-form').addEventListener('submit', (e) => {
+      e.preventDefault();
       saveLibraryEntry($('save-title-input').value.trim());
       closeSaveModal();
     });
-    $('save-title-input').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        saveLibraryEntry($('save-title-input').value.trim());
-        closeSaveModal();
-      }
+    // A click on the backdrop lands on the <dialog> itself (the form fills it).
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) closeSaveModal();
     });
-    $('save-modal').addEventListener('click', (e) => {
-      if (e.target === $('save-modal')) closeSaveModal();
-    });
-    document.addEventListener('keydown', (e) => {
-      const modal = $('save-modal');
-      if (modal.classList.contains('hidden')) return;
-      if (e.key === 'Escape') {
-        closeSaveModal();
-        return;
-      }
-      if (e.key === 'Tab') {
-        const focusable = Array.from(modal.querySelectorAll('input, button:not([disabled])'));
-        if (!focusable.length) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
+    // However it closed (Save, Cancel, Escape, backdrop), focus goes back
+    // to the button that opened it.
+    dialog.addEventListener('close', () => {
+      $('save-library-btn').focus();
     });
   }
 
@@ -2470,7 +3493,7 @@
       navItems.set(a.dataset.navSection, a);
     });
     const visible = new Set();
-    const sectionIds = ['coach', 'compare', 'models', 'library', 'teams', 'methodology'];
+    const sectionIds = ['coach', 'compare', 'get-it', 'library', 'models', 'teams', 'methodology'];
 
     const spy = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -2490,21 +3513,75 @@
     }
   }
 
+  /** Copy buttons beside the install snippets ("Use it where you work"). */
+  function initCopyButtons() {
+    document.querySelectorAll('button[data-copy-target]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const target = document.getElementById(btn.dataset.copyTarget);
+        if (!target) return;
+        const ok = await copyToClipboard(target.textContent);
+        showToast(ok ? 'Copied' : 'Copy failed — select the text and copy it instead');
+      });
+    });
+  }
+
+  /**
+   * Long reference blocks (the Methodology cards, the install steps) are
+   * <details>, open in the HTML. On a phone they start folded to their
+   * headings: Methodology alone was 3,500px tall there. #methodology still
+   * lands on its section, and the browser opens a folded block itself when
+   * a link or find-in-page points inside it.
+   */
+  function initPhoneFolds() {
+    if (!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches)) return;
+    document.querySelectorAll('details[data-phone-fold]').forEach((block) => {
+      block.open = false;
+    });
+  }
+
+  // "Try again" after the core bundle failed to load: a page never asks
+  // for a failed script again by itself, so this does, with a fresh
+  // address past any cached failure, and starts once it has run (or
+  // failed again, which shows the card again).
+  let bundleRetries = 0;
+  function retryLoad() {
+    if (window.EcoPromptCore && EcoPromptCore.createBundledEngine) {
+      boot();
+      return;
+    }
+    $('app-error').classList.add('hidden');
+    $('app-loading').classList.remove('hidden');
+    const script = document.createElement('script');
+    bundleRetries += 1;
+    script.src = `vendor/core.bundle.js?retry=${bundleRetries}`;
+    script.addEventListener('load', boot, { once: true });
+    script.addEventListener('error', boot, { once: true });
+    document.head.appendChild(script);
+  }
+
   async function boot() {
+    // The page's own text is already on screen (the scripts are deferred);
+    // only the figures wait for the engine.
     $('app-loading').classList.remove('hidden');
     $('app-error').classList.add('hidden');
-    $('app-main').classList.add('hidden');
+    document.documentElement.classList.remove('engine-missing');
+    $('app-main').classList.remove('hidden');
+    $('app-main').setAttribute('aria-busy', 'true');
     try {
       await loadData();
     } catch (err) {
+      // The page's own text (the hero, Get it, Methodology) needs no
+      // engine and stays; only the parts that do are set aside.
       $('app-loading').classList.add('hidden');
+      document.documentElement.classList.add('engine-missing');
+      $('app-main').removeAttribute('aria-busy');
       $('app-error').classList.remove('hidden');
       $('app-error-detail').textContent =
-        `The bundled engine could not initialize (${err && err.message ? err.message : 'unknown error'}).`;
+        `What stopped them: ${err && err.message ? err.message : 'an unknown error'}.`;
       return;
     }
     $('app-loading').classList.add('hidden');
-    $('app-main').classList.remove('hidden');
+    $('app-main').removeAttribute('aria-busy');
 
     if (!state.compareIds.length || state.compareIds.some((id) => !state.engine.getModel(id))) {
       state.compareIds = defaultCompareIds();
@@ -2522,6 +3599,22 @@
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
     if (location.protocol !== 'https:' && location.protocol !== 'http:') return;
+    // A new version takes over at once (skipWaiting + clients.claim), but
+    // this page still runs the old files: say so, with a Reload. The very
+    // first install also changes controller, so only a page that already
+    // had one is told.
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      showToast('EcoPrompt Coach was updated', {
+        label: 'Reload',
+        onClick: () => {
+          reloading = true;
+          location.reload();
+        }
+      });
+    });
     navigator.serviceWorker.register('sw.js').catch(() => {
       /* non-fatal in restricted contexts */
     });
@@ -2529,10 +3622,12 @@
 
   function init() {
     initNav();
+    initPhoneFolds();
+    initCopyButtons();
     initToastHold();
     initModal();
     registerServiceWorker();
-    $('retry-load').addEventListener('click', boot);
+    $('retry-load').addEventListener('click', retryLoad);
     window.addEventListener('hashchange', () => {
       if (state.engine) applySharedLink();
     });

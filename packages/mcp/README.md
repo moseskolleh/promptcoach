@@ -30,5 +30,11 @@ Every `tools/call` is checked against the tool's `inputSchema` (which sets
 or missing argument, or a `modelId`, `reasoningEffort` or `regionKey` the
 catalog doesn't know, comes back as an `isError: true` result that says what
 to fix — for example `unknown argument "model" — did you mean "modelId"?` —
-instead of a confident answer for the default model. A line that isn't valid
-JSON gets a JSON-RPC `-32700` parse error, and the server keeps running.
+instead of a confident answer for the default model. So does a
+`reasoningEffort` the model doesn't offer, on the tools that price one model
+(`Claude Fable 5.2 has no reasoning effort "none"; it offers low (Low), …`);
+`compare_models` prices each model at the level where it offers it, else at
+its own default, as the web's Compare does. `coach_prompt` returns the
+coach's tips, each with its saving worked out on this prompt. A line that
+isn't valid JSON gets a JSON-RPC `-32700` parse error, and the server keeps
+running.

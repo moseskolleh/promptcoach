@@ -143,12 +143,27 @@ function connectWs(wsUrl) {
   });
 }
 
+// While true, the server drops every /demo/ request, as if the network
+// were gone, so the PWA's offline playground page can be tested.
+let demoOffline = false;
+// The core bundle answers 404 while this is set (the page's error state).
+let bundleMissing = false;
+
 function startStaticServer() {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       const u = new URL(req.url, 'http://127.0.0.1');
       let rel = decodeURIComponent(u.pathname);
       let base = path.join(root, 'apps', 'web');
+      if (demoOffline && (rel === '/demo' || rel.startsWith('/demo/'))) {
+        req.socket.destroy();
+        return;
+      }
+      if (bundleMissing && rel === '/vendor/core.bundle.js') {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
       if (rel === '/demo' || rel.startsWith('/demo/')) {
         base = path.join(root, 'apps', 'demo');
         rel = rel.slice('/demo'.length) || '/';
@@ -299,7 +314,17 @@ async function launchChrome(chromeBin) {
       await send('Target.closeTarget', { targetId }).catch(() => {});
     }
 
-    return { evalJs, waitFor, close };
+    /** Emulate a viewport, e.g. a 390 px phone; mobile turns on touch-style metrics. */
+    async function viewport(width, height, mobile = false) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }, sessionId);
+    }
+
+    /** Render at a phone's size (or another viewport), with mobile metrics on by default. */
+    async function emulate(width, height, mobile = true) {
+      await viewport(width, height, mobile);
+    }
+
+    return { evalJs, waitFor, close, emulate, viewport };
   }
 
   async function close() {
@@ -618,6 +643,18 @@ async function main() {
 
         await gemini.evalJs('document.querySelector(".epc-pill").click()');
         await gemini.waitFor('document.querySelector(".epc-instant") !== null');
+        // The card's grade is the 0 Wh answer's; the model's estimate folds
+        // under "If you asked … instead".
+        const answeredCard = await gemini.evalJs(`(() => ({
+          grade: document.querySelector('.epc-card-grade').textContent,
+          ask: document.querySelector('.epc-ask > summary') ? document.querySelector('.epc-ask > summary').textContent : null,
+          folded: document.querySelector('.epc-ask') ? !document.querySelector('.epc-ask').open : null,
+          metricsInFold: !!document.querySelector('.epc-ask .epc-metrics')
+        }))()`);
+        assert.strictEqual(answeredCard.grade, 'A');
+        assert.match(answeredCard.ask, /^If you asked .+ instead: /);
+        assert.strictEqual(answeredCard.folded, true);
+        assert.strictEqual(answeredCard.metricsInFold, true);
         const cleared = await gemini.evalJs(`(() => {
           document.querySelector('.epc-instant .epc-tip-btn').click();
           return document.querySelector('[data-demo-composer]').value;
@@ -735,7 +772,31 @@ async function main() {
       }
     });
 
-    await run('Web app: Coach + PWA Share Target + A11y + QMC Distribution + PNG Recap + SVG Eco-Labels + Team Rollup', async () => {
+    await run('Web app: Coach + PWA Share Target + A11y + Simulated-run spread + PNG Recap + SVG Eco-Labels + Team Rollup', async () => {
+      // The estimates didn't load: the error card, the page's own text in
+      // one column, and "Try again" fetching the bundle afresh once it's back.
+      bundleMissing = true;
+      try {
+        const broken = await browser.newPage(`http://127.0.0.1:${port}/index.html#get-it`);
+        try {
+          await broken.viewport(1280, 900);
+          await broken.waitFor('!document.getElementById("app-error").classList.contains("hidden")');
+          const down = await broken.evalJs(`(() => ({
+            missing: document.documentElement.classList.contains('engine-missing'),
+            heroColumns: getComputedStyle(document.querySelector('.hero-inner')).gridTemplateColumns.split(' ').length
+          }))()`);
+          assert.deepStrictEqual(down, { missing: true, heroColumns: 1 });
+          bundleMissing = false;
+          await broken.evalJs('document.getElementById("retry-load").click()');
+          await broken.waitFor('document.getElementById("model-select").options.length > 10 && !document.documentElement.classList.contains("engine-missing")');
+          assert.strictEqual(await broken.evalJs('document.getElementById("app-error").classList.contains("hidden")'), true);
+        } finally {
+          await broken.close();
+        }
+      } finally {
+        bundleMissing = false;
+      }
+
       // Step 38: PWA Share Target GET query params pre-fill Coach!
       const page = await browser.newPage(`http://127.0.0.1:${port}/index.html?text=How+many+km+is+26.2+miles%3F`);
       try {
@@ -744,8 +805,54 @@ async function main() {
         assert.strictEqual(sharedVal, 'How many km is 26.2 miles?');
         const instantAns = await page.evalJs('document.getElementById("instant-answer").textContent');
         assert.match(instantAns, /42\.16 km/);
+        // An answer from the offline solver: the badge and the pill say
+        // 0 Wh, and the model's estimate folds into one line that opens the
+        // details.
+        const instantView = await page.evalJs(`(() => {
+          const shown = (id) => !!document.getElementById(id).offsetParent;
+          const metricsShown = () => !!document.querySelector('.metric-cards').offsetParent;
+          const out = {
+            grade: document.getElementById('grade-letter').textContent,
+            caption: document.getElementById('grade-caption').textContent,
+            headline: document.getElementById('grade-headline').textContent,
+            fold: document.getElementById('instant-fold-text').textContent,
+            pill: document.getElementById('sticky-text').textContent,
+            chipsShown: shown('grade-chips'),
+            metricsFolded: !metricsShown()
+          };
+          document.getElementById('instant-fold-btn').click();
+          out.metricsOpened = metricsShown();
+          out.expanded = document.getElementById('instant-fold-btn').getAttribute('aria-expanded');
+          document.getElementById('instant-fold-btn').click();
+          return out;
+        })()`);
+        assert.strictEqual(instantView.grade, 'A');
+        assert.strictEqual(instantView.caption, '0 Wh');
+        assert.strictEqual(instantView.headline, '0 Wh: answered on this device');
+        assert.match(instantView.fold, /^If you asked GPT-6\.2 Sol instead: most likely about [\d.]+ Wh \(.+Wh\)\.$/);
+        assert.match(instantView.pill, /^0 Wh/);
+        assert.strictEqual(instantView.chipsShown, false);
+        assert.strictEqual(instantView.metricsFolded, true);
+        assert.strictEqual(instantView.metricsOpened, true);
+        assert.strictEqual(instantView.expanded, 'true');
+        // An answer with no tips says why, under the tips heading.
+        await page.evalJs(`(() => {
+          const input = document.getElementById('prompt-input');
+          input.value = '12% of 250';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('!document.getElementById("tips-empty").classList.contains("hidden")');
+        assert.strictEqual(await page.evalJs('document.querySelectorAll("#tips-list .tip").length'), 0);
+        assert.match(await page.evalJs('document.getElementById("tips-empty").textContent'), /^Nothing to shrink: this was answered on your device/);
+        await page.evalJs(`(() => {
+          const input = document.getElementById('prompt-input');
+          input.value = 'How many km is 26.2 miles?';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('document.getElementById("tips-empty").classList.contains("hidden")');
         const whyDist = await page.evalJs('document.getElementById("why-distribution").textContent');
-        assert.match(whyDist, /QMC distribution \(P10–P90\):/);
+        assert.match(whyDist, /^Spread across simulated runs \(10th–90th percentile\): .*headline range/);
+        assert.doesNotMatch(whyDist, /QMC/);
 
         // Step 44 + Step 46: Skip link, carousel pause toggle, arrow-key radiogroup, and <canvas> PNG recap card!
         const a11yAndPng = await page.evalJs(`(() => {
@@ -769,6 +876,57 @@ async function main() {
           });
           return { skipHref, beforePaused, afterPaused, activeEffort, expectedEffort, pngPrefix: pngUrl.slice(0, 22) };
         })()`);
+        // The hero's facts open with a measured anchor in familiar names, and
+        // the card holds its tallest fact's height so rotating never moves
+        // the page below it.
+        const heroFacts = await page.evalJs(`(() => {
+          const dots = [...document.querySelectorAll('#demo-dots button')];
+          const card = document.getElementById('demo-strip');
+          const texts = [];
+          const heights = new Set();
+          for (const d of dots) {
+            d.click();
+            texts.push(document.getElementById('demo-fact-text').textContent);
+            heights.add(Math.round(card.getBoundingClientRect().height));
+          }
+          return { texts, heights: heights.size, title: document.title, h1: document.querySelector('h1').textContent };
+        })()`);
+        assert.match(heroFacts.texts[0], /^A typical ChatGPT question: [\d.]+ Wh \(OpenAI's measured median, /);
+        assert.ok(heroFacts.texts.some((t) => /^A typical Gemini prompt: /.test(t)), heroFacts.texts.join(' | '));
+        assert.strictEqual(heroFacts.heights, 1, 'every fact leaves the card the same height');
+        assert.strictEqual(heroFacts.h1, 'See the energy, water and carbon behind every AI prompt.');
+        assert.ok(heroFacts.title.endsWith(heroFacts.h1.replace(/\.$/, '')), heroFacts.title);
+
+        // Library (personal, actionable) comes before the long Models list,
+        // in the page, the nav and the scroll-spy alike.
+        const order = await page.evalJs(`(() => ({
+          sections: [...document.querySelectorAll('main > section')].map((s) => s.id),
+          nav: [...document.querySelectorAll('#nav-links a[data-nav-section]')].map((a) => a.dataset.navSection)
+        }))()`);
+        assert.deepStrictEqual(order.nav, order.sections.filter((id) => id !== 'hero'));
+        assert.ok(order.sections.indexOf('library') < order.sections.indexOf('models'), order.sections.join(','));
+
+        // "Use it where you work": the hero's second button leads there, the
+        // MCP snippet is valid JSON that starts the repo's real server, and
+        // all five MCP tools are named.
+        const getIt = await page.evalJs(`(() => ({
+          heroCta: document.querySelector('.hero-ctas .btn-secondary').getAttribute('href'),
+          config: document.getElementById('get-mcp-config').textContent,
+          text: document.getElementById('get-it').textContent,
+          copyButtons: document.querySelectorAll('#get-it button[data-copy-target]').length
+        }))()`);
+        assert.strictEqual(getIt.heroCta, '#get-it');
+        const mcp = JSON.parse(getIt.config).mcpServers.ecoprompt;
+        assert.strictEqual(mcp.command, 'node');
+        assert.match(mcp.args[0], /\/packages\/mcp\/src\/server\.js$/);
+        assert.ok(fs.existsSync(path.join(root, 'packages', 'mcp', 'src', 'server.js')));
+        const { TOOLS: mcpTools } = require(path.join(root, 'packages', 'mcp', 'src', 'server.js'));
+        assert.strictEqual(mcpTools.length, 5);
+        for (const { name } of mcpTools) {
+          assert.ok(getIt.text.includes(name), `Get it names the MCP tool ${name}`);
+        }
+        assert.strictEqual(getIt.copyButtons, 4);
+
         assert.strictEqual(a11yAndPng.skipHref, '#coach');
         assert.notStrictEqual(a11yAndPng.beforePaused, a11yAndPng.afterPaused);
         // ArrowRight moves to the next effort after the default, in the provider's order.
@@ -785,6 +943,181 @@ async function main() {
         const taskLabel = await page.evalJs('document.getElementById("prompt-task-type").textContent');
         assert.match(taskLabel, /Image generation/);
 
+        // One effort rule, shown: before any pick the segment marked default
+        // is the checked one, and tapping it changes neither the grade nor
+        // the range. A model that can switch thinking off but has no
+        // catalog default starts at Auto; a level then prices that level.
+        const effortDefault = await page.evalJs(`(() => {
+          const sel = document.getElementById('model-select');
+          const pick = (id) => { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+          const read = () => document.getElementById('grade-letter').textContent + ' | ' + document.getElementById('grade-detail').textContent;
+          const checked = () => document.querySelector('#reasoning-control [aria-checked="true"]');
+          pick(window.EcoPromptCore.DEFAULT_MODEL_ID);
+          const def = document.querySelector('#reasoning-control button[data-default="true"]');
+          const out = { label: def.textContent, defaultChecked: checked() === def, before: read() };
+          def.click();
+          out.after = read();
+          out.stillChecked = checked().dataset.effort === def.dataset.effort;
+          const auto = [...sel.options].map((o) => o.value).find((id) => {
+            pick(id);
+            return !!document.querySelector('#reasoning-control button[data-effort="auto"]');
+          });
+          if (auto) {
+            out.autoChecked = checked().dataset.effort;
+            out.autoBefore = read();
+            const level = [...document.querySelectorAll('#reasoning-control button[data-effort]')].find((b) => b.dataset.effort !== 'auto' && b.dataset.effort !== 'none');
+            level.click();
+            out.levelPriced = read();
+            document.querySelector('#reasoning-control button[data-effort="auto"]').click();
+            out.autoAgain = read();
+          }
+          pick(window.EcoPromptCore.DEFAULT_MODEL_ID);
+          return out;
+        })()`);
+        // The model list: name and the grades a short query spans, short
+        // enough to show in the closed select; under it, the selected
+        // model's likeliest grade and the other end of its range.
+        const optionText = await page.evalJs(`[...document.querySelectorAll('#model-select option')].map((o) => o.textContent)`);
+        assert.ok(optionText.every((t) => / · [A-E](–[A-E])?$/.test(t)), optionText.join(' | '));
+        const gradeNote = await page.evalJs(`(() => {
+          const s = document.getElementById('model-select');
+          const cs = getComputedStyle(s);
+          const c = document.createElement('canvas').getContext('2d');
+          c.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+          const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 22;
+          return {
+            note: document.getElementById('model-grade-note').textContent.trim(),
+            hidden: document.getElementById('model-grade-note').classList.contains('hidden'),
+            clipped: [...s.options].map((o) => o.textContent).filter((t) => c.measureText(t).width > room)
+          };
+        })()`);
+        assert.strictEqual(gradeNote.hidden, false);
+        assert.match(gradeNote.note, /^[A-E](–[A-E])? (At a short query|Most likely [A-E] at a short query, (up to|from) [A-E])$/);
+        assert.deepStrictEqual(gradeNote.clipped, [], 'every option fits the closed select');
+        assert.match(effortDefault.label, / · default/);
+        assert.strictEqual(effortDefault.defaultChecked, true);
+        assert.strictEqual(effortDefault.after, effortDefault.before, 'tapping the default effort leaves the grade and range as they were');
+        assert.strictEqual(effortDefault.stillChecked, true);
+        if (effortDefault.autoBefore) {
+          assert.strictEqual(effortDefault.autoChecked, 'auto');
+          assert.notStrictEqual(effortDefault.levelPriced, effortDefault.autoBefore);
+          assert.strictEqual(effortDefault.autoAgain, effortDefault.autoBefore);
+        }
+
+        // Tapping the default segment changes the tips no more than the
+        // numbers: it reads as no pick. And a model switch from a tip leaves
+        // one segment checked and reachable by Tab, the level the new model
+        // is priced at (its own default when it lacks the old level).
+        const effortSwitch = await page.evalJs(`(() => {
+          const sel = document.getElementById('model-select');
+          const pick = (id) => { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+          const input = document.getElementById('prompt-input');
+          const setPrompt = (t) => { input.value = t; input.dispatchEvent(new Event('input', { bubbles: true })); };
+          const tips = () => [...document.querySelectorAll('#tips-list .tip')].map((t) => t.dataset.kind + ':' + t.textContent).join(' || ');
+          const checked = () => [...document.querySelectorAll('#reasoning-control [aria-checked="true"]')];
+          const seg = (level) => document.querySelector('#reasoning-control button[data-effort="' + level + '"]');
+          return new Promise((resolve) => {
+            pick('gpt-6.2-sol');
+            setPrompt('Can you help me plan a 5 day trip to Lisbon? I like food, history and walking.');
+            setTimeout(() => {
+              const out = { tipsBefore: tips() };
+              document.querySelector('#reasoning-control button[data-default="true"]').click();
+              out.tipsAfter = tips();
+              // Only the effort changes: the energy card keeps its thing.
+              const thing = () => document.getElementById('energy-primary').textContent.replace(/^about /, '').replace(/^[\\d.,–]+ (seconds?|minutes?|hours?|days?) of /, '');
+              out.thingBefore = thing();
+              seg('high').click();
+              out.thingAfter = thing();
+              document.querySelector('#reasoning-control button[data-default="true"]').click();
+              pick('claude-opus-5-6');
+              setPrompt('Write a detailed 2000 word essay on the history of the Roman Empire, from its founding to its fall.');
+              setTimeout(() => {
+                const top = [...(seg('xhigh') ? ['xhigh'] : []), ...(seg('max') ? ['max'] : [])][0];
+                if (top) seg(top).click();
+                out.picked = top || null;
+                const btn = document.querySelector('#tips-list .tip[data-kind="model"] .tip-action');
+                out.hadSwitch = !!btn;
+                if (btn) btn.click();
+                const now = window.EcoPromptCore;
+                out.model = sel.value;
+                const on = checked();
+                out.checkedCount = on.length;
+                out.checkedTab = on.length ? on[0].tabIndex : null;
+                out.checkedEffort = on.length ? on[0].dataset.effort : null;
+                out.checkedLabel = on.length ? on[0].firstChild.textContent : null;
+                out.offered = [...document.querySelectorAll('#reasoning-control button[data-effort]')].map((b) => b.dataset.effort);
+                out.why = document.getElementById('why-thinking').textContent;
+                out.defaultLevel = (now.effortOptions(now.createBundledEngine().engine.getModel(sel.value)).find((o) => o.isDefault) || {}).label || null;
+                pick(now.DEFAULT_MODEL_ID);
+                resolve(out);
+              }, 400);
+            }, 400);
+          });
+        })()`);
+        assert.strictEqual(effortSwitch.tipsAfter, effortSwitch.tipsBefore, 'tapping the default effort leaves the tips as they were');
+        assert.strictEqual(effortSwitch.thingAfter, effortSwitch.thingBefore, 'a new effort keeps the energy card in the same everyday thing');
+        assert.ok(effortSwitch.hadSwitch, 'a model tip to click');
+        assert.notStrictEqual(effortSwitch.model, 'claude-opus-5-6');
+        assert.strictEqual(effortSwitch.checkedCount, 1, `one checked segment of ${effortSwitch.offered}`);
+        assert.strictEqual(effortSwitch.checkedTab, 0);
+        assert.ok(effortSwitch.offered.includes(effortSwitch.checkedEffort));
+        // The drawer prices the checked level, in the provider's word.
+        if (effortSwitch.why && effortSwitch.checkedEffort !== 'auto') {
+          assert.ok(effortSwitch.why.startsWith(`Reasoning effort ${effortSwitch.checkedLabel}`), `${effortSwitch.why} vs ${effortSwitch.checkedLabel}`);
+        }
+
+        // The headline leads with the likeliest figure and keeps the full
+        // range under it; the A–E strip fills the grades the estimate spans
+        // and marks the provider's measured median; the badge opens what the
+        // grades mean.
+        const headline = await page.evalJs(`(() => {
+          const badge = document.getElementById('grade-badge');
+          badge.click();
+          const opened = badge.getAttribute('aria-expanded') === 'true' && !document.getElementById('grade-explain').classList.contains('hidden');
+          badge.click();
+          return {
+            headline: document.getElementById('grade-headline').textContent,
+            detail: document.getElementById('grade-detail').textContent,
+            grade: document.getElementById('grade-letter').textContent,
+            filled: [...document.querySelectorAll('#grade-strip .is-spanned')].map((c) => c.dataset.cell).join(''),
+            median: [...document.querySelectorAll('#grade-strip .is-median')].map((c) => c.dataset.cell).join(''),
+            opened,
+            closed: badge.getAttribute('aria-expanded') === 'false' && document.getElementById('grade-explain').classList.contains('hidden')
+          };
+        })()`);
+        assert.match(headline.headline, /^Most likely about [\d.]+ k?Wh per query$/);
+        assert.match(headline.detail, /^Full range: .+–.+Wh$/);
+        assert.strictEqual(headline.filled[0], headline.grade[0]);
+        assert.strictEqual(headline.filled.slice(-1), headline.grade.slice(-1));
+        assert.strictEqual(headline.median, 'A', "OpenAI's measured median (0.33 Wh) is marked at grade A");
+        assert.ok(headline.opened && headline.closed, 'the badge opens and closes the grade bands');
+
+        // The estimate chips are toggletips a keyboard or a tap can open:
+        // each shows why, with a link to the methodology; Escape closes it.
+        const chipTip = await page.evalJs(`(() => {
+          const chips = [...document.querySelectorAll('#grade-chips button.info-chip')];
+          const note = chips.find((c) => c.dataset.kind === 'likely-high');
+          const tip = document.getElementById('estimate-tip');
+          note.focus();
+          note.click();
+          const open = { expanded: note.getAttribute('aria-expanded'), text: document.getElementById('estimate-tip-text').textContent, shown: !tip.classList.contains('hidden') };
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          return {
+            count: chips.length, labels: chips.map((c) => c.textContent), open,
+            link: document.getElementById('estimate-tip-link').getAttribute('href'),
+            closed: tip.classList.contains('hidden') && note.getAttribute('aria-expanded') === 'false',
+            focusBack: document.activeElement === note
+          };
+        })()`);
+        assert.strictEqual(chipTip.count, 2);
+        assert.deepStrictEqual(chipTip.labels, ['Estimate · from similar models', 'Probably an overestimate']);
+        assert.strictEqual(chipTip.open.expanded, 'true');
+        assert.strictEqual(chipTip.open.shown, true);
+        assert.match(chipTip.open.text, /2025 hardware; newer hardware likely costs less/);
+        assert.strictEqual(chipTip.link, '#methodology');
+        assert.strictEqual(chipTip.closed, true);
+        assert.strictEqual(chipTip.focusBack, true);
+
         // What the provider measured: shown beside an OpenAI estimate (the
         // default model), with both ticks and the estimate's band placed on
         // the scale; gone for a model no provider measurement covers.
@@ -796,11 +1129,14 @@ async function main() {
           const p90Shown = !document.getElementById('measured-tick-p90').classList.contains('hidden');
           const whyMeasured = document.getElementById('why-measured').textContent;
           const carbon = document.getElementById('carbon-detail').textContent;
+          const verdictLink = document.getElementById('grade-verdict-link');
+          const verdict = { text: verdictLink.textContent, href: verdictLink.getAttribute('href') };
+          const cardFirst = !!(card.compareDocumentPosition(document.querySelector('.metric-cards')) & Node.DOCUMENT_POSITION_FOLLOWING);
           const sel = document.getElementById('model-select');
           sel.value = 'claude-sonnet-5-6';
           sel.dispatchEvent(new Event('change', { bubbles: true }));
-          const hiddenForClaude = card.classList.contains('hidden');
-          return { shown, headline, band, p90Shown, whyMeasured, carbon, hiddenForClaude };
+          const hiddenForClaude = card.classList.contains('hidden') && document.getElementById('grade-verdict').classList.contains('hidden');
+          return { shown, headline, band, p90Shown, whyMeasured, carbon, verdict, cardFirst, hiddenForClaude };
         })()`);
         assert.strictEqual(measured.shown, true);
         assert.match(measured.headline, /OpenAI measured its own ChatGPT and Codex queries \(July 2026\): median 0\.33 Wh/);
@@ -808,6 +1144,11 @@ async function main() {
         assert.strictEqual(measured.p90Shown, true);
         assert.match(measured.whyMeasured, /OpenAI measured/);
         assert.match(measured.carbon, /OpenAI measured for its own fleet/);
+        // Its verdict sits under the grade and links to the card, which comes
+        // before the metric cards.
+        assert.match(measured.verdict.text, /^OpenAI's measured median: 0\.33 Wh · /);
+        assert.strictEqual(measured.verdict.href, '#measured-card');
+        assert.strictEqual(measured.cardFirst, true);
         assert.strictEqual(measured.hiddenForClaude, true);
 
         // One effort rule: a prompt saved with an explicit thinking level on a
@@ -826,8 +1167,25 @@ async function main() {
         assert.strictEqual(saved, true);
         await page.waitFor('document.querySelector("#reasoning-control button[data-effort=\\"high\\"]").getAttribute("aria-checked") === "true"');
         await new Promise((r) => setTimeout(r, 400));
+        // The save dialog is a native modal: the page behind it is inert, the
+        // default title stops at a word boundary, and closing it returns
+        // focus to the Save button.
+        const dialog = await page.evalJs(`(() => {
+          document.getElementById('save-library-btn').click();
+          const d = document.getElementById('save-modal');
+          const out = { modal: d.matches(':modal'), title: document.getElementById('save-title-input').value };
+          document.getElementById('save-modal-cancel').click();
+          out.closed = !d.open;
+          out.focus = document.activeElement && document.activeElement.id;
+          return out;
+        })()`);
+        assert.strictEqual(dialog.modal, true);
+        assert.match(dialog.title, /^Explain how a heat pump moves heat from cold air into a( warm)?…$/);
+        assert.strictEqual(dialog.closed, true);
+        assert.strictEqual(dialog.focus, 'save-library-btn');
+
         const roundTrip = await page.evalJs(`(() => {
-          const coachGrade = document.getElementById('grade-badge').textContent.replace(/GRADE/i, '').trim();
+          const coachGrade = document.getElementById('grade-letter').textContent;
           document.getElementById('save-library-btn').click();
           document.getElementById('save-title-input').value = 'Heat pump (high effort)';
           document.getElementById('save-modal-confirm').click();
@@ -838,6 +1196,171 @@ async function main() {
         assert.ok(roundTrip.libraryGrade, 'saved prompt appears in the library');
         assert.strictEqual(roundTrip.libraryGrade, roundTrip.coachGrade,
           `library card grade ${roundTrip.libraryGrade} matches the coach's ${roundTrip.coachGrade}`);
+
+        // The save toast's View goes to the library; the coach's "Compare
+        // this prompt" puts Compare back on the coach's prompt and goes there.
+        const routes = await page.evalJs(`(() => {
+          const toast = document.getElementById('toast');
+          const view = toast.querySelector('.toast-action');
+          const out = { toast: toast.firstChild.textContent, view: view ? view.textContent : null };
+          if (view) view.click();
+          out.afterView = location.hash;
+          const slider = document.getElementById('compare-output-slider');
+          slider.value = String(Number(slider.value) + 100);
+          slider.dispatchEvent(new Event('input', { bubbles: true }));
+          out.touched = document.getElementById('compare-sync-status').textContent;
+          const action = document.getElementById('compare-prompt-btn');
+          out.actionHref = action.getAttribute('href');
+          action.click();
+          out.afterCompare = location.hash;
+          out.synced = document.getElementById('compare-sync-status').textContent;
+          return out;
+        })()`);
+        assert.strictEqual(routes.toast, 'Saved to your library');
+        assert.strictEqual(routes.view, 'View');
+        assert.strictEqual(routes.afterView, '#library');
+        assert.strictEqual(routes.touched, 'Custom token lengths');
+        assert.strictEqual(routes.actionHref, '#compare');
+        assert.strictEqual(routes.afterCompare, '#compare');
+        assert.strictEqual(routes.synced, 'Synced with Coach prompt');
+
+        const heatPrompt = await page.evalJs('document.getElementById("prompt-input").value');
+        // "Compare with <successor>" says Compare no longer follows the
+        // coach; an opened shared link becomes #coach, so Back doesn't put
+        // its prompt over the user's edits, and opening it again does.
+        const shareLink = '#share?p=' + encodeURIComponent('Please explain photosynthesis') + '&m=claude-opus-5-5';
+        const shareBack = await page.evalJs(`new Promise((resolve) => {
+          const input = document.getElementById('prompt-input');
+          const sel = document.getElementById('model-select');
+          const edited = 'My own edited prompt about tides and the moon';
+          location.hash = ${JSON.stringify(shareLink)};
+          setTimeout(() => {
+            const out = { opened: input.value, model: sel.value, openedHash: location.hash };
+            const succ = document.getElementById('successor-compare-btn');
+            out.successorShown = !document.getElementById('successor-banner').classList.contains('hidden') && !succ.classList.contains('hidden');
+            if (out.successorShown) {
+              succ.click();
+              out.status = document.getElementById('compare-sync-status').textContent;
+              out.resetShown = !document.getElementById('compare-sync-reset').classList.contains('hidden');
+              document.getElementById('compare-sync-reset').click();
+            }
+            input.value = edited;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            location.hash = '#library';
+            setTimeout(() => {
+              history.back();
+              setTimeout(() => {
+                out.hash = location.hash;
+                out.kept = input.value === edited;
+                resolve(out);
+              }, 400);
+            }, 200);
+          }, 400);
+        })`);
+        assert.strictEqual(shareBack.opened, 'Please explain photosynthesis');
+        assert.strictEqual(shareBack.model, 'claude-opus-5-5');
+        assert.strictEqual(shareBack.openedHash, '#coach');
+        assert.ok(shareBack.successorShown, 'an older model offers its successor');
+        assert.notStrictEqual(shareBack.status, 'Synced with Coach prompt');
+        assert.strictEqual(shareBack.resetShown, true);
+        assert.strictEqual(shareBack.hash, '#coach');
+        assert.strictEqual(shareBack.kept, true, 'Back keeps the edited prompt');
+        // Opening the same link again (pasting it in this tab) opens it.
+        const reopened = await page.evalJs(`new Promise((resolve) => {
+          location.hash = ${JSON.stringify(shareLink)};
+          setTimeout(() => resolve({ prompt: document.getElementById('prompt-input').value, model: document.getElementById('model-select').value }), 400);
+        })`);
+        assert.deepStrictEqual(reopened, { prompt: 'Please explain photosynthesis', model: 'claude-opus-5-5' });
+        // Back to the heat pump prompt at High, which the next checks use.
+        await page.evalJs(`(() => {
+          const sel = document.getElementById('model-select');
+          sel.value = window.EcoPromptCore.DEFAULT_MODEL_ID;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          const input = document.getElementById('prompt-input');
+          input.value = ${JSON.stringify(heatPrompt)};
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelector('#reasoning-control button[data-effort="high"]').click();
+        })()`);
+        await new Promise((r) => setTimeout(r, 400));
+
+        // Hidden thinking is most of this estimate: the effort tip offers
+        // Instant, worded on the top of the range; the right-size banner
+        // doesn't repeat it; one click sets the effort everywhere, and the
+        // toast's Undo puts the previous effort back.
+        const effortTip = await page.evalJs(`(() => {
+          const tip = document.querySelector('#tips-list .tip[data-kind="effort"]');
+          if (!tip) return null;
+          const desc = tip.querySelector('.tip-desc').textContent;
+          const bannerHidden = document.getElementById('web-rightsize').classList.contains('hidden');
+          const label = tip.querySelector('.tip-action').textContent;
+          const budgetEl = document.querySelector('#tips-list .tip[data-kind="output_budget"] .tip-desc');
+          const budget = budgetEl ? budgetEl.textContent : null;
+          tip.querySelector('.tip-action').click();
+          const checked = document.querySelector('#reasoning-control [aria-checked="true"]').dataset.effort;
+          const toast = document.getElementById('toast');
+          const toastText = toast.firstChild.textContent;
+          const undo = toast.querySelector('.toast-action');
+          const undoLabel = undo ? undo.textContent : null;
+          if (undo) undo.click();
+          return {
+            desc, bannerHidden, label, budget, checked, toastText, undoLabel,
+            afterUndo: document.querySelector('#reasoning-control [aria-checked="true"]').dataset.effort
+          };
+        })()`);
+        assert.ok(effortTip, 'an effort tip is shown');
+        assert.strictEqual(effortTip.label, 'Use Instant');
+        assert.match(effortTip.desc, /Instant \(no thinking\) caps this at [\d.]+ Wh instead of [\d.]+ Wh\.$/);
+        assert.strictEqual(effortTip.bannerHidden, true, 'the right-size banner does not repeat the effort tip');
+        if (effortTip.budget) assert.doesNotMatch(effortTip.budget, /dominate/);
+        assert.strictEqual(effortTip.checked, 'none');
+        assert.match(effortTip.toastText, /^Effort set to Instant/);
+        assert.strictEqual(effortTip.undoLabel, 'Undo');
+        assert.strictEqual(effortTip.afterUndo, 'high');
+
+        // Tips that save under 1% fold into one "Tidy-ups" line, which keeps
+        // their one-click actions.
+        await page.evalJs(`(() => {
+          const input = document.getElementById('prompt-input');
+          input.value = 'Can you help me plan a 5 day trip to Lisbon? I like food, history and walking.';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('!!document.querySelector("#tips-list .tip[data-kind=\\"tidy\\"]")');
+        const tidy = await page.evalJs(`(() => {
+          const line = document.querySelector('#tips-list .tip[data-kind="tidy"]');
+          return {
+            last: line === document.querySelector('#tips-list').lastElementChild,
+            title: line.querySelector('.tip-title').textContent,
+            desc: line.querySelector('.tip-desc').textContent,
+            buttons: [...line.querySelectorAll('.tip-action')].map((b) => b.textContent),
+            politeAlone: !!document.querySelector('#tips-list .tip[data-kind="polite_words"]')
+          };
+        })()`);
+        assert.strictEqual(tidy.last, true);
+        assert.strictEqual(tidy.title, 'Tidy-upsunder 1% each');
+        assert.match(tidy.desc, /^Tidier, not greener: .*Trim courtesy phrases/);
+        assert.ok(tidy.buttons.some((b) => /Trim it for me/.test(b)), tidy.buttons.join(', '));
+        assert.strictEqual(tidy.politeAlone, false);
+
+        // Teams can be tried without anyone's files: six made-up contributors,
+        // labelled as sample data, with providers by their names. Real files
+        // then replace the sample (the 3-file check below sees 3, not 9).
+        const sampleTeam = await page.evalJs(`(() => {
+          document.getElementById('team-sample-btn').click();
+          return {
+            summary: document.getElementById('team-summary-text').textContent,
+            noteShown: !document.getElementById('team-sample-note').classList.contains('hidden'),
+            buttonHidden: document.getElementById('team-sample-btn').classList.contains('hidden'),
+            rows: document.querySelectorAll('#team-contributors-tbody tr').length,
+            families: [...document.querySelectorAll('#team-family-list strong')].map((n) => n.textContent)
+          };
+        })()`);
+        assert.match(sampleTeam.summary, /^Sample data · Team rollup \(6 contributors/);
+        assert.match(sampleTeam.summary, /Your team's \d+ queries used /);
+        assert.strictEqual(sampleTeam.noteShown, true);
+        assert.strictEqual(sampleTeam.buttonHidden, true);
+        assert.strictEqual(sampleTeam.rows, 6);
+        assert.ok(sampleTeam.families.includes('OpenAI'), sampleTeam.families.join(','));
+        assert.ok(sampleTeam.families.every((f) => Object.values(core.FAMILY_NAMES).includes(f)), sampleTeam.families.join(','));
 
         // Step 42: Load 3 team files -> per-member table stays hidden (<5 privacy threshold), then 5 -> visible!
         const rollupCheck = await page.evalJs(`(async () => {
@@ -862,10 +1385,44 @@ async function main() {
           return { hiddenAt3, summaryAt3, visibleAt5, rowsAt5 };
         })()`);
         assert.strictEqual(rollupCheck.hiddenAt3, true);
-        assert.match(rollupCheck.summaryAt3, /3 contributors/);
+        assert.match(rollupCheck.summaryAt3, /^Team rollup \(3 contributors/);
         assert.match(rollupCheck.summaryAt3, /Avoided/);
+        assert.match(rollupCheck.summaryAt3, /Your team's \d+ queries used the energy of /);
         assert.strictEqual(rollupCheck.visibleAt5, true);
         assert.strictEqual(rollupCheck.rowsAt5, 5);
+
+        // On a phone the sticky grade docks as a full-width bar with room
+        // under the page for it, and steps aside while a field is edited.
+        await page.emulate(390, 844);
+        await page.evalJs('window.scrollTo(0, document.getElementById("compare").offsetTop + 600)');
+        await page.waitFor('!document.getElementById("sticky-pill").classList.contains("hidden")');
+        const bar = await page.evalJs(`(() => {
+          const r = document.getElementById('sticky-pill').getBoundingClientRect();
+          return { left: r.left, width: r.width, bottom: r.bottom, vw: innerWidth, vh: innerHeight, pad: parseFloat(getComputedStyle(document.body).paddingBottom) };
+        })()`);
+        assert.strictEqual(bar.left, 0);
+        assert.strictEqual(bar.width, bar.vw);
+        assert.strictEqual(Math.round(bar.bottom), bar.vh);
+        assert.ok(bar.pad >= 56, `the page has room under the bar (padding-bottom ${bar.pad}px)`);
+        // The bar says the energy in the energy card's own words.
+        const said = await page.evalJs(`[document.getElementById('sticky-text').textContent, document.getElementById('energy-primary').textContent, document.getElementById('results-body').classList.contains('is-instant')]`);
+        if (!said[2]) assert.strictEqual(said[0], said[1]);
+        await page.evalJs('document.getElementById("compare-output-slider").focus()');
+        await page.waitFor('document.getElementById("sticky-pill").classList.contains("hidden")');
+        await page.evalJs('document.activeElement.blur()');
+        await page.waitFor('!document.getElementById("sticky-pill").classList.contains("hidden")');
+
+        // The hero's prompt field: empty, it lands on the coach's prompt,
+        // ready to type; with a prompt, the coach grades it.
+        await page.evalJs('window.scrollTo(0, 0); document.getElementById("hero-try").requestSubmit()');
+        await page.waitFor('document.activeElement === document.getElementById("prompt-input")', 4000);
+        await page.evalJs(`(() => {
+          window.scrollTo(0, 0);
+          document.getElementById('hero-prompt').value = 'What is 15% of 84.50?';
+          document.getElementById('hero-try').requestSubmit();
+        })()`);
+        await page.waitFor('document.getElementById("prompt-input").value === "What is 15% of 84.50?" && !document.getElementById("results-body").classList.contains("hidden")');
+        assert.strictEqual(await page.evalJs('document.getElementById("hero-prompt").value'), '');
       } finally {
         await page.close();
       }
@@ -882,12 +1439,258 @@ async function main() {
         await svgPage.close();
       }
 
+      // Installed PWA, offline: the service worker answers a visit to the
+      // playground (left to the network) with a page that says it needs a
+      // connection, instead of the browser's error.
+      const sw = await browser.newPage(`http://127.0.0.1:${port}/index.html`);
+      try {
+        await sw.waitFor('navigator.serviceWorker && navigator.serviceWorker.controller !== null', 15000)
+          .catch(async () => {
+            // First visit: the worker claims the page once it activates.
+            await sw.evalJs('navigator.serviceWorker.ready.then(() => true)');
+            await sw.waitFor('navigator.serviceWorker.controller !== null', 15000);
+          });
+      } finally {
+        await sw.close();
+      }
+      demoOffline = true;
+      try {
+        const offlineDemo = await browser.newPage(`http://127.0.0.1:${port}/demo/index.html`);
+        try {
+          const text = await offlineDemo.evalJs('document.body.textContent');
+          assert.match(text, /The playground needs a connection/);
+          assert.match(text, /Everything else works offline/);
+          const back = await offlineDemo.evalJs('document.querySelector("a").getAttribute("href")');
+          assert.strictEqual(back, '/');
+        } finally {
+          await offlineDemo.close();
+        }
+      } finally {
+        demoOffline = false;
+      }
+
       const priv = await browser.newPage(`http://127.0.0.1:${port}/privacy.html`);
       try {
         const title = await priv.evalJs('document.querySelector("h1").textContent');
         assert.strictEqual(title, 'Privacy Policy');
       } finally {
         await priv.close();
+      }
+    });
+
+    await run('Web Compare and Model Explorer: follows the coach model, one unit per metric, multipliers, folded picker, log-scale chart, phone rows', async () => {
+      const page = await browser.newPage(`http://127.0.0.1:${port}/index.html?text=Summarize+the+key+findings+of+the+attached+report+in+5+bullet+points.`);
+      try {
+        await page.viewport(1280, 900);
+        await page.waitFor('!document.getElementById("results-body").classList.contains("hidden")');
+        await page.evalJs('document.getElementById("compare").scrollIntoView()');
+        await page.waitFor('document.querySelectorAll(".compare-table tbody tr").length >= 2');
+        const readCompare = `(() => {
+          const rows = [...document.querySelectorAll('.compare-table tbody tr')];
+          // Numbers out and plurals folded: what is left of a cell is its
+          // unit, scale included ("minutes of an LED bulb" and "hours of an
+          // LED bulb" differ), so a column must keep one.
+          const unitOf = (t) => t.replace(/^(about|at least) /, '').replace(/ about (?=\\d)/, ' ').replace(/\\d[\\d.,]*(–\\d[\\d.,]*)?/g, '#')
+            .replace(/(\\w)s\\b/g, '$1');
+          return {
+            coach: document.getElementById('model-select').value,
+            ids: [...document.querySelectorAll('#compare-chips .chip[aria-pressed="true"]')].map((c) => c.dataset.modelId),
+            status: document.getElementById('compare-sync-status').textContent,
+            pickerOpen: document.getElementById('compare-picker').open,
+            names: rows.map((r) => r.querySelector('.cell-model').textContent),
+            yours: rows.filter((r) => r.querySelector('.your-tag')).map((r) => r.querySelector('.cell-model').textContent),
+            leads: rows.map((r) => r.querySelector('.cell-lead').textContent),
+            units: [2, 3, 4].map((col) => new Set(rows.map((r) => unitOf(r.children[col].firstChild.textContent))).size),
+            // The largest count any cell shows: under 1,000, read at a glance.
+            maxCount: Math.max(...rows.flatMap((r) => [2, 3, 4].map((col) => Math.max(0, ...(r.children[col].firstChild.textContent.match(/\\d[\\d.,]*/g) || []).map((x) => Number(x.replace(/,/g, ''))))))),
+            banner: document.getElementById('savings-banner').classList.contains('hidden') ? null : document.getElementById('savings-text').textContent
+          };
+        })()`;
+        const first = await page.evalJs(readCompare);
+        // One provider order in every model list: A to Z, case ignored.
+        const orders = await page.evalJs(`(() => ({
+          select: [...document.querySelectorAll('#model-select optgroup')].map((g) => g.label).filter((l) => !/^Older/.test(l)),
+          picker: [...document.querySelectorAll('#compare-chips .compare-provider-label')].map((l) => l.textContent).filter((l) => l !== 'Older'),
+          explorer: [...document.querySelectorAll('#explorer-provider option')].map((o) => o.value).filter(Boolean)
+        }))()`);
+        const az = orders.select.slice().sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+        assert.deepStrictEqual(orders.select, az);
+        assert.deepStrictEqual(orders.picker, az);
+        assert.deepStrictEqual(orders.explorer, az);
+        // Seeded from the coach: its model, tagged, and "Synced" is true.
+        assert.ok(first.ids.includes(first.coach), `${first.coach} in ${first.ids}`);
+        assert.strictEqual(first.ids.length, 3);
+        assert.strictEqual(first.yours.length, 1);
+        assert.strictEqual(first.status, 'Synced with Coach prompt');
+        // Folded at every width once two models are chosen.
+        assert.strictEqual(first.pickerOpen, false);
+        // One everyday thing per metric across the rows, each count under 1,000.
+        assert.deepStrictEqual(first.units, [1, 1, 1]);
+        assert.ok(first.maxCount < 1000, `largest count ${first.maxCount}`);
+        // The greenest row says so; every other row leads against it.
+        assert.match(first.leads[0], /greenest/i);
+        for (const lead of first.leads.slice(1)) {
+          assert.ok(lead.startsWith(`≈ `) ? new RegExp(`^≈ \\d[\\d.,]*× ${first.names[0]}$`).test(lead) : /ranges overlap|No clear difference|Same as/.test(lead), lead);
+        }
+        if (first.banner && /saves/.test(first.banner)) assert.match(first.banner, /: (at least )?.+ \(.+ k?Wh\) per 100 queries\.$/);
+
+        // The chart: floating ranges on a log axis, with ticks and a legend.
+        const chart = await page.evalJs(`(() => ({
+          ticks: [...document.querySelectorAll('#compare-chart .chart-tick')].map((t) => t.textContent),
+          ranges: document.querySelectorAll('#compare-chart .chart-range').length,
+          medians: document.querySelectorAll('#compare-chart .chart-median').length,
+          legend: document.getElementById('compare-chart-legend').textContent,
+          width: Number(document.querySelector('#compare-chart svg').getAttribute('width')),
+          wrap: Math.round(document.getElementById('compare-chart').clientWidth)
+        }))()`);
+        assert.ok(chart.ticks.includes('0.01') && chart.ticks.includes('1') && /Wh$/.test(chart.ticks[chart.ticks.length - 1]), chart.ticks.join(' '));
+        assert.strictEqual(chart.ranges, 3);
+        assert.match(chart.legend, /Estimated range, low to high/);
+        // The default coach model is OpenAI's: its measured median is marked.
+        assert.ok(chart.medians >= 1);
+        assert.match(chart.legend, /OpenAI's/);
+        assert.strictEqual(chart.width, Math.max(260, chart.wrap));
+
+        // A new coach model: Compare follows while the user hasn't picked.
+        await page.evalJs(`(() => {
+          const sel = document.getElementById('model-select');
+          sel.value = 'claude-opus-5-6';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await page.waitFor('[...document.querySelectorAll(".compare-table .your-tag")].length === 1 && document.querySelector(".compare-table .your-tag").parentNode.textContent.includes("Claude Opus 5.6")');
+        const followed = await page.evalJs(readCompare);
+        assert.ok(followed.ids.includes('claude-opus-5-6'));
+        assert.ok(!followed.ids.includes(first.coach), 'the old coach model left with the coach');
+
+        // The user picks: Compare keeps their set through coach changes,
+        // says so, and "Sync to Coach" brings the coach's model back.
+        await page.evalJs(`(() => {
+          document.getElementById('compare-picker').open = true;
+          const search = document.getElementById('compare-search');
+          search.value = 'gemini helium';
+          search.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('[...document.querySelectorAll("#compare-chips .chip")].filter((c) => !c.classList.contains("hidden")).length === 1');
+        await page.evalJs('document.querySelector("#compare-chips .chip:not(.hidden)").click()');
+        // The open picker: the chosen models first, each a tap to remove;
+        // every model in a box about half a screen tall; "Done" folds it.
+        await page.evalJs(`(() => {
+          const search = document.getElementById('compare-search');
+          search.value = '';
+          search.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await page.waitFor('[...document.querySelectorAll("#compare-chips .chip")].every((c) => !c.classList.contains("hidden"))');
+        const picker = await page.evalJs(`(() => {
+          const box = document.getElementById('compare-groups-scroll');
+          return {
+            chosen: [...document.querySelectorAll('#compare-selected .chip')].map((c) => c.dataset.modelId),
+            ids: [...document.querySelectorAll('#compare-chips .chip[aria-pressed="true"]')].map((c) => c.dataset.modelId),
+            boxHeight: box.getBoundingClientRect().height,
+            scrolls: box.scrollHeight > box.clientHeight,
+            viewport: window.innerHeight
+          };
+        })()`);
+        assert.deepStrictEqual(picker.chosen.slice().sort(), picker.ids.slice().sort());
+        assert.ok(picker.chosen.includes('gemini-helium'));
+        assert.ok(picker.scrolls, 'every model, in a scroll box');
+        assert.ok(picker.boxHeight <= picker.viewport * 0.5 + 1, `${picker.boxHeight}px of ${picker.viewport}`);
+        await page.evalJs('document.getElementById("compare-picker-done").click()');
+        assert.strictEqual(await page.evalJs('document.getElementById("compare-picker").open'), false);
+        await page.evalJs(`(() => {
+          const sel = document.getElementById('model-select');
+          sel.value = 'gpt-6.2-sol';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await new Promise((r) => setTimeout(r, 300));
+        const edited = await page.evalJs(readCompare);
+        assert.ok(edited.ids.includes('gemini-helium') && edited.ids.includes('claude-opus-5-6'), edited.ids.join());
+        assert.ok(!edited.ids.includes('gpt-6.2-sol'));
+        assert.match(edited.status, /^Your models/);
+        await page.evalJs('document.getElementById("compare-sync-reset").click()');
+        await page.waitFor('document.getElementById("compare-sync-status").textContent === "Synced with Coach prompt"');
+        const synced = await page.evalJs(readCompare);
+        assert.ok(synced.ids.includes('gpt-6.2-sol'));
+        assert.strictEqual(synced.yours.length, 1);
+
+        // Model Explorer on a desktop: the first cards, what they're sorted
+        // by, the estimate caveat once rather than on every card.
+        const desk = await page.evalJs(`(() => ({
+          cards: document.querySelectorAll('#explorer-grid .explorer-card').length,
+          more: document.getElementById('explorer-more-btn').textContent,
+          sorted: document.getElementById('explorer-sorted').textContent,
+          perCardCaveat: document.querySelectorAll('#explorer-grid .info-chip[data-kind="likely-high"], #explorer-grid .info-chip[data-kind="estimated"]').length,
+          caveat: document.querySelector('#models .explorer-caveat').textContent,
+          total: window.EcoPromptCore.createBundledEngine().engine.listModels().length
+        }))()`);
+        assert.strictEqual(desk.cards, Math.min(desk.total, 12));
+        assert.strictEqual(desk.more, `Show all ${desk.total} models`);
+        assert.strictEqual(desk.sorted, 'Sorted by energy at a short query, lowest first');
+        assert.strictEqual(desk.perCardCaveat, 0);
+        assert.match(desk.caveat, /estimate[\s\S]*probably an overestimate/);
+
+        // On a phone: one-line rows that open on tap, the first 8, then all.
+        await page.viewport(390, 844, true);
+        await page.waitFor('document.querySelectorAll("#explorer-grid .explorer-row").length === 8');
+        const phone = await page.evalJs(`(() => {
+          const row = document.querySelector('#explorer-grid .explorer-row');
+          const more = document.getElementById(row.getAttribute('aria-controls'));
+          const before = { expanded: row.getAttribute('aria-expanded'), hidden: more.hidden };
+          row.click();
+          const after = { expanded: row.getAttribute('aria-expanded'), hidden: more.hidden, actions: more.querySelectorAll('.explorer-actions button').length };
+          document.getElementById('explorer-more-btn').click();
+          return { before, after, rows: document.querySelectorAll('#explorer-grid .explorer-row').length, more: document.getElementById('explorer-more-btn').textContent };
+        })()`);
+        assert.deepStrictEqual(phone.before, { expanded: 'false', hidden: true });
+        assert.deepStrictEqual(phone.after, { expanded: 'true', hidden: false, actions: 3 });
+        assert.strictEqual(phone.rows, desk.total);
+        assert.strictEqual(phone.more, 'Show fewer');
+        // Every bar fits the shared axis, none cut off at its high end, so a
+        // wider range draws as a wider bar (Kimi K3.1 Pro's 37× against
+        // Claude Opus 5.6's 2.3×); the note names the axis it draws.
+        const bars = await page.evalJs(`(() => {
+          const C = window.EcoPromptCore;
+          const { engine } = C.createBundledEngine();
+          const byName = new Map(engine.listModels().map((m) => [m.name, m.id]));
+          return {
+            scale: document.getElementById('explorer-scale').textContent,
+            rows: [...document.querySelectorAll('#explorer-grid .explorer-card')].map((c) => {
+              const f = c.querySelector('.explorer-range-fill');
+              const name = c.querySelector('.explorer-name').textContent;
+              const d = C.describeImpact(engine.estimateImpact({ modelId: byName.get(name), inputTokens: 100, outputTokens: 300 }));
+              return { name, ratio: d.highWh / d.lowWh, right: parseFloat(f.style.left) + parseFloat(f.style.width), width: parseFloat(f.style.width) };
+            })
+          };
+        })()`);
+        assert.strictEqual(bars.rows.length, desk.total);
+        for (const b of bars.rows) assert.ok(b.right < 100, `${b.name} ends at ${b.right}%`);
+        const barOf = (name) => bars.rows.find((b) => b.name === name);
+        assert.ok(barOf('Kimi K3.1 Pro').ratio > barOf('Claude Opus 5.6').ratio);
+        assert.ok(barOf('Kimi K3.1 Pro').width > barOf('Claude Opus 5.6').width, `${barOf('Kimi K3.1 Pro').width} vs ${barOf('Claude Opus 5.6').width}`);
+        assert.strictEqual(bars.scale, '0.01 Wh to 10 kWh');
+        // "Show fewer" from the end of the long list brings its button back
+        // into view, rather than leaving the reader sections further down.
+        const fewer = await page.evalJs(`(() => {
+          const btn = document.getElementById('explorer-more-btn');
+          btn.scrollIntoView({ block: 'end' });
+          btn.click();
+          const r = btn.getBoundingClientRect();
+          const out = { text: btn.textContent, top: r.top, bottom: r.bottom, vh: innerHeight };
+          btn.click();
+          return out;
+        })()`);
+        assert.match(fewer.text, /^Show all \d+ models$/);
+        assert.ok(fewer.top >= 0 && fewer.bottom <= fewer.vh, `button at ${fewer.top}–${fewer.bottom} of ${fewer.vh}`);
+        // Grouped by provider, with a heading per provider.
+        const grouped = await page.evalJs(`(() => {
+          const sort = document.getElementById('explorer-sort');
+          sort.value = 'provider';
+          sort.dispatchEvent(new Event('change', { bubbles: true }));
+          const providers = new Set(window.EcoPromptCore.createBundledEngine().engine.listModels().map((m) => m.provider));
+          return { headings: document.querySelectorAll('#explorer-grid .explorer-group').length, providers: providers.size };
+        })()`);
+        assert.strictEqual(grouped.headings, grouped.providers);
+      } finally {
+        await page.close();
       }
     });
 

@@ -66,7 +66,7 @@ const TOOLS = [
         inputTokens: { type: 'number', description: 'Input tokens' },
         outputTokens: { type: 'number', description: 'Output tokens' },
         modelIds: { type: 'array', items: { type: 'string' }, description: 'Optional subset of model IDs to compare' },
-        reasoningEffort: effortSpec('Optional effort level'),
+        reasoningEffort: effortSpec('Optional effort level; each model is priced at it where it offers it, else at its own default'),
         regionKey: regionSpec('Optional grid region key')
       },
       required: ['inputTokens', 'outputTokens'],
@@ -155,6 +155,13 @@ function argumentProblems(tool, args, engine) {
   }
   if (typeof args.reasoningEffort === 'string' && !core.effortLevel(args.reasoningEffort)) {
     problems.push(`unknown reasoningEffort "${args.reasoningEffort}" (one of: ${EFFORTS.join(', ')})`);
+  } else if (typeof args.reasoningEffort === 'string' && tool.name !== 'compare_models') {
+    // One model, one level: a level the model doesn't offer is refused, not
+    // priced raw (compare_models prices each model at the level where it
+    // offers it, else at its default).
+    const model = engine.getModel(typeof args.modelId === 'string' ? args.modelId : core.DEFAULT_MODEL_ID);
+    const problem = model ? core.effortProblem(model, args.reasoningEffort) : null;
+    if (problem) problems.push(problem);
   }
   if (typeof args.regionKey === 'string' && !REGIONS.includes(args.regionKey)) {
     problems.push(`unknown regionKey "${args.regionKey}" (one of: ${REGIONS.join(', ')})`);
@@ -173,10 +180,9 @@ function createMcpHandler() {
 
     if (name === 'estimate_footprint') {
       const modelId = args.modelId || core.DEFAULT_MODEL_ID;
-      const options = {
-        reasoningEffort: args.reasoningEffort,
-        regionKey: args.regionKey
-      };
+      // The page's effort rule (impactOptions): a picked thinking level
+      // means thinking is on, so the same inputs give the page's figure.
+      const options = core.impactOptions({ effort: args.reasoningEffort, region: args.regionKey });
       const impact = engine.estimateImpact({
         modelId,
         inputTokens: Number(args.inputTokens) || 0,
@@ -220,6 +226,17 @@ function createMcpHandler() {
         region: args.regionKey
       });
       const impact = engine.estimateImpact(req);
+      // The coach's tips (coachTips), as the web, popup, pill and CLI show
+      // them: each with its saving worked out on this prompt.
+      const tips = core.coachTips(analysis, {
+        engine,
+        modelId,
+        inTokens: analysis.tokens,
+        outTokens: analysis.outputEstimate.estimated,
+        taskMultiplier: analysis.energyMultiplier,
+        effort: args.reasoningEffort,
+        region: args.regionKey
+      }, prompt);
       return {
         instantZeroWh: instant,
         tokens: analysis.tokens,
@@ -229,16 +246,18 @@ function createMcpHandler() {
         grade: core.describeImpact(impact),
         relatable: converters.forImpact(impact),
         measured: core.measuredContext(impact),
-        tips: analysis.tips
+        tips: core.coachTipsData(tips, prompt)
       };
     }
 
     if (name === 'compare_models') {
+      // Each model at the effort it offers: the level asked where offered,
+      // else its own default (compareOptionsFor), as the web's Compare.
       const cmp = engine.compareModels({
         modelIds: Array.isArray(args.modelIds) && args.modelIds.length ? args.modelIds : undefined,
         inputTokens: args.inputTokens,
         outputTokens: args.outputTokens,
-        options: { reasoningEffort: args.reasoningEffort, regionKey: args.regionKey }
+        optionsFor: core.compareOptionsFor({ effort: args.reasoningEffort, region: args.regionKey })
       });
       return {
         recommendation: cmp.recommendation,
@@ -265,7 +284,7 @@ function createMcpHandler() {
         modelId,
         inputTokens: Number(args.inputTokens) || 150,
         outputTokens: Number(args.outputTokens) || 400,
-        options: { reasoningEffort: args.reasoningEffort, regionKey: args.regionKey }
+        options: core.impactOptions({ effort: args.reasoningEffort, region: args.regionKey })
       });
       return core.explainImpact(impact, engine);
     }

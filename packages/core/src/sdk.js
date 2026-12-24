@@ -89,14 +89,23 @@
       : 0.25;
     const effectiveInput = usage.uncachedInputTokens + usage.cachedInputTokens * cacheDiscount;
     const exactReasoning = usage.reasoningTokens > 0;
+    const given = opts.options || {};
+    const effort = exactReasoning ? 'none' : given.reasoningEffort;
+    const Core = getCore();
     const impact = engine.estimateImpact({
       modelId,
       inputTokens: effectiveInput,
       outputTokens: exactReasoning ? usage.totalDecodeTokens : usage.outputTokens,
       options: {
-        ...opts.options,
-        regionKey: opts.regionKey || (opts.options && opts.options.regionKey),
-        reasoningEffort: exactReasoning ? 'none' : (opts.options && opts.options.reasoningEffort)
+        ...given,
+        regionKey: opts.regionKey || given.regionKey,
+        reasoningEffort: effort,
+        // The page's effort rule (thinkingFor): a picked thinking level
+        // means thinking is on; reported reasoning tokens are counted once,
+        // as output, with thinking off.
+        thinkingOn: exactReasoning
+          ? false
+          : typeof Core.thinkingFor === 'function' ? Core.thinkingFor(effort, given.thinkingOn) : given.thinkingOn
       }
     });
     if (!impact) return null;

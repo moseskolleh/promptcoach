@@ -127,3 +127,28 @@ test('fuzz: solveInstantQuery never throws or executes code across 500 adversari
   }
   delete globalThis.__epcFuzzCanary;
 });
+
+test('a query the offline solver answers is priced as a one-line answer if asked of a model', () => {
+  const { engine } = core.createDefaultEngine();
+  for (const q of ['How many km is 26.2 miles?', 'What is 15% of 84.50?', 'Convert 5 kg to pounds', 'Calculate (12 + 8) * 3']) {
+    assert.ok(core.solveInstantQuery(q), q);
+    const a = core.analyzePrompt(q);
+    assert.equal(a.outputEstimate.estimated, core.INSTANT_ANSWER_TOKENS, q);
+    assert.equal(a.outputEstimate.instant, true, q);
+    assert.ok(a.outputEstimate.min <= a.outputEstimate.estimated && a.outputEstimate.estimated <= a.outputEstimate.max, q);
+  }
+  assert.equal(core.INSTANT_ANSWER_TOKENS, 20);
+  // The counterfactual shrinks with it: far less than a task-sized answer.
+  const conv = core.analyzePrompt('How many km is 26.2 miles?');
+  const taskSized = core.estimateOutputTokens(conv.taskTypeRaw, conv.tokens);
+  assert.ok(taskSized.estimated > 5 * conv.outputEstimate.estimated);
+  const price = (out) => engine.estimateImpact(core.impactRequest({ modelId: 'gpt-6.2-sol', inTokens: conv.tokens, outTokens: out }));
+  assert.ok(price(conv.outputEstimate.estimated).energy.wh < price(taskSized.estimated).energy.wh);
+  // Anything the solver doesn't answer keeps its task's estimate.
+  for (const q of ['Explain why 26.2 miles became the marathon distance', 'Write a poem about 26.2 miles']) {
+    assert.equal(core.solveInstantQuery(q), null, q);
+    const a = core.analyzePrompt(q);
+    assert.equal(a.outputEstimate.instant, undefined, q);
+    assert.deepEqual(a.outputEstimate, core.estimateOutputTokens(a.taskTypeRaw, a.tokens, a.outputBudget), q);
+  }
+});

@@ -3,26 +3,37 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="EcoPrompt Coach — know what your AI queries really cost the planet, in units you actually understand. Energy, water and carbon estimates built on published 2025/2026 research.">
+  <meta name="description" content="EcoPrompt Coach — see the energy, water and carbon behind every AI prompt, in everyday units. Estimates from published 2025/2026 research, worked out on your device.">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#0a0a0a">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="EcoPrompt Coach">
-  <meta property="og:title" content="EcoPrompt Coach — Know what your AI really costs the planet">
+  <meta property="og:title" content="EcoPrompt Coach — See the energy, water and carbon behind every AI prompt">
   <meta property="og:description" content="Turn AI watt-hours into phone charges, kettle boils, and car meters — 100% local, offline-ready, and grounded in published research.">
   <meta property="og:url" content="https://moseskolleh.github.io/promptcoach/">
   <meta property="og:image" content="https://moseskolleh.github.io/promptcoach/favicon.svg">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="EcoPrompt Coach — Know what your AI really costs the planet">
+  <meta name="twitter:title" content="EcoPrompt Coach — See the energy, water and carbon behind every AI prompt">
   <meta name="twitter:description" content="Turn AI watt-hours into phone charges, kettle boils, and car meters — 100% local, offline-ready, and grounded in published research.">
-  <title>EcoPrompt Coach — Know what your AI really costs the planet</title>
+  <title>EcoPrompt Coach — See the energy, water and carbon behind every AI prompt</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <script src="theme-init.js"></script>
+  <!-- The hero's fonts, fetched with the stylesheet rather than after it,
+       so the first screen doesn't reflow when they arrive. -->
+  <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/newsreader-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/newsreader-italic-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
+  <!-- The core bundle: engine, data and precomputed coefficients, so the page
+       needs no fetch and works from file:// (PLAN.md Step 13). Deferred, so
+       the page's own text shows while it loads. -->
+  <script defer src="vendor/core.bundle.js"></script>
+  <script defer src="app.js"></script>
 </head>
 <body>
-  <a class="skip-link" href="#coach">Skip to Prompt Coach</a>
+  <a class="skip-link" href="#coach" data-needs-engine>Skip to Prompt Coach</a>
 
   <!-- Shared inline vector icons -->
   <svg class="icon-sprite" aria-hidden="true">
@@ -75,6 +86,12 @@
     <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
       <path d="M7 17 17 7M9 7h8v8"/>
     </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24">
+      <rect x="6.5" y="5" width="3.6" height="14" rx="1"/><rect x="13.9" y="5" width="3.6" height="14" rx="1"/>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24">
+      <path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z"/>
+    </symbol>
   </svg>
 
   <!-- ============================ Header ============================ -->
@@ -90,11 +107,12 @@
         <span class="brand-name">EcoPrompt <span class="ca-accent">Coach</span></span>
       </a>
       <div class="nav-links" id="nav-links">
-        <a href="#coach" data-nav-section="coach">Coach</a>
-        <a href="#compare" data-nav-section="compare">Compare</a>
-        <a href="#models" data-nav-section="models">Models</a>
-        <a href="#library" data-nav-section="library">Library <span class="nav-count hidden" id="nav-library-count">0</span></a>
-        <a href="#teams" data-nav-section="teams">Teams</a>
+        <a href="#coach" data-nav-section="coach" data-needs-engine>Coach</a>
+        <a href="#compare" data-nav-section="compare" data-needs-engine>Compare</a>
+        <a href="#get-it" data-nav-section="get-it">Get it</a>
+        <a href="#library" data-nav-section="library" data-needs-engine>Library <span class="nav-count hidden" id="nav-library-count">0</span></a>
+        <a href="#models" data-nav-section="models" data-needs-engine>Models</a>
+        <a href="#teams" data-nav-section="teams" data-needs-engine>Teams</a>
         <a href="#methodology" data-nav-section="methodology">Methodology</a>
         <a class="nav-external" href="demo/index.html">Playground <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
       </div>
@@ -111,58 +129,64 @@
   </header>
 
   <!-- ============================ Loading / error ============================ -->
-  <div class="app-status" id="app-loading" role="status">
-    <div class="status-card">
-      <div class="spinner" aria-hidden="true"></div>
-      <p>Loading bundled impact engine…</p>
-    </div>
+  <!-- The page shows at once; this floats above it (taking no space, so
+       nothing moves when it goes) until the estimates are ready. -->
+  <div class="app-loading" id="app-loading" role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    <span>Loading the model catalog…</span>
   </div>
   <div class="app-status hidden" id="app-error" role="alert">
     <div class="status-card">
-      <h2>Couldn’t initialize the impact engine</h2>
-      <p id="app-error-detail">The bundled engine script did not finish loading.</p>
-      <p class="status-hint">Reload the page or verify <code>vendor/core.bundle.js</code> is present alongside <code>index.html</code>.</p>
+      <h2>The estimates couldn’t load</h2>
+      <p id="app-error-detail">Part of the page didn’t finish loading.</p>
+      <p class="status-hint">The coach, Compare, Library, Models and Teams need them; Get it and Methodology below still work.
+        Reload the page. If you host it yourself, check that <code>vendor/core.bundle.js</code> sits next to <code>index.html</code>.</p>
       <button type="button" class="btn btn-primary" id="retry-load">Try again</button>
     </div>
   </div>
 
-  <main id="app-main" class="hidden">
+  <main id="app-main" aria-busy="true">
 
     <!-- ============================ 1. Hero ============================ -->
     <section class="hero" id="hero" aria-labelledby="hero-title">
       <div class="hero-inner">
         <div>
           <p class="hero-eyebrow">Estimates from published 2025/2026 research · 100% local</p>
-          <h1 id="hero-title">Know what your AI really costs — <span class="ca-accent">in units you actually understand.</span></h1>
-          <p class="hero-sub">OpenAI measured its median ChatGPT query at <strong>0.33&nbsp;Wh</strong> in July 2026 — but the
-            average was <strong>2.9&nbsp;Wh</strong>, because long, reasoning-heavy jobs use many times more. EcoPrompt Coach
-            turns abstract watt-hours into LED minutes, water drops, and car meters — then coaches you to cut them before
-            hitting send.</p>
+          <h1 id="hero-title">See the energy, water and carbon behind <span class="ca-accent">every AI prompt.</span></h1>
+          <p class="hero-sub">OpenAI measured its median ChatGPT query at <strong>0.33&nbsp;Wh</strong> in July 2026, but the
+            average was <strong>2.9&nbsp;Wh</strong>: long, reasoning-heavy jobs use many times more. EcoPrompt Coach puts
+            a prompt’s footprint in everyday units, like phone charges and drops of water, and helps you cut it before
+            you send.</p>
+          <!-- Try it here: the prompt goes to the coach, which grades it. -->
+          <form class="hero-try" id="hero-try" action="#coach" data-needs-engine>
+            <label class="visually-hidden" for="hero-prompt">A prompt to grade</label>
+            <input type="text" id="hero-prompt" placeholder="Paste or type a prompt" autocomplete="off" enterkeyhint="go">
+            <button type="submit" class="btn btn-primary">Grade it</button>
+          </form>
           <div class="hero-ctas">
-            <a class="btn btn-primary btn-lg" href="#coach">Coach a prompt</a>
-            <a class="btn btn-secondary btn-lg" href="demo/index.html">Extension playground</a>
+            <a class="btn btn-secondary btn-lg" href="#get-it">Get the extension</a>
             <a class="btn btn-ghost btn-lg" href="https://github.com/moseskolleh/promptcoach" target="_blank" rel="noopener">GitHub <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
           </div>
         </div>
 
-        <div class="demo-strip" id="demo-strip" aria-label="Example estimates">
+        <div class="demo-strip" id="demo-strip" aria-label="Examples" data-needs-engine>
           <div class="demo-strip-head">
-            <span class="mono-label">Example estimates</span>
+            <span class="mono-label">Examples</span>
             <div class="demo-strip-controls">
               <div class="demo-dots" id="demo-dots" aria-label="Select fact"></div>
-              <button type="button" class="demo-pause-btn" id="demo-pause-btn" aria-pressed="false" aria-label="Pause example rotation" title="Pause rotation">⏸</button>
+              <button type="button" class="demo-pause-btn" id="demo-pause-btn" aria-pressed="false" aria-label="Pause example rotation" title="Pause rotation"><svg class="icon icon-solid" aria-hidden="true"><use id="demo-pause-icon" href="#i-pause"/></svg></button>
             </div>
           </div>
           <div class="demo-fact" id="demo-fact">
-            <span class="demo-emoji" id="demo-fact-emoji" aria-hidden="true">BENCH</span>
-            <span class="demo-text" id="demo-fact-text">Computing live examples…</span>
+            <span class="demo-emoji" id="demo-fact-emoji" aria-hidden="true">MEASURED</span>
+            <span class="demo-text" id="demo-fact-text">Loading examples…</span>
           </div>
         </div>
       </div>
     </section>
 
     <!-- ============================ 2. Coach ============================ -->
-    <section class="section" id="coach" aria-labelledby="coach-title">
+    <section class="section" id="coach" data-needs-engine aria-labelledby="coach-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">
@@ -188,14 +212,15 @@
               <div class="example-chips" id="example-chips" role="group" aria-label="Example prompts to try"></div>
             </div>
 
-            <div class="field-row">
+            <div class="field-row field-row-stack">
               <div class="field">
                 <label for="model-select">Model</label>
-                <select id="model-select"></select>
+                <select id="model-select" aria-describedby="model-grade-note"><option value="">Loading models…</option></select>
+                <p class="model-grade-note hidden" id="model-grade-note"><span class="grade-pill" id="model-grade-pill"></span> <span id="model-grade-text"></span></p>
               </div>
               <div class="field">
                 <label for="region-select">Electricity grid <span class="label-hint">(carbon)</span></label>
-                <select id="region-select"></select>
+                <select id="region-select"><option value="default">Provider default grid</option></select>
               </div>
             </div>
 
@@ -206,8 +231,9 @@
             </div>
 
             <div class="field hidden" id="reasoning-field">
-              <span class="field-label" id="reasoning-label">Reasoning effort <span class="label-hint" id="reasoning-default-note"></span></span>
-              <div class="segmented" role="radiogroup" aria-labelledby="reasoning-label" id="reasoning-control"></div>
+              <span class="field-label" id="reasoning-label">Reasoning effort</span>
+              <div class="segmented" role="radiogroup" aria-labelledby="reasoning-label" aria-describedby="reasoning-default-note" id="reasoning-control"></div>
+              <p class="field-help" id="reasoning-default-note"></p>
             </div>
 
             <div class="field">
@@ -230,7 +256,7 @@
               <div class="results-empty-head">
                 <span class="mono-label">Ready to estimate</span>
                 <h3>Type a prompt or try a live <span class="ca-accent">scenario</span></h3>
-                <p>Every figure updates instantaneously on your device — zero network requests, zero prompt storage.</p>
+                <p>Every figure updates on your device as you type. Nothing is sent anywhere; a prompt is kept only if you save it to your Library, in this browser.</p>
               </div>
 
               <div class="empty-pillars">
@@ -278,16 +304,71 @@
               </div>
 
               <div class="grade-row">
-                <div class="grade-badge" id="grade-badge" data-grade="A">
-                  <span class="grade-letter" id="grade-letter">A</span>
-                  <span class="grade-caption">grade</span>
+                <div class="grade-side">
+                  <button type="button" class="grade-badge" id="grade-badge" data-grade="A" aria-expanded="false" aria-controls="grade-explain">
+                    <span class="grade-letter" id="grade-letter">A</span>
+                    <span class="grade-caption"><span id="grade-caption">grade</span><svg class="icon grade-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></span>
+                    <span class="visually-hidden" id="grade-badge-sr"></span>
+                  </button>
+                  <!-- The A–E scale: the grades this estimate spans filled, and
+                       the provider's measured median marked where one applies. -->
+                  <div class="grade-strip" id="grade-strip" aria-hidden="true">
+                    <span class="grade-cell" data-cell="A">A</span><span class="grade-cell" data-cell="B">B</span><span class="grade-cell" data-cell="C">C</span><span class="grade-cell" data-cell="D">D</span><span class="grade-cell" data-cell="E">E</span>
+                  </div>
+                  <p class="grade-strip-note hidden" id="grade-strip-note" aria-hidden="true"></p>
                 </div>
                 <div class="grade-meta">
-                  <p class="grade-summary" id="grade-summary"></p>
+                  <p class="grade-headline" id="grade-headline"></p>
                   <p class="grade-detail" id="grade-detail"></p>
+                  <!-- An answer from the offline solver: the model's estimate,
+                       folded into one line that opens the details. -->
+                  <p class="instant-fold hidden" id="instant-fold"><span id="instant-fold-text"></span> <button type="button" class="link-btn" id="instant-fold-btn" aria-expanded="false">Show details</button></p>
+                  <p class="grade-summary" id="grade-summary"></p>
                   <div class="grade-chips hidden" id="grade-chips"></div>
+                  <!-- Opened from either estimate chip: why, in two lines. -->
+                  <div class="estimate-tip hidden" id="estimate-tip">
+                    <p id="estimate-tip-text"></p>
+                    <a href="#methodology" id="estimate-tip-link">How we estimate</a>
+                  </div>
                 </div>
               </div>
+
+              <!-- What the grades mean, opened from the badge. The same bands
+                   as the Methodology table. -->
+              <div class="grade-explain card-soft hidden" id="grade-explain">
+                <p class="grade-explain-lede">Each grade is a band of energy for one query, from A (least) to E. The bands are set so a median assistant query, as Google and OpenAI measured theirs, lands in A.</p>
+                <ul class="grade-bands" id="grade-bands">
+                  <li data-band="A"><span class="grade-pill" data-grade="A">A</span><span class="band-wh">up to 0.4 Wh</span><span class="band-scale">up to 2.4 minutes of an LED bulb</span></li>
+                  <li data-band="B"><span class="grade-pill" data-grade="B">B</span><span class="band-wh">0.4–1.2 Wh</span><span class="band-scale">up to 7 minutes of an LED bulb</span></li>
+                  <li data-band="C"><span class="grade-pill" data-grade="C">C</span><span class="band-wh">1.2–3.5 Wh</span><span class="band-scale">up to 21 minutes of an LED bulb</span></li>
+                  <li data-band="D"><span class="grade-pill" data-grade="D">D</span><span class="band-wh">3.5–10 Wh</span><span class="band-scale">up to an hour of an LED bulb</span></li>
+                  <li data-band="E"><span class="grade-pill" data-grade="E">E</span><span class="band-wh">over 10 Wh</span><span class="band-scale">more than an hour of an LED bulb</span></li>
+                </ul>
+                <p class="grade-explain-foot"><span id="grade-explain-span"></span> <a href="#methodology">How we estimate</a></p>
+              </div>
+
+              <!-- The provider's measured median beside the estimate, in one
+                   line (core measuredContext().verdict), then its card. -->
+              <p class="grade-verdict hidden" id="grade-verdict"><a href="#measured-card" id="grade-verdict-link"></a></p>
+
+              <section class="measured-card card-soft hidden" id="measured-card" aria-labelledby="measured-title">
+                <div class="measured-head">
+                  <h3 id="measured-title">What the provider measured</h3>
+                  <span class="mono-label" id="measured-period"></span>
+                </div>
+                <p class="measured-headline" id="measured-headline"></p>
+                <div class="measured-scale" id="measured-scale" role="img" aria-label="">
+                  <div class="measured-track">
+                    <span class="measured-band" id="measured-band"></span>
+                    <span class="measured-tick" id="measured-tick-median"><span class="measured-tick-label">median</span></span>
+                    <span class="measured-tick measured-tick-p90 hidden" id="measured-tick-p90"><span class="measured-tick-label">90th pct</span></span>
+                  </div>
+                  <div class="measured-axis" aria-hidden="true"><span>0.01 Wh</span><span>0.1</span><span>1</span><span>10</span><span>100 Wh</span></div>
+                  <p class="measured-legend" aria-hidden="true"><span class="measured-key measured-key-band"></span><span>this estimate</span><span class="measured-key measured-key-tick"></span><span>measured by <span id="measured-legend-who"></span></span></p>
+                </div>
+                <p class="measured-comparison" id="measured-comparison"></p>
+                <p class="measured-fine"><span id="measured-scope"></span> <a id="measured-link" href="#" target="_blank" rel="noopener noreferrer">Read the report <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a></p>
+              </section>
 
               <div class="metric-cards">
                 <div class="metric-card metric-energy">
@@ -338,25 +419,6 @@
                 </ul>
               </div>
 
-              <section class="measured-card card-soft hidden" id="measured-card" aria-labelledby="measured-title">
-                <div class="measured-head">
-                  <h3 id="measured-title">What the provider measured</h3>
-                  <span class="mono-label" id="measured-period"></span>
-                </div>
-                <p class="measured-headline" id="measured-headline"></p>
-                <div class="measured-scale" id="measured-scale" role="img" aria-label="">
-                  <div class="measured-track">
-                    <span class="measured-band" id="measured-band"></span>
-                    <span class="measured-tick" id="measured-tick-median"><span class="measured-tick-label">median</span></span>
-                    <span class="measured-tick measured-tick-p90 hidden" id="measured-tick-p90"><span class="measured-tick-label">90th pct</span></span>
-                  </div>
-                  <div class="measured-axis" aria-hidden="true"><span>0.01 Wh</span><span>0.1</span><span>1</span><span>10</span><span>100 Wh</span></div>
-                  <p class="measured-legend" aria-hidden="true"><span class="measured-key measured-key-band"></span>this estimate <span class="measured-key measured-key-tick"></span>measured by <span id="measured-legend-who"></span></p>
-                </div>
-                <p class="measured-comparison" id="measured-comparison"></p>
-                <p class="measured-fine"><span id="measured-scope"></span> <a id="measured-link" href="#" target="_blank" rel="noopener noreferrer">Read the report <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a></p>
-              </section>
-
               <div class="card-soft rightsize-banner hidden" id="web-rightsize">
                 <p id="web-rightsize-text"></p>
                 <button type="button" class="btn btn-secondary btn-sm" id="web-rightsize-btn"></button>
@@ -382,6 +444,7 @@
               <div class="tips-panel" id="tips-panel">
                 <h3>How to shrink this footprint</h3>
                 <div class="tips-list" id="tips-list"></div>
+                <p class="tips-empty hidden" id="tips-empty"></p>
               </div>
 
               <div class="coach-actions">
@@ -394,6 +457,9 @@
                 <button type="button" class="btn btn-primary" id="save-library-btn">
                   <svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg> Save to library
                 </button>
+                <!-- A link, so the page moves the way any section link does
+                     (smooth, or instant with reduced motion). -->
+                <a class="btn btn-ghost" href="#compare" id="compare-prompt-btn">Compare this prompt across models <span aria-hidden="true">→</span></a>
               </div>
             </div>
           </div>
@@ -402,7 +468,7 @@
     </section>
 
     <!-- ============================ 3. Compare ============================ -->
-    <section class="section section-alt" id="compare" aria-labelledby="compare-title">
+    <section class="section section-alt" id="compare" data-needs-engine aria-labelledby="compare-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">
@@ -433,10 +499,24 @@
             </div>
           </div>
 
-          <!-- Open on wide screens; on a phone the 28-model picker folds to one line. -->
+          <!-- Folded to one line once two models are chosen, at every width, so the results stay near the top. -->
           <details class="compare-picker" id="compare-picker">
             <summary><span class="compare-picker-names" id="compare-picker-names"></span><span class="compare-picker-action">Change models</span></summary>
-            <div class="compare-groups" id="compare-chips" role="group" aria-labelledby="compare-chips-label"></div>
+            <div class="compare-picker-body">
+              <!-- The models chosen, first, each a tap to remove; then the search over a scroll box of every model, so an open picker stays about half a screen tall. -->
+              <div class="compare-selected" id="compare-selected" role="group" aria-label="Chosen models"></div>
+              <div class="field compare-search-field">
+                <label class="visually-hidden" for="compare-search">Find a model to compare</label>
+                <input type="search" id="compare-search" placeholder="Find a model or provider…" autocomplete="off">
+              </div>
+              <div class="compare-groups-scroll" id="compare-groups-scroll">
+                <div class="compare-groups" id="compare-chips" role="group" aria-labelledby="compare-chips-label"></div>
+                <p class="explorer-note hidden" id="compare-no-match">No models match that search.</p>
+              </div>
+              <div class="compare-picker-foot">
+                <button type="button" class="btn btn-primary btn-sm" id="compare-picker-done">Done</button>
+              </div>
+            </div>
           </details>
 
           <div class="field-row compare-sliders">
@@ -462,67 +542,113 @@
 
         <p class="visually-hidden" id="compare-live-summary" aria-live="polite"></p>
         <div class="compare-results" id="compare-results"></div>
+        <p class="compare-note hidden" id="compare-note">Every estimate here comes from published research and is probably an overestimate: it is built from 2025 models on 2025 hardware, and newer hardware likely costs less.</p>
 
         <div class="card chart-card">
-          <h3>Energy per query (Wh)</h3>
+          <h3>Energy per query</h3>
+          <p class="chart-sub">Watt-hours on a log scale: each step is ten times the last.</p>
           <div class="chart-wrap" id="compare-chart"></div>
+          <p class="chart-legend hidden" id="compare-chart-legend" aria-hidden="true"></p>
         </div>
       </div>
     </section>
 
-    <!-- ============================ 4. Model explorer ============================ -->
-    <section class="section" id="models" aria-labelledby="models-title">
+    <!-- ============================ 3. Use it where you work ============================ -->
+    <section class="section" id="get-it" aria-labelledby="get-it-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">
             <span class="section-num">03</span>
-            <h2 id="models-title">Model <span class="ca-accent">Explorer</span></h2>
+            <h2 id="get-it-title">Use it where <span class="ca-accent">you work</span></h2>
           </div>
-          <p class="section-sub">Every current model in the catalog graded at a standard short query (100 in / 300 out tokens). Jump any model straight into Coach, Compare, or copy its static eco-label badge.</p>
+          <p class="section-sub">The same estimates as this page, next to your AI chats, inside your coding assistant, or in your own scripts. All of them work things out on your machine.</p>
         </header>
 
-        <div class="explorer-toolbar">
-          <div class="field explorer-search-field">
-            <label class="visually-hidden" for="explorer-search">Search models</label>
-            <input type="search" id="explorer-search" placeholder="Search model, provider, or host…">
-          </div>
-          <div class="field">
-            <label class="visually-hidden" for="explorer-provider">Filter by provider</label>
-            <select id="explorer-provider"><option value="">All providers</option></select>
-          </div>
-          <div class="field">
-            <label class="visually-hidden" for="explorer-kind">Filter by how the model thinks</label>
-            <select id="explorer-kind"><option value="">Any thinking</option></select>
-          </div>
-          <div class="field">
-            <label class="visually-hidden" for="explorer-source">Filter by how the figures are made</label>
-            <select id="explorer-source"><option value="">Any estimate</option></select>
-          </div>
-          <div class="field">
-            <label class="visually-hidden" for="explorer-sort">Sort models</label>
-            <select id="explorer-sort">
-              <option value="short-asc">Sort: Lowest energy</option>
-              <option value="long-asc">Sort: Long query Wh</option>
-              <option value="name-asc">Sort: Name A–Z</option>
-            </select>
-          </div>
-        </div>
+        <div class="get-grid">
+          <article class="card get-card" aria-labelledby="get-ext-title">
+            <span class="mono-label">Browser extension</span>
+            <h3 id="get-ext-title">A grade as you type</h3>
+            <p>A small pill on ChatGPT, Claude, Gemini, Copilot and six more chat sites shows each prompt’s grade and footprint before you send it, with one-click trims.</p>
+            <p class="get-note"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+              <span>The store listing is still pending. Until then you can load it yourself in four steps. It runs in desktop Chrome and other Chromium browsers (Edge, Brave), not on phones, and not yet in Firefox.</span></p>
+            <details class="get-setup" data-phone-fold open>
+              <summary><span>Load it in four steps</span><svg class="icon get-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+              <ol class="get-steps">
+                <li>Download the code from GitHub (<strong>Code → Download ZIP</strong>) and unzip it.</li>
+                <li>Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.</li>
+                <li>Click <strong>Load unpacked</strong> and choose the <code>apps/extension</code> folder.</li>
+                <li>Open a supported chat site and start typing.</li>
+              </ol>
+              <p class="get-fine">An early version: its hooks into each chat site are still being checked on the live sites, and the popup tells you when it couldn’t attach.</p>
+            </details>
+            <div class="get-actions">
+              <a class="btn btn-secondary btn-sm" href="https://github.com/moseskolleh/promptcoach/tree/main/apps/extension" target="_blank" rel="noopener">Extension on GitHub <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
+              <a class="btn btn-ghost btn-sm" href="demo/index.html">Try it in the playground</a>
+            </div>
+          </article>
 
-        <div class="explorer-status-row">
-          <span class="mono-label" id="explorer-count"></span>
-        </div>
+          <article class="card get-card" aria-labelledby="get-mcp-title">
+            <span class="mono-label">MCP server</span>
+            <h3 id="get-mcp-title">Ask your assistant what a prompt costs</h3>
+            <p>A Model Context Protocol server for Claude Code, Claude Desktop, Cursor and other MCP clients, with five tools:</p>
+            <ul class="get-tools">
+              <li><code>estimate_footprint</code><span>energy, water, carbon and grade for a call's token counts</span></li>
+              <li><code>coach_prompt</code><span>tips and a trimmed rewrite</span></li>
+              <li><code>compare_models</code><span>current models, lowest energy first</span></li>
+              <li><code>instant_answer</code><span>sums, units and time zones at 0&nbsp;Wh</span></li>
+              <li><code>explain_number</code><span>where a figure comes from</span></li>
+            </ul>
+            <details class="get-setup" data-phone-fold open>
+              <summary><span>Set it up</span><svg class="icon get-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+              <p>It needs Node 20 or later and nothing else. Clone the repository:</p>
+              <div class="code-block">
+                <div class="code-head"><span class="mono-label">Terminal</span><button type="button" class="btn btn-ghost btn-sm copy-btn" data-copy-target="get-clone-cmd" aria-label="Copy the clone command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy</button></div>
+                <pre id="get-clone-cmd">git clone https://github.com/moseskolleh/promptcoach.git</pre>
+              </div>
+              <p>Then add this to your client’s MCP settings, with <code>/path/to</code> changed to where you cloned it:</p>
+              <div class="code-block">
+                <div class="code-head"><span class="mono-label">MCP settings (JSON)</span><button type="button" class="btn btn-ghost btn-sm copy-btn" data-copy-target="get-mcp-config" aria-label="Copy the MCP settings"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy</button></div>
+                <pre id="get-mcp-config">{
+  "mcpServers": {
+    "ecoprompt": {
+      "command": "node",
+      "args": ["/path/to/promptcoach/packages/mcp/src/server.js"]
+    }
+  }
+}</pre>
+              </div>
+            </details>
+          </article>
 
-        <div class="explorer-grid" id="explorer-grid"></div>
-        <p class="explorer-note hidden" id="explorer-no-match">No models match those filters.</p>
-        <p class="explorer-note">No 2026 model has published per-model benchmarks, so every figure here is an
-          estimate shown as a range: <strong>tier</strong> estimates price a closed model from measured reference models of
-          its class; <strong>parameter</strong> estimates price open weights from their active parameters and weight
-          precision. Where a provider has measured its own fleet, the coach shows that beside the estimate.</p>
+          <article class="card get-card" aria-labelledby="get-cli-title">
+            <span class="mono-label">CLI &amp; SDK</span>
+            <h3 id="get-cli-title">Estimates in your terminal and code</h3>
+            <p>The <code>ecoprompt</code> command prices a prompt, compares models and explains a figure. The <code>withFootprint</code> wrapper adds a footprint to every OpenAI or Anthropic SDK response, from the token counts the API reports. Neither is on npm yet: run them from a clone of the repository.</p>
+            <details class="get-setup" data-phone-fold open>
+              <summary><span>Show the commands</span><svg class="icon get-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+              <div class="code-block">
+                <div class="code-head"><span class="mono-label">Terminal</span><button type="button" class="btn btn-ghost btn-sm copy-btn" data-copy-target="get-cli-cmd" aria-label="Copy the CLI command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy</button></div>
+                <pre id="get-cli-cmd">npm run cli -- "Summarize this report in 100 words" --compare</pre>
+              </div>
+              <p>Add <code>--explain</code> for where each figure comes from, or <code>--json</code> for scripts.</p>
+              <div class="code-block">
+                <div class="code-head"><span class="mono-label">Node</span><button type="button" class="btn btn-ghost btn-sm copy-btn" data-copy-target="get-sdk-code" aria-label="Copy the SDK example"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> Copy</button></div>
+                <pre id="get-sdk-code">const { withFootprint } = require('./promptcoach/packages/core');
+const client = withFootprint(new OpenAI());
+const res = await client.chat.completions.create({ /* … */ });
+console.log(res.ecoprompt.relatable.energy.primary);</pre>
+              </div>
+            </details>
+            <div class="get-actions">
+              <a class="btn btn-secondary btn-sm" href="https://github.com/moseskolleh/promptcoach#quick-start" target="_blank" rel="noopener">Quick start on GitHub <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
+            </div>
+          </article>
+        </div>
       </div>
     </section>
 
     <!-- ============================ 5. Library ============================ -->
-    <section class="section section-alt" id="library" aria-labelledby="library-title">
+    <section class="section section-alt" id="library" data-needs-engine aria-labelledby="library-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">
@@ -567,15 +693,71 @@
       </div>
     </section>
 
-    <!-- ============================ 6. Teams & Personal History ============================ -->
-    <section class="section" id="teams" aria-labelledby="teams-title">
+    <!-- ============================ 6. Model explorer ============================ -->
+    <section class="section" id="models" data-needs-engine aria-labelledby="models-title">
       <div class="section-inner">
         <header class="section-head">
           <div class="section-head-top">
             <span class="section-num">05</span>
+            <h2 id="models-title">Model <span class="ca-accent">Explorer</span></h2>
+          </div>
+          <p class="section-sub">Every current model in the catalog, graded at a standard short query (100 in / 300 out tokens). Send any model to Coach or Compare, or copy its eco-label badge.</p>
+        </header>
+
+        <div class="explorer-toolbar">
+          <div class="field explorer-search-field">
+            <label class="visually-hidden" for="explorer-search">Search models</label>
+            <input type="search" id="explorer-search" placeholder="Search model, provider, or host…">
+          </div>
+          <div class="field">
+            <label class="visually-hidden" for="explorer-provider">Filter by provider</label>
+            <select id="explorer-provider"><option value="">All providers</option></select>
+          </div>
+          <div class="field">
+            <label class="visually-hidden" for="explorer-kind">Filter by how the model thinks</label>
+            <select id="explorer-kind"><option value="">Any thinking</option></select>
+          </div>
+          <div class="field explorer-wide-field">
+            <label class="visually-hidden" for="explorer-source">Filter by how the figures are made</label>
+            <select id="explorer-source"><option value="">Any estimate</option></select>
+          </div>
+          <div class="field explorer-wide-field">
+            <label class="visually-hidden" for="explorer-sort">Sort models</label>
+            <select id="explorer-sort">
+              <option value="short-asc">Sort: Short query</option>
+              <option value="long-asc">Sort: Long query</option>
+              <option value="provider">Sort: By provider</option>
+              <option value="name-asc">Sort: Name A–Z</option>
+            </select>
+          </div>
+        </div>
+
+        <p class="explorer-caveat">Every figure here is an estimate from published research, shown as a range and
+          probably an overestimate: no 2026 model has published its own measurements, so each is priced from 2025 models
+          on 2025 hardware, by <strong>tier</strong> for a closed model and by <strong>active parameters</strong> for open
+          weights. Each model’s bar is its <span id="explorer-scale-query">short-query</span> range on one shared log scale (<span id="explorer-scale">0.01&nbsp;Wh to 10&nbsp;kWh</span>,
+          a mark per ×10), wide enough for every model, so where it sits and how wide it is compare at a glance.</p>
+
+        <div class="explorer-status-row">
+          <span class="mono-label" id="explorer-count"></span>
+          <span class="explorer-sorted" id="explorer-sorted"></span>
+        </div>
+
+        <div class="explorer-grid" id="explorer-grid"></div>
+        <p class="explorer-note hidden" id="explorer-no-match">No models match those filters.</p>
+        <button type="button" class="btn btn-secondary explorer-more-btn hidden" id="explorer-more-btn" aria-controls="explorer-grid" aria-expanded="false">Show all models</button>
+      </div>
+    </section>
+
+    <!-- ============================ 7. Teams & Personal History ============================ -->
+    <section class="section section-alt" id="teams" data-needs-engine aria-labelledby="teams-title">
+      <div class="section-inner">
+        <header class="section-head">
+          <div class="section-head-top">
+            <span class="section-num">06</span>
             <h2 id="teams-title">Team &amp; Personal <span class="ca-accent">Rollup</span></h2>
           </div>
-          <p class="section-sub">Drop in 1+ <strong>Team file</strong> summaries (or your own extension JSON export) to view totals, trends, a recap PNG, and a sustainability-report CSV — 100% in your browser.</p>
+          <p class="section-sub">A <strong>team file</strong> is a totals-only summary each person exports from the browser extension: queries and footprint per day, with no prompt text and no URLs. Drop in several (or your own history export) for your team’s totals, a recap PNG and a report CSV, all worked out in your browser.</p>
         </header>
 
         <div class="card team-dropzone" id="team-dropzone">
@@ -585,6 +767,7 @@
             <button type="button" class="btn btn-primary" id="team-drop-btn">
               <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg> Choose JSON files
             </button>
+            <button type="button" class="btn btn-secondary" id="team-sample-btn">Try with sample team data</button>
             <button type="button" class="btn btn-secondary hidden" id="team-export-csv-btn">
               <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> Export report CSV
             </button>
@@ -594,9 +777,11 @@
           </div>
         </div>
 
-        <p class="explorer-note" id="team-empty">No files loaded yet. In the browser extension, open the <strong>Impact</strong> tab and click <strong>Team file</strong>.</p>
+        <p class="explorer-note" id="team-empty">No files loaded yet. Each person makes theirs in the browser extension: <strong>Impact</strong> tab, then <strong>Team file</strong> (<a href="#get-it">get the extension</a>). Or try the sample data to see what the dashboard shows.</p>
 
         <div class="team-dashboard hidden" id="team-dashboard">
+          <p class="team-sample-note hidden" id="team-sample-note"><span class="mono-label">Sample data</span>
+            <span>Six made-up contributors, built on this page from the catalog’s estimates. Load your team’s files to replace them.</span></p>
           <p class="card-soft team-summary-banner" id="team-summary-text"></p>
 
           <div class="metric-cards team-stat-cards">
@@ -645,7 +830,7 @@
           <div class="card team-contributors-card">
             <h3>Contributor privacy boundary</h3>
             <p class="explorer-note" id="team-contributors-note"></p>
-            <div class="table-scroll hidden" id="team-contributors-wrap">
+            <div class="table-scroll hidden" id="team-contributors-wrap" tabindex="0" role="region" aria-label="Contributors">
               <table class="compare-table">
                 <thead>
                   <tr>
@@ -665,111 +850,125 @@
       </div>
     </section>
 
-    <!-- ============================ 7. Methodology ============================ -->
-    <section class="section section-alt" id="methodology" aria-labelledby="methodology-title">
+    <!-- ============================ 8. Methodology ============================ -->
+    <section class="section" id="methodology" aria-labelledby="methodology-title">
       <div class="section-inner methodology">
         <header class="section-head">
           <div class="section-head-top">
-            <span class="section-num">06</span>
+            <span class="section-num">07</span>
             <h2 id="methodology-title">Transparent <span class="ca-accent">Methodology</span></h2>
           </div>
           <p class="section-sub">Every formula, every uncertainty range, and every published source behind the numbers.</p>
         </header>
 
         <div class="method-grid">
-          <article class="card method-card">
-            <h3><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg> Energy</h3>
-            <p class="formula" aria-label="Energy formula">E = E<sub>fixed</sub> + e<sub>in</sub>·T<sub>in</sub> + e<sub>out</sub>·T<sub>out</sub></p>
-            <p>Measured reference models (short / medium / long benchmarks, Jegham et&nbsp;al. 2025) are fitted to a
-              per-token linear model. No 2026 model has such benchmarks, so each is <strong>estimated as a range</strong>:
-              closed models from the spread of measured models in their tier, open weights from their active parameters
-              and weight precision. Thinking adds <strong>hidden tokens</strong> at decode cost — for thinking models the
-              largest and least certain part. For the visible answer, <strong>output tokens dominate</strong>: halving the
-              requested length roughly halves it.</p>
-          </article>
-          <article class="card method-card">
-            <h3><svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg> Water</h3>
-            <p class="formula" aria-label="Water formula">W = (E / PUE)·WUE<sub>site</sub> + E·WUE<sub>source</sub></p>
-            <p>On-site cooling water applies to IT energy; off-site water is evaporated generating the electricity itself —
-              and often exceeds the cooling share. We include <strong>both</strong>, as OpenAI’s December 2026 report does;
-              earlier provider disclosures counted only on-site water.</p>
-          </article>
-          <article class="card method-card">
-            <h3><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg> Carbon</h3>
-            <p class="formula" aria-label="Carbon formula">C = E · CIF · 1.15</p>
-            <p>Energy multiplied by grid carbon intensity (selected region or provider default), with a
-              <strong>15% embodied uplift</strong> amortizing chip fabrication and data-center construction — matching
-              Google’s 2025 Gemini disclosure and Mistral’s ISO LCA. For OpenAI models, the grid intensity, PUE and water
-              factors are the ones OpenAI measured for its own fleet.</p>
-          </article>
+          <details class="card method-card method-fold" data-phone-fold open>
+            <summary class="method-summary"><h3><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg> Energy</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+            <div class="method-body">
+              <p class="formula" aria-label="Energy formula">E = E<sub>fixed</sub> + e<sub>in</sub>·T<sub>in</sub> + e<sub>out</sub>·T<sub>out</sub></p>
+              <p>Measured reference models (short / medium / long benchmarks, Jegham et&nbsp;al. 2025) are fitted to a
+                per-token linear model. No 2026 model has such benchmarks, so each is <strong>estimated as a range</strong>:
+                closed models from the spread of measured models in their tier, open weights from their active parameters
+                and weight precision. Thinking adds <strong>hidden tokens</strong> at decode cost — for thinking models the
+                largest and least certain part. For the visible answer, <strong>output tokens dominate</strong>: halving the
+                requested length roughly halves it.</p>
+            </div>
+          </details>
+          <details class="card method-card method-fold" data-phone-fold open>
+            <summary class="method-summary"><h3><svg class="icon" aria-hidden="true"><use href="#i-drop"/></svg> Water</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+            <div class="method-body">
+              <p class="formula" aria-label="Water formula">W = (E / PUE)·WUE<sub>site</sub> + E·WUE<sub>source</sub></p>
+              <p>On-site cooling water applies to IT energy; off-site water is evaporated generating the electricity itself —
+                and often exceeds the cooling share. We include <strong>both</strong>, as OpenAI’s December 2026 report does;
+                earlier provider disclosures counted only on-site water.</p>
+            </div>
+          </details>
+          <details class="card method-card method-fold" data-phone-fold open>
+            <summary class="method-summary"><h3><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg> Carbon</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+            <div class="method-body">
+              <p class="formula" aria-label="Carbon formula">C = E · CIF · 1.15</p>
+              <p>Energy multiplied by grid carbon intensity (selected region or provider default), with a
+                <strong>15% embodied uplift</strong> amortizing chip fabrication and data-center construction — matching
+                Google’s 2025 Gemini disclosure and Mistral’s ISO LCA. For OpenAI models, the grid intensity, PUE and water
+                factors are the ones OpenAI measured for its own fleet.</p>
+            </div>
+          </details>
         </div>
 
-        <div class="card method-card">
-          <h3>EU-style Eco-grades</h3>
-          <p>Bands on per-query energy, anchored so a median assistant query as the providers measure it (Google
-            0.24&nbsp;Wh in 2025; OpenAI 0.33&nbsp;Wh in July 2026) lands in Grade A:</p>
-          <div class="table-scroll" tabindex="0" role="region" aria-label="Eco-grade bands">
-            <table class="grade-table">
-              <caption class="visually-hidden">Eco-grade bands by per-query energy</caption>
-              <thead><tr><th scope="col">Grade</th><th scope="col">Per-query energy</th><th scope="col">Everyday scale</th></tr></thead>
-              <tbody>
-                <tr><td><span class="grade-pill" data-grade="A">A</span></td><td>≤ 0.4 Wh</td><td>seconds of an LED bulb</td></tr>
-                <tr><td><span class="grade-pill" data-grade="B">B</span></td><td>≤ 1.2 Wh</td><td>a few % of a phone charge</td></tr>
-                <tr><td><span class="grade-pill" data-grade="C">C</span></td><td>≤ 3.5 Wh</td><td>minutes of video streaming</td></tr>
-                <tr><td><span class="grade-pill" data-grade="D">D</span></td><td>≤ 10 Wh</td><td>over half a phone charge</td></tr>
-                <tr><td><span class="grade-pill" data-grade="E">E</span></td><td>&gt; 10 Wh</td><td>phone charges to kettle boils</td></tr>
-              </tbody>
-            </table>
+        <details class="card method-card method-fold" data-phone-fold open>
+          <summary class="method-summary"><h3>EU-style Eco-grades</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="method-body">
+            <p>Bands on per-query energy, anchored so a median assistant query as the providers measure it (Google
+              0.24&nbsp;Wh in 2025; OpenAI 0.33&nbsp;Wh in July 2026) lands in Grade A:</p>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="Eco-grade bands">
+              <table class="grade-table">
+                <caption class="visually-hidden">Eco-grade bands by per-query energy</caption>
+                <thead><tr><th scope="col">Grade</th><th scope="col">Per-query energy</th><th scope="col">Everyday scale (a 10&nbsp;W LED bulb)</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="grade-pill" data-grade="A">A</span></td><td>≤ 0.4 Wh</td><td>up to 2.4 minutes of an LED bulb</td></tr>
+                  <tr><td><span class="grade-pill" data-grade="B">B</span></td><td>≤ 1.2 Wh</td><td>up to 7 minutes of an LED bulb</td></tr>
+                  <tr><td><span class="grade-pill" data-grade="C">C</span></td><td>≤ 3.5 Wh</td><td>up to 21 minutes of an LED bulb</td></tr>
+                  <tr><td><span class="grade-pill" data-grade="D">D</span></td><td>≤ 10 Wh</td><td>up to an hour of an LED bulb</td></tr>
+                  <tr><td><span class="grade-pill" data-grade="E">E</span></td><td>&gt; 10 Wh</td><td>more than an hour of an LED bulb</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+        </details>
 
-        <div class="card method-card method-limits">
-          <h3><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg> Known limitations</h3>
-          <p>Per-query AI footprints carry genuine uncertainty: providers measure their whole fleet, not one model or one
-            prompt; hardware and batching vary; and reasoning-mode budgets span wide bands. We report explicit ranges, widen
-            them when extrapolating, and label every model’s provenance. One known bias: for thinking models our ranges sit
-            above what OpenAI measured — an always-thinking model answering a short question is estimated above the
-            2.7&nbsp;Wh that 9 in 10 of OpenAI’s real queries stayed under. We are measuring hidden reasoning tokens to fix
-            that. Treat these numbers as honest order-of-magnitude guidance.</p>
-        </div>
-
-        <div class="card method-card">
-          <h3>What the providers measured</h3>
-          <p>Per-query figures from the providers’ own fleets. They mix every model and query size a provider served, so we
-            show them <strong>beside</strong> each estimate instead of folding them into it.</p>
-          <div class="table-scroll" tabindex="0" role="region" aria-label="What the providers measured">
-            <table class="grade-table measured-table">
-              <caption class="visually-hidden">Per-query energy, water and carbon measured by AI providers</caption>
-              <thead><tr><th scope="col">Source</th><th scope="col">Energy</th><th scope="col">Water</th><th scope="col">Carbon</th></tr></thead>
-              <tbody>
-                <tr><th scope="row">OpenAI, ChatGPT &amp; Codex<br><span class="table-note">July 2026, measured</span></th>
-                  <td>median 0.33&nbsp;Wh<br>90th pct 2.7&nbsp;Wh · mean 2.9&nbsp;Wh</td>
-                  <td>on-site median 0.002&nbsp;mL, mean 0.97&nbsp;mL<br>grid (U.S.) median 0.91&nbsp;mL, mean 11&nbsp;mL</td>
-                  <td>median 0.15&nbsp;g, mean 1.5&nbsp;g<br><span class="table-note">U.S., location-based</span></td></tr>
-                <tr><th scope="row">Google, Gemini Apps<br><span class="table-note">2025, measured</span></th>
-                  <td>median 0.24&nbsp;Wh</td><td>on-site median 0.26&nbsp;mL</td><td>median 0.03&nbsp;g<br><span class="table-note">market-based</span></td></tr>
-                <tr><th scope="row">Microsoft (Oviedo et&nbsp;al., Joule)<br><span class="table-note">2026, modelled</span></th>
-                  <td>median 0.31&nbsp;Wh<br>extremely long reasoning 3.91&nbsp;Wh</td><td>—</td><td>—</td></tr>
-              </tbody>
-            </table>
+        <details class="card method-card method-fold method-limits" data-phone-fold open>
+          <summary class="method-summary"><h3><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg> Known limitations</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="method-body">
+            <p>Per-query AI footprints carry genuine uncertainty: providers measure their whole fleet, not one model or one
+              prompt; hardware and batching vary; and reasoning-mode budgets span wide bands. We report explicit ranges, widen
+              them when extrapolating, and label every model’s provenance. One known bias: for thinking models our ranges sit
+              above what OpenAI measured — an always-thinking model answering a short question is estimated above the
+              2.7&nbsp;Wh that 9 in 10 of OpenAI’s real queries stayed under. We are measuring hidden reasoning tokens to fix
+              that. Treat these numbers as honest order-of-magnitude guidance.</p>
           </div>
-          <p class="table-note">Microsoft’s figures as quoted in OpenAI’s report. None of these includes training: for one
-            recent flagship model OpenAI puts pretraining at 2.43&nbsp;Wh per query so far, and advises against adding it.</p>
-        </div>
+        </details>
 
-        <div class="card method-card">
-          <h3>Primary sources</h3>
-          <ul class="sources-list">
-            <li><a href="https://cdn.openai.com/pdf/inference-energy-and-water-use.pdf" target="_blank" rel="noopener">OpenAI 2026 — Inference Water and Energy Use (July 2026 ChatGPT &amp; Codex: 0.33&nbsp;Wh median, 2.9&nbsp;Wh mean)</a></li>
-            <li><a href="https://arxiv.org/abs/2505.09598" target="_blank" rel="noopener">Jegham et&nbsp;al. 2025 (v6) — How Hungry is AI? Benchmarking Energy, Water, and Carbon Footprint of LLM Inference</a></li>
-            <li><a href="https://arxiv.org/abs/2508.15734" target="_blank" rel="noopener">Google 2025 — Measuring the environmental impact of delivering AI at Google (0.24&nbsp;Wh median Gemini prompt)</a></li>
-            <li><a href="https://mistral.ai/news/our-contribution-to-a-global-environmental-standard-for-ai" target="_blank" rel="noopener">Mistral AI 2025 — Lifecycle analysis of Mistral Large 2 (ISO 14040/44)</a></li>
-            <li><a href="https://epoch.ai/gradient-updates/how-much-energy-does-chatgpt-use" target="_blank" rel="noopener">Epoch AI 2025 — How much energy does ChatGPT use?</a></li>
-            <li><a href="https://arxiv.org/abs/2509.20241" target="_blank" rel="noopener">Oviedo et&nbsp;al. (Microsoft) / Joule 2026 — Energy Use of AI Inference (0.31&nbsp;Wh modelled median in the published version; the preprint said 0.34&nbsp;Wh)</a></li>
-            <li><a href="https://arxiv.org/abs/2503.10666" target="_blank" rel="noopener">Adamska et&nbsp;al. 2025 — Green Prompting (response length is the dominant energy driver)</a></li>
-          </ul>
-          <p class="method-docs-link">Full mathematical write-up: <a href="https://github.com/moseskolleh/promptcoach/blob/main/docs/METHODOLOGY.md" target="_blank" rel="noopener">docs/METHODOLOGY.md on GitHub</a>.</p>
-        </div>
+        <details class="card method-card method-fold" data-phone-fold open>
+          <summary class="method-summary"><h3>What the providers measured</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="method-body">
+            <p>Per-query figures from the providers’ own fleets. They mix every model and query size a provider served, so we
+              show them <strong>beside</strong> each estimate instead of folding them into it.</p>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="What the providers measured">
+              <table class="grade-table measured-table">
+                <caption class="visually-hidden">Per-query energy, water and carbon measured by AI providers</caption>
+                <thead><tr><th scope="col">Source</th><th scope="col">Energy</th><th scope="col">Water</th><th scope="col">Carbon</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">OpenAI, ChatGPT &amp; Codex<br><span class="table-note">July 2026, measured</span></th>
+                    <td>median 0.33&nbsp;Wh<br>90th pct 2.7&nbsp;Wh · mean 2.9&nbsp;Wh</td>
+                    <td>on-site median 0.002&nbsp;mL, mean 0.97&nbsp;mL<br>grid (U.S.) median 0.91&nbsp;mL, mean 11&nbsp;mL</td>
+                    <td>median 0.15&nbsp;g, mean 1.5&nbsp;g<br><span class="table-note">U.S., location-based</span></td></tr>
+                  <tr><th scope="row">Google, Gemini Apps<br><span class="table-note">2025, measured</span></th>
+                    <td>median 0.24&nbsp;Wh</td><td>on-site median 0.26&nbsp;mL</td><td>median 0.03&nbsp;g<br><span class="table-note">market-based</span></td></tr>
+                  <tr><th scope="row">Microsoft (Oviedo et&nbsp;al., Joule)<br><span class="table-note">2026, modelled</span></th>
+                    <td>median 0.31&nbsp;Wh<br>extremely long reasoning 3.91&nbsp;Wh</td><td>—</td><td>—</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="table-note">Microsoft’s figures as quoted in OpenAI’s report. None of these includes training: for one
+              recent flagship model OpenAI puts pretraining at 2.43&nbsp;Wh per query so far, and advises against adding it.</p>
+          </div>
+        </details>
+
+        <details class="card method-card method-fold" data-phone-fold open>
+          <summary class="method-summary"><h3>Primary sources</h3><svg class="icon method-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="method-body">
+            <ul class="sources-list">
+              <li><a href="https://cdn.openai.com/pdf/inference-energy-and-water-use.pdf" target="_blank" rel="noopener">OpenAI 2026 — Inference Water and Energy Use (July 2026 ChatGPT &amp; Codex: 0.33&nbsp;Wh median, 2.9&nbsp;Wh mean)</a></li>
+              <li><a href="https://arxiv.org/abs/2505.09598" target="_blank" rel="noopener">Jegham et&nbsp;al. 2025 (v6) — How Hungry is AI? Benchmarking Energy, Water, and Carbon Footprint of LLM Inference</a></li>
+              <li><a href="https://arxiv.org/abs/2508.15734" target="_blank" rel="noopener">Google 2025 — Measuring the environmental impact of delivering AI at Google (0.24&nbsp;Wh median Gemini prompt)</a></li>
+              <li><a href="https://mistral.ai/news/our-contribution-to-a-global-environmental-standard-for-ai" target="_blank" rel="noopener">Mistral AI 2025 — Lifecycle analysis of Mistral Large 2 (ISO 14040/44)</a></li>
+              <li><a href="https://epoch.ai/gradient-updates/how-much-energy-does-chatgpt-use" target="_blank" rel="noopener">Epoch AI 2025 — How much energy does ChatGPT use?</a></li>
+              <li><a href="https://arxiv.org/abs/2509.20241" target="_blank" rel="noopener">Oviedo et&nbsp;al. (Microsoft) / Joule 2026 — Energy Use of AI Inference (0.31&nbsp;Wh modelled median in the published version; the preprint said 0.34&nbsp;Wh)</a></li>
+              <li><a href="https://arxiv.org/abs/2503.10666" target="_blank" rel="noopener">Adamska et&nbsp;al. 2025 — Green Prompting (response length is the dominant energy driver)</a></li>
+            </ul>
+            <p class="method-docs-link">Full mathematical write-up: <a href="https://github.com/moseskolleh/promptcoach/blob/main/docs/METHODOLOGY.md" target="_blank" rel="noopener">docs/METHODOLOGY.md on GitHub</a>.</p>
+          </div>
+        </details>
       </div>
     </section>
   </main>
@@ -791,8 +990,10 @@
   </footer>
 
   <!-- ============================ Save modal ============================ -->
-  <div class="modal-backdrop hidden" id="save-modal" role="dialog" aria-modal="true" aria-labelledby="save-modal-title">
-    <div class="modal-card">
+  <!-- A native modal dialog: showModal() makes the page behind it inert,
+       Escape closes it, and focus goes back to the Save button. -->
+  <dialog class="modal-dialog" id="save-modal" aria-labelledby="save-modal-title">
+    <form class="modal-card" id="save-modal-form" method="dialog">
       <h3 id="save-modal-title">Save to library</h3>
       <div class="field">
         <label for="save-title-input">Title</label>
@@ -800,24 +1001,21 @@
       </div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="save-modal-cancel">Cancel</button>
-        <button type="button" class="btn btn-primary" id="save-modal-confirm">Save</button>
+        <button type="submit" class="btn btn-primary" id="save-modal-confirm">Save</button>
       </div>
-    </div>
-  </div>
+    </form>
+  </dialog>
 
   <!-- Sticky mini grade — follows you while scrolling with an active analysis -->
   <button type="button" class="sticky-pill hidden" id="sticky-pill">
     <span class="visually-hidden">Jump to your prompt's footprint: grade </span>
     <span class="sticky-grade" id="sticky-grade" data-grade="A">A</span>
     <span class="sticky-text" id="sticky-text"></span>
+    <svg class="icon sticky-go" aria-hidden="true"><use href="#i-chevron"/></svg>
   </button>
 
   <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <!-- The core bundle: engine, data and precomputed coefficients, so the page
-       needs no fetch and works from file:// (PLAN.md Step 13) -->
-  <script src="vendor/core.bundle.js"></script>
-  <script src="app.js"></script>
 </body>
 </html>

@@ -352,8 +352,8 @@ What the engine shows today, for model shapes like the 2026 roster
 The reference set measured 2025 hardware: H100s at EcoLogits' batch size.
 2026 serving runs on newer accelerators and, for many models, at FP8 or
 FP4. **Estimates for 2026 models therefore probably err high.** That is
-the chosen direction of error, and the UI says "likely high" (PLAN.md
-Step 8).
+the chosen direction of error, and the UI says "Probably an overestimate"
+(PLAN.md Step 8).
 
 Three known ways an estimate can still run *low*:
 - **Multi-agent modes.** Grok Heavy and Muse Spark Contemplating run
@@ -497,10 +497,10 @@ figure and grade. A model nobody has measured shows:
 | Energy figure | the range, "0.252–12.6 Wh" | "about" the point, with the range beside it | "≥ 8.93 Wh" |
 | Everyday units | "1.5–75.5 minutes of an LED bulb" | "about 2.7 seconds of a microwave" | "at least 6.9 minutes of video streaming" |
 | Grade | "A–E", coloured from A to E | one letter, or "A–B" when the range crosses a band | "≥ D" |
-| Method chip | *estimated · tier* or *estimated · from parameters* | same | same |
-| Note | *likely high* | *likely high* | *likely high* |
+| Method chip | *Estimate · from similar models* (tier) or *Estimate · from model size* (active parameters) | same | same |
+| Note | *Probably an overestimate* | *Probably an overestimate* | *Probably an overestimate* |
 
-- **"Likely high"** is on every estimate. It is the direction of error
+- **"Probably an overestimate"** is on every estimate. It is the direction of error
   chosen in §2.5.4: the estimates are built from 2025 models on 2025
   hardware.
 - **One unit where one fits.** A range is written in a single everyday

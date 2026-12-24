@@ -177,42 +177,46 @@ test('Step 27: rightSizeSuggestion is silent on code/debug/agentic/image and mat
     assert.strictEqual(res, null, `${skipTask} must stay silent`);
   }
 
-  // Summarization on an always-thinking frontier model -> recommends a Small model with verified savingClaim.
-  const sumRec = core.rightSizeSuggestion({
-    engine,
-    modelId: 'claude-opus-5-5',
-    inTokens: 120,
-    outTokens: 180,
-    taskTypeRaw: 'TEXT_SUMMARIZATION'
-  });
+  // At its default effort an always-thinking frontier model is first offered
+  // its lowest effort, as the coach's effort tip offers it.
+  const sumCtx = { engine, modelId: 'claude-opus-5-5', inTokens: 120, outTokens: 180, taskTypeRaw: 'TEXT_SUMMARIZATION' };
+  const atDefault = core.rightSizeSuggestion(sumCtx);
+  assert.ok(atDefault && atDefault.kind === 'effort' && atDefault.targetEffort === 'low', 'expected an effort suggestion first');
+  assert.strictEqual(atDefault.headline, core.effortSuggestion(engine, sumCtx).sentence);
+
+  // Already at its lowest effort, summarization -> recommends a Small model with verified savingClaim.
+  const sumRec = core.rightSizeSuggestion({ ...sumCtx, effort: 'low' });
   assert.ok(sumRec && sumRec.kind === 'model', 'expected model right-size suggestion');
-  const currentImp = engine.estimateImpact({ modelId: 'claude-opus-5-5', inputTokens: 120, outputTokens: 180 });
-  const suggestedImp = engine.estimateImpact({ modelId: sumRec.model.id, inputTokens: 120, outputTokens: 180 });
+  const currentImp = engine.estimateImpact({ modelId: 'claude-opus-5-5', inputTokens: 120, outputTokens: 180, options: { reasoningEffort: 'low' } });
+  const suggestedImp = engine.estimateImpact({ modelId: sumRec.model.id, inputTokens: 120, outputTokens: 180, options: { reasoningEffort: 'low' } });
   const directClaim = core.savingClaim(suggestedImp, currentImp);
   assert.deepStrictEqual(sumRec.claim, directClaim);
   if (directClaim.claim !== 'percent') {
     assert.ok(!/\d+%/.test(sumRec.headline), 'overlapping ranges must never claim a percentage');
   }
 
-  // Short query with thinking switched on at high effort -> suggests the
-  // model's own no-thinking mode, by its provider's name for it.
-  const effortRec = core.rightSizeSuggestion({
-    engine,
-    modelId: 'gpt-6-luna',
-    inTokens: 25,
-    outTokens: 80,
-    effort: 'high',
-    thinkingOn: true,
-    taskTypeRaw: 'GENERAL'
-  });
+  // Thinking switched on at high effort -> suggests the model's own
+  // no-thinking mode, by its provider's name for it, worded on the top of
+  // the range: the same rule and words as the coach's effort tip.
+  const luna = { engine, modelId: 'gpt-6-luna', inTokens: 25, outTokens: 80, effort: 'high', thinkingOn: true, taskTypeRaw: 'GENERAL' };
+  const effortRec = core.rightSizeSuggestion(luna);
   assert.ok(effortRec && effortRec.kind === 'effort');
   assert.strictEqual(effortRec.targetEffort, 'none');
   assert.strictEqual(effortRec.targetLabel, 'Instant');
-  assert.match(effortRec.headline, /^Instant \(no thinking\) uses at least \d+% less energy on this short query\.$/);
-  // Without a thinking signal the ranges overlap: "probably less" is not offered.
-  assert.strictEqual(core.rightSizeSuggestion({ engine, modelId: 'gpt-6-luna', inTokens: 25, outTokens: 80, effort: 'high', taskTypeRaw: 'GENERAL' }), null);
-  // "Short" is the whole query: a one-line request for a long answer is not.
-  assert.strictEqual(core.rightSizeSuggestion({ engine, modelId: 'gpt-6-luna', inTokens: 25, outTokens: 2600, effort: 'high', thinkingOn: true, taskTypeRaw: 'GENERAL' }), null);
+  assert.strictEqual(effortRec.actionLabel, 'Use Instant');
+  assert.match(effortRec.headline, /^Instant \(no thinking\) caps this at [\d.]+ Wh instead of [\d.]+ Wh\.$/);
+  const top = (opts) => core.describeImpact(engine.estimateImpact(core.impactRequest(opts))).highWh;
+  assert.strictEqual(effortRec.headline,
+    `Instant (no thinking) caps this at ${core.formatWh(top({ ...luna, effort: 'none', thinkingOn: false }))} instead of ${core.formatWh(top(luna))}.`);
+  // Ranges that overlap still have tops: with no thinking signal, and for a
+  // long answer, the top still falls, so the banner says so.
+  for (const ctx of [{ ...luna, thinkingOn: undefined }, { ...luna, outTokens: 2600 }]) {
+    const rec = core.rightSizeSuggestion(ctx);
+    assert.ok(rec && rec.kind === 'effort' && rec.targetEffort === 'none', JSON.stringify({ effort: ctx.effort, out: ctx.outTokens }));
+  }
+  // Already without thinking: nothing lower to offer.
+  const none = core.rightSizeSuggestion({ ...luna, effort: 'none', thinkingOn: false });
+  assert.ok(!none || none.kind !== 'effort');
 });
 
 // ---------------------------------------------------------------------------
@@ -401,4 +405,24 @@ test('Steps 41 & 42: buildTeamFile strips all text/URLs/sub-day timestamps, veri
   const csv = core.teamReportToCsv(merged20);
   assert.match(csv, /summary,20 contributor\(s\),40,/);
   assert.match(csv, /family,google,20,/);
+});
+
+test('familyName: every family a team file can group by has a display name', () => {
+  const { engine } = core.createBundledEngine ? core.createBundledEngine() : { engine: null };
+  const ids = engine
+    ? engine.listModels({ includeReference: true }).map((m) => m.id)
+    : JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'data', 'models.json'), 'utf8')).models.map((m) => m.model_id);
+  const rows = ids.map((modelId, i) => ({ ts: Date.UTC(2026, 10, 1 + (i % 20), 12), modelId, energyWh: 0.3, waterMl: 0.7, carbonG: 0.1, grade: 'A' }));
+  for (const host of ['copilot.microsoft.com', 'chatgpt.com', 'example.com']) {
+    rows.push({ ts: Date.UTC(2026, 10, 2, 12), host, modelId: 'unknown-model', energyWh: 0.3, waterMl: 0.7, carbonG: 0.1, grade: 'A' });
+  }
+  const file = core.buildTeamFile(rows, { exportedDate: '2026-11-30' });
+  const keys = Object.keys(file.byFamily);
+  assert.ok(keys.length >= 8, keys.join(','));
+  for (const key of keys) {
+    assert.ok(Object.prototype.hasOwnProperty.call(core.FAMILY_NAMES, key), `no display name for family "${key}"`);
+  }
+  assert.strictEqual(core.familyName('openai'), 'OpenAI');
+  assert.strictEqual(core.familyName('zai'), 'Z.ai');
+  assert.strictEqual(core.familyName('something-new'), 'something-new');
 });

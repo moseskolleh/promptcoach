@@ -1,7 +1,7 @@
 {
   "name": "EcoPrompt Coach",
   "short_name": "EcoPrompt",
-  "description": "Know what your AI queries really cost the planet — energy, water, and carbon estimates built on peer-reviewed research, 100% local and offline.",
+  "description": "See the energy, water and carbon behind every AI prompt — estimates from published research, worked out on your device and offline.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -10,9 +10,27 @@
   "icons": [
     {
       "src": "favicon.svg",
-      "sizes": "192x192 512x512 any",
+      "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "share_target": {

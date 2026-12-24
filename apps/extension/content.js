@@ -282,6 +282,16 @@
   }
 
   /**
+   * The saved effort setting as a model takes it (core effortFor): the
+   * level where the model offers it, else its own default, as the popup
+   * prices it. An effort read off the page is used as read instead.
+   */
+  function settingEffort(modelId) {
+    const model = engine && modelId ? engine.getModel(modelId) : null;
+    return (model && Core.effortFor(model, settings.reasoningEffort)) || undefined;
+  }
+
+  /**
    * What a send is priced from: the history row keeps these, never the
    * text, so it can be re-scored later (PLAN.md Step 11).
    */
@@ -298,8 +308,9 @@
     lastCalibrationLabel = outEst && outEst.calibrated ? outEst.calibrated.label : null;
     const flags = {
       multiAgent: detectedMultiAgent,
-      // A thinking mode read off the page means thinking is on.
-      thinkingOn: !!detectedEffort && detectedEffort !== 'none'
+      // A thinking mode read off the page means thinking is on; none read
+      // leaves it unknown (the model's default state).
+      thinkingOn: detectedEffort ? detectedEffort !== 'none' : undefined
     };
     if (detectedFloorOnly) flags.floorOnly = true;
     if (outEst && outEst.uncalibrated) flags.outTokensRawEst = outEst.uncalibrated;
@@ -309,7 +320,7 @@
       modelSource,
       // An effort read off the page beats the saved setting; neither means
       // the model's own default.
-      effort: detectedEffort || settings.reasoningEffort || undefined,
+      effort: detectedEffort || settingEffort(modelId),
       taskType: analysis.taskTypeRaw,
       inTokens: analysis.tokens + attachTokens,
       outTokensEst: outEst.estimated,
@@ -809,11 +820,21 @@
     const desc = Core.describeImpact(lastImpact);
     const grade = document.createElement('span');
     grade.className = 'epc-card-grade';
-    grade.textContent = desc.gradeText;
-    grade.dataset.grade = desc.gradeLow || '';
-    grade.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow || '';
-    if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) grade.dataset.span = 'true';
-    grade.title = desc.gradeLabel;
+    if (lastInstant) {
+      // Answered on this device: the grade is 0 Wh's; the model's estimate
+      // folds under "If you asked … instead" below.
+      const zero = engine.gradeFor(0).grade;
+      grade.textContent = zero;
+      grade.dataset.grade = zero;
+      grade.dataset.gradeHigh = zero;
+      grade.title = `Eco-grade ${zero}: 0 Wh, answered on this device`;
+    } else {
+      grade.textContent = desc.gradeText;
+      grade.dataset.grade = desc.gradeLow || '';
+      grade.dataset.gradeHigh = desc.gradeHigh || desc.gradeLow || '';
+      if (desc.gradeHigh && desc.gradeHigh !== desc.gradeLow) grade.dataset.span = 'true';
+      grade.title = desc.gradeLabel;
+    }
     const title = document.createElement('span');
     title.className = 'epc-card-title';
     const effortNote = detectedEffort
@@ -832,7 +853,7 @@
       card.appendChild(renderInstantBlock(lastInstant));
     }
 
-    if (desc.estimated) {
+    if (desc.estimated && !lastInstant) {
       const est = document.createElement('p');
       est.className = 'epc-card-est';
       est.textContent = desc.chipText;
@@ -882,7 +903,20 @@
       metricRow('Water', c.water.primary, c.water.secondary),
       metricRow('Carbon', c.carbon.primary, c.carbon.secondary)
     );
-    card.appendChild(metricsWrap);
+    if (lastInstant) {
+      // What sending it anyway would cost, folded: one line, as on the web.
+      const ask = document.createElement('details');
+      ask.className = 'epc-ask';
+      const summary = document.createElement('summary');
+      const figure = !desc.estimated
+        ? desc.whText
+        : desc.floor ? `at least ${Core.formatWh(desc.lowWh)}` : `${desc.likelyText} (${desc.rangeText})`;
+      summary.textContent = `If you asked ${lastImpact.model.name} instead: ${figure}`;
+      ask.append(summary, metricsWrap);
+      card.appendChild(ask);
+    } else {
+      card.appendChild(metricsWrap);
+    }
 
     if (lastTurnEstimate && conversationState.turns >= 1) {
       const turnDesc = Core.describeConversationTurn(lastTurnEstimate);
@@ -896,16 +930,30 @@
       outTokens: lastInputs ? lastInputs.outTokensEst : lastAnalysis.outputEstimate.estimated,
       taskTypeRaw: lastAnalysis.taskTypeRaw,
       taskMultiplier: lastAnalysis.energyMultiplier,
-      effort: detectedEffort || settings.reasoningEffort || undefined,
-      thinkingOn: !!detectedEffort && detectedEffort !== 'none',
+      effort: detectedEffort || settingEffort(modelId),
+      thinkingOn: detectedEffort ? detectedEffort !== 'none' : undefined,
       multiAgent: detectedMultiAgent,
       floorOnly: detectedFloorOnly,
       region: settings.regionKey,
-      embodied: settings.includeEmbodied !== false
+      embodied: settings.includeEmbodied !== false,
+      // Answered on this device, or a job for another app: no advice on
+      // which model to ask or how hard it should think.
+      noModel: Core.needsNoModel(lastAnalysis)
     };
 
+    // The three largest savings, then any other one-click rewrite in a
+    // compact row: the pill's job is fixes you can apply here, and a small
+    // one (trimming courtesy phrases) shouldn't vanish behind advice like
+    // lowering the effort, which only the site's own picker can change.
+    const rows = Core.coachTips(lastAnalysis, tipCtx, getDraftText(inputEl));
+    const top = rows.slice(0, 3);
+    const extraFixes = rows.slice(3).filter((r) => r.action && r.action.kind === 'text');
+    const shownRows = [...top, ...extraFixes];
+
+    // The right-size banner only when no tip shown says the same thing (the
+    // web coach's rule): an effort tip ends with the banner's own sentence.
     const rightSize = Core.rightSizeSuggestion ? Core.rightSizeSuggestion(tipCtx) : null;
-    if (rightSize) {
+    if (rightSize && !shownRows.some((r) => r.tip.kind === rightSize.kind)) {
       const rs = document.createElement('p');
       rs.className = 'epc-rightsize';
       rs.textContent = `⚖️ ${rightSize.headline}`;
@@ -923,11 +971,12 @@
     }
 
     // The three largest savings on this prompt (core coachTips), as the
-    // popup and the web coach rank them.
-    for (const row of Core.coachTips(lastAnalysis, tipCtx, getDraftText(inputEl)).slice(0, 3)) {
+    // popup and the web coach rank them, then the extra one-click fixes.
+    for (const row of shownRows) {
       const tip = row.tip;
+      const compact = !top.includes(row);
       const tipEl = document.createElement('div');
-      tipEl.className = 'epc-tip';
+      tipEl.className = compact ? 'epc-tip epc-tip-compact' : 'epc-tip';
       tipEl.setAttribute('data-priority', row.priority);
       const t = document.createElement('span');
       t.className = 'epc-tip-title';
@@ -935,7 +984,8 @@
       const d = document.createElement('span');
       d.className = 'epc-tip-desc';
       d.textContent = tip.description;
-      tipEl.append(t, d);
+      if (compact) tipEl.append(t);
+      else tipEl.append(t, d);
       const action = row.action;
       if (action && action.kind === 'text') {
         const btn = document.createElement('button');
