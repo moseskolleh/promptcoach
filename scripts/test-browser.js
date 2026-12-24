@@ -2081,6 +2081,12 @@ async function main() {
           return document.documentElement.getAttribute('data-theme');
         })()`);
         assert.strictEqual(hubToggled, 'dark');
+        // Links inside the callout's sentence are underlined, not told apart
+        // by colour alone (axe link-in-text-block), whichever text it shows.
+        await hub.waitFor('document.querySelector("[data-hub-ext-callout]").dataset.extState !== "checking"');
+        const calloutLinks = await hub.evalJs(`[...document.querySelectorAll('.hub-callout-body a')].map((a) => getComputedStyle(a).textDecorationLine)`);
+        assert.ok(calloutLinks.length >= 1);
+        assert.ok(calloutLinks.every((d) => d.includes('underline')), calloutLinks.join(', '));
       } finally {
         await hub.close();
       }

@@ -340,6 +340,13 @@ body.landing .hub-nav a.hub-nav-pill:hover {
   color: var(--text-secondary);
 }
 
+/* A link inside a sentence is told apart by more than its colour
+   (WCAG 1.4.1, axe link-in-text-block). */
+body.landing .hub-callout-body a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .hub-section-head {
   display: flex;
   align-items: baseline;
