@@ -1048,6 +1048,21 @@ async function main() {
           }, 400);
         })`);
         sent = await sender.evalJs(readCarry);
+        // A saved prompt keeps the carried level too: saved, then the coach
+        // moved elsewhere, then opened from the library, it reads as saved.
+        const reopened = await sender.evalJs(`new Promise((resolve) => {
+          document.getElementById('save-library-btn').click();
+          document.getElementById('save-title-input').value = 'Carried High';
+          document.getElementById('save-modal-confirm').click();
+          const sel = document.getElementById('model-select');
+          sel.value = 'gpt-6.2-sol';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          document.querySelector('#reasoning-control button[data-default="true"]').click();
+          const card = [...document.querySelectorAll('.library-item')].find((c) => c.querySelector('.library-item-title').textContent === 'Carried High');
+          [...card.querySelectorAll('button')].find((b) => b.textContent === 'Open in coach').click();
+          setTimeout(() => resolve(${readCarry}), 400);
+        })`);
+        assert.deepStrictEqual(reopened, sent, 'a saved prompt reopens with the Compare and tip it was saved with');
       } finally {
         await sender.close();
       }
@@ -1378,6 +1393,16 @@ async function main() {
           out.contextCleared = document.getElementById('compare-context-env').textContent;
           pick('claude-opus-5-6');
           out.opusAfterClear = on();
+          // Space or Enter on a segment (here: focus, then activate) can
+          // rebuild the control; focus stays on the segment now checked.
+          const focusTap = (level) => {
+            const b = document.querySelector('#reasoning-control button[data-effort="' + level + '"]');
+            b.focus();
+            b.click();
+            const a = document.activeElement;
+            return !!a && !!a.closest('#reasoning-control') && a.getAttribute('aria-checked') === 'true';
+          };
+          out.defaultFocus = focusTap(out.opusAfterClear);
           // Tapping the segment already checked is no new pick: High picked
           // on Opus, then Claude Fable 5.2 (High is its default) with High
           // tapped again, still carries High to Haiku.
@@ -1396,7 +1421,7 @@ async function main() {
           pick('grok-4.7');
           out.grokStandIn = on();
           out.grokStandInContext = document.getElementById('compare-context-env').textContent;
-          document.querySelector('#reasoning-control button[data-effort="' + out.grokStandIn + '"]').click();
+          out.standInFocus = focusTap(out.grokStandIn);
           out.grokStandInCleared = document.getElementById('compare-context-env').textContent;
           pick('claude-opus-5-6');
           out.opusAfterStandIn = on();
@@ -1417,6 +1442,8 @@ async function main() {
         assert.strictEqual(carry.gemmaLabel, carry.gemmaAtDefault);
         assert.match(carry.contextCleared, /each model at its default effort$/);
         assert.strictEqual(carry.opusAfterClear, 'standard', "tapping a default clears the pick: Opus at its default");
+        assert.strictEqual(carry.defaultFocus, true, 'activating the checked default keeps focus on the control');
+        assert.strictEqual(carry.standInFocus, true, 'activating a stand-in default keeps focus on the control');
         assert.strictEqual(carry.fableChecked, 'high');
         assert.match(carry.fableContext, /High effort where offered, else each model's default$/, 'tapping the checked segment keeps the pick');
         assert.strictEqual(carry.haikuAfterRetap, 'high');
@@ -2028,9 +2055,10 @@ async function main() {
         // g beside Fable; the narrow pick keeps all three everyday.
         assert.deepStrictEqual(fableTrip.named, ['Claude Haiku 5.5']);
         assert.strictEqual(fableTrip.everyday, 3, fableTrip.names.join(', '));
-        assert.strictEqual(fableTrip.note, "Claude Haiku 5.5, the coach's tip, isn't shown: its range is too wide to read beside these in everyday units.");
+        assert.strictEqual(fableTrip.note, "Claude Haiku 5.5, the coach's tip, isn't shown: its range is too wide to read beside these in everyday units. The coach offers it because you can switch without leaving Anthropic.");
         assert.deepStrictEqual(grokCapital.named, ['Gemma 4 26B-A4B']);
         assert.ok(grokCapital.note, grokCapital.names.join(', '));
+        assert.match(grokCapital.note, /The coach offers it because its estimate is the lowest\.$/, 'Gemma is not xAI\'s: the lowest estimate');
 
         // "Add it" puts the tip's model in Compare: the line goes, focus
         // stays on the results above it, what was below the line stays put

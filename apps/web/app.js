@@ -393,7 +393,7 @@
     // everyday units; then Compare names the tip it leaves out.
     if (tipSet && (!pick || tipSet.everyday >= pick.everyday)) return tipSet.ids;
     if (tip && pick) {
-      compareTipLeftOut = { model: tip.model, wide: !narrow(tip.model) };
+      compareTipLeftOut = { model: tip.model, wide: !narrow(tip.model), sameProvider: tip.model.provider === coach.provider };
       return pick.ids;
     }
     return (pick || setFor(null)).ids;
@@ -1932,7 +1932,18 @@
     $('reasoning-control').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-effort]');
       if (!btn) return;
+      const hadFocus = document.activeElement === btn;
       applyEffort(btn.dataset.effort);
+      // applyEffort can rebuild the segments, taking the focused one with
+      // it: Space or Enter on the checked segment (the one Tab reaches in
+      // this radio group) would leave a keyboard or screen-reader user on
+      // the page. Focus moves to the segment now checked, as the arrow
+      // keys do.
+      const control = $('reasoning-control');
+      if (hadFocus && !control.contains(document.activeElement)) {
+        const checked = control.querySelector('button[aria-checked="true"]');
+        if (checked) checked.focus();
+      }
     });
     $('reasoning-control').addEventListener('keydown', (e) => {
       const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
@@ -2105,9 +2116,16 @@
       coachModelTipId() === left.model.id;
     $('compare-tip-note').classList.toggle('hidden', !shown);
     if (!shown) return;
+    // Compare's banner can then name a bigger "at least" saving than the
+    // tip's, so the line also says why the coach offers its model (core
+    // greenerModel): a switch inside the same provider first, else the
+    // lowest estimate.
+    const why = left.sameProvider
+      ? `The coach offers it because you can switch without leaving ${left.model.provider}.`
+      : 'The coach offers it because its estimate is the lowest.';
     setText($('compare-tip-note-text'), left.wide
-      ? `${left.model.name}, the coach's tip, isn't shown: its range is too wide to read beside these in everyday units.`
-      : `${left.model.name}, the coach's tip, isn't shown: with it, fewer of these columns would read in everyday units.`);
+      ? `${left.model.name}, the coach's tip, isn't shown: its range is too wide to read beside these in everyday units. ${why}`
+      : `${left.model.name}, the coach's tip, isn't shown: with it, fewer of these columns would read in everyday units. ${why}`);
   }
 
   function addLeftOutTip() {
@@ -3098,6 +3116,7 @@
       modelId: it.modelId,
       region: it.region,
       effort: it.effort,
+      carried: it.carried,
       outTokens: it.v === 2 ? it.outTokens : Math.round(legacyOut)
     });
   }
@@ -3125,6 +3144,9 @@
       modelId: state.modelId,
       region: state.regionKey,
       effort: state.reasoningEffort,
+      // A level carried from another model, as a shared link's c: the
+      // saved prompt reopens with the Compare and model tip it was saved with.
+      carried: state.wantedEffort && state.wantedEffort !== state.reasoningEffort ? state.wantedEffort : null,
       outTokens: state.outputTouched ? state.outputTokens : null,
       ts: Date.now()
     });
@@ -3312,6 +3334,7 @@
             modelId: inputs.modelId || (typeof it.modelId === 'string' ? it.modelId.slice(0, 80) : ''),
             region: inputs.region,
             effort: inputs.effort,
+            carried: inputs.carried,
             outTokens: inputs.outTokens,
             ts: Number(it.ts) || Date.now()
           };
