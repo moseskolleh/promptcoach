@@ -294,8 +294,11 @@ function createConverters(equivalents) {
    * more. So a bigger number always means a bigger footprint. When no step
    * holds every row, another thing's ladder is tried; when none does, every
    * row shows its technical figure instead (the "≈ N×" beside each row
-   * carries the comparison); `everyday` says which. The secondary
-   * (technical) text is forImpact's. A null impact gives null.
+   * carries the comparison), all in one prefix (present.js
+   * columnFigureFormat: Wh, or kWh when every figure reaches it), and
+   * `everyday` says which. The secondary (technical) text is forImpact's,
+   * or in a technical column, in the column's prefix. A null impact gives
+   * null.
    * opts.unitFrom: other impacts to take the thing from, instead of the set
    * itself (the coach keeps the thing it showed while only the effort
    * changes); a row that can't be read in it reads technical.
@@ -308,15 +311,53 @@ function createConverters(equivalents) {
     const from = Array.isArray(opts.unitFrom) ? opts.unitFrom.map((x) => (x ? shownFigures(x) : null)) : null;
     for (const [key, convert] of Object.entries(METRICS)) {
       const unit = columnUnit(shown, key, convert, from);
+      // A technical column: one prefix for every figure it shows.
+      const fmt = unit ? null : presentation().columnFigureFormat(key, list.flatMap((impact) => (impact ? technicalValues(impact, key) : [])));
       shown.forEach((s, i) => {
         if (!s) return;
-        const secondary = singles[i][key].secondary;
-        out[i][key] = unit
-          ? { primary: inUnit(unit.item, s[key]), secondary, everyday: true }
-          : { primary: technical(s[key], secondary, convert), secondary, everyday: false };
+        if (unit) {
+          out[i][key] = { primary: inUnit(unit.item, s[key]), secondary: singles[i][key].secondary, everyday: true };
+          return;
+        }
+        const secondary = technicalSecondary(list[i], key, fmt);
+        out[i][key] = { primary: technical(s[key], secondary, fmt), secondary, everyday: false };
       });
     }
     return out;
+  }
+
+  // An impact's technical figures for one metric, as forImpact writes its
+  // secondary text: the range's ends (a floor's least), else the figure.
+  function technicalEnds(impact, key) {
+    const range = impact.energy.range;
+    if (!range) return { point: TECH_POINT[key](impact) };
+    const [low, high] = TECH_RANGE[key](impact);
+    return { low, high };
+  }
+
+  const TECH_POINT = {
+    energy: (i) => i.energy.wh,
+    water: (i) => i.water.ml,
+    carbon: (i) => i.carbon.gCO2e
+  };
+  const TECH_RANGE = {
+    energy: (i) => [i.energy.range.lowWh, i.energy.range.highWh],
+    water: (i) => [i.water.range.lowMl, i.water.range.highMl],
+    carbon: (i) => [i.carbon.range.lowG, i.carbon.range.highG]
+  };
+
+  // Every technical figure a row may show for one metric: its secondary
+  // text's numbers and an estimate's "about" point.
+  function technicalValues(impact, key) {
+    const ends = technicalEnds(impact, key);
+    return ends.point !== undefined ? [ends.point] : [ends.low, ends.high, TECH_POINT[key](impact)].filter((v) => v !== null);
+  }
+
+  // forImpact's secondary text for one metric, in a column's prefix.
+  function technicalSecondary(impact, key, fmt) {
+    const ends = technicalEnds(impact, key);
+    if (ends.point !== undefined) return fmt(ends.point);
+    return presentation().joinRange(fmt(ends.low), ends.high === null ? null : fmt(ends.high));
   }
 
   const METRICS = { energy, water, carbon };
@@ -474,9 +515,10 @@ function createConverters(equivalents) {
     return text;
   }
 
-  // No everyday unit fits the set: the technical figure, worded as the row's kind.
-  function technical(f, secondary, convert) {
-    return f.kind === 'about' ? `about ${convert(f.values[0]).secondary}` : secondary;
+  // No everyday unit fits the set: the technical figure in the column's
+  // prefix, worded as the row's kind.
+  function technical(f, secondary, fmt) {
+    return f.kind === 'about' ? `about ${fmt(f.values[0])}` : secondary;
   }
 
   /**

@@ -127,6 +127,35 @@ function formatWhRange(lowWh, highWh) {
   return joinRange(formatWh(lowWh), highWh === null ? null : formatWh(highWh));
 }
 
+/** figure(), and past 999 three significant figures with separators: 2,440, 12,300. */
+function wideFigure(value) {
+  const a = Math.abs(value);
+  if (a < 999.5) return figure(value);
+  const step = 10 ** (Math.floor(Math.log10(a)) - 2);
+  return formatCount(Math.round(value / step) * step);
+}
+
+// Each metric's technical unit and the one a thousand of it makes.
+const TECHNICAL_UNITS = Object.freeze({ energy: ['Wh', 'kWh'], water: ['mL', 'L'], carbon: ['g CO₂e', 'kg CO₂e'] });
+
+/**
+ * One prefix for technical figures shown together, such as a Compare column
+ * no everyday unit fits: the larger unit when every figure reaches a
+ * thousand of the smaller ("1.20–2.44 kWh" over "3.10 kWh"), else the
+ * smaller one, past 999 in three significant figures ("37.5–563 Wh" over
+ * "65.3–2,440 Wh"). So down the column a bigger number is a bigger amount,
+ * never "563 Wh" above "2.44 kWh". Returns a formatter for one figure of
+ * that metric ('energy', 'water' or 'carbon').
+ */
+function columnFigureFormat(metric, values) {
+  const units = TECHNICAL_UNITS[metric];
+  if (!units) throw new Error(`columnFigureFormat: unknown metric ${metric}`);
+  const [unit, bigUnit] = units;
+  const shown = (values || []).filter((v) => Number.isFinite(v) && v > 0);
+  const big = shown.length > 0 && shown.every((v) => v >= 999.5);
+  return big ? (v) => `${wideFigure(v / 1000)} ${bigUnit}` : (v) => `${wideFigure(v)} ${unit}`;
+}
+
 // ---------------------------------------------------------------------------
 // Labelling an impact (PLAN.md Step 8)
 // ---------------------------------------------------------------------------
@@ -582,17 +611,22 @@ function describeReceipt({ observed, estimated = null, capped = null, outTokensO
  * between overlapping estimates nor a switch for "probably less".
  *
  * @param inputs the coach's inputs, as for impactRequest
+ * @param accept optional test a candidate model must pass (Compare's first
+ *   view leaves out models whose range spans three grades)
  * @returns {{model: object, claim: object}|null}
  */
-function greenerModel(engine, inputs, minPercent = SWITCH_MIN_PERCENT) {
-  const ids = engine.listModels().filter((m) => m.sizeClass !== 'Nano').map((m) => m.id);
+function greenerModel(engine, inputs, minPercent = SWITCH_MIN_PERCENT, accept = null) {
+  const ids = engine.listModels()
+    .filter((m) => m.sizeClass !== 'Nano' && (!accept || m.id === inputs.modelId || accept(m)))
+    .map((m) => m.id);
   if (!ids.includes(inputs.modelId)) ids.push(inputs.modelId);
   // Each model is priced at the effort a switch would leave it on
   // (effortFor): the level picked when it offers that level, else its own
   // default. So the saving claimed is the one the user gets. A pick of the
   // current model's default carries nothing over, as no pick wouldn't,
   // unless the surface keeps a wanted level apart from the model's
-  // (inputs.carriedEffort: the popup keeps its saved level across models).
+  // (inputs.carriedEffort: the web, the popup and the pill keep the level
+  // the user picked, or the saved setting, across models).
   const carried = inputs.carriedEffort !== undefined
     ? inputs.carriedEffort
     : effortFor(engine.getModel(inputs.modelId), inputs.effort);
@@ -1692,6 +1726,8 @@ const PresentModule = {
   formatRatio,
   joinRange,
   formatWhRange,
+  wideFigure,
+  columnFigureFormat,
   METHOD_CHIPS,
   describeImpact,
   describeReceipt,

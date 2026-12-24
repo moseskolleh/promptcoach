@@ -755,6 +755,14 @@ export function formatRatio(numerator: number, denominator: number): string | nu
 /** Two formatted ends as one range, sharing their unit; a null high end is a floor ("≥ …"). */
 export function joinRange(lowText: string, highText: string | null | undefined): string;
 export function formatWhRange(lowWh: number, highWh: number | null): string;
+/** A technical figure (three significant figures), past 999 with separators: "2,440". */
+export function wideFigure(value: number): string;
+/**
+ * One prefix for technical figures shown together (a Compare column no
+ * everyday unit fits): kWh / L / kg only when every figure reaches it, else
+ * Wh / mL / g. Returns a formatter for one figure of that metric.
+ */
+export function columnFigureFormat(metric: 'energy' | 'water' | 'carbon', values: number[]): (value: number) => string;
 export const METHOD_CHIPS: Record<EstimateMethod, string>;
 
 export interface ReceiptDescription {
@@ -846,7 +854,9 @@ export function halveLengthBudget(text: string): string;
 export function greenerModel(
   engine: ImpactEngine,
   inputs: QueryInputs & { modelId: string; inTokens: number; outTokens: number },
-  minPercent?: number
+  minPercent?: number,
+  /** A test every candidate model must pass; the current model always counts. */
+  accept?: ((model: ModelSummary) => boolean) | null
 ): { model: ModelSummary; claim: SavingClaim } | null;
 
 export type TipAction =

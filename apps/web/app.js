@@ -286,8 +286,11 @@
    * frontier peer, the large model from another provider whose short-query
    * estimate sits closest to the coach model's. The peer is a well-known
    * frontier model (priced by tier, as the big closed labs' are) where one
-   * fits, and never one whose range spans three grades or more, which would
-   * only overlap everything and let the first banner claim nothing.
+   * fits. Neither the greener model nor the peer is one whose range spans
+   * three grades or more (the greener model's as its row will show it, the
+   * peer's at a short query): it would overlap everything, let the first
+   * banner claim nothing, and stretch a column past every everyday unit, so
+   * the first view would read in Wh, mL and g only.
    */
   function defaultCompareIds() {
     const coachId = state.modelId;
@@ -298,27 +301,67 @@
       ? coachInputs(state.analysis)
       : { modelId: coachId, inTokens: q.inTokens, outTokens: q.outTokens, ...effortInputs(), region: state.regionKey };
     const likely = (id) => describeImpact(shortQueryImpact(id)).likelyWh || shortQueryImpact(id).energy.wh;
+    // A model's grade span as Compare's row will show it: at these inputs,
+    // at the effort picking it would leave it on.
+    const optionsFor = EcoPromptCore.compareOptionsFor({ ...inputs, ...effortFlags(state.wantedEffort) });
+    const narrow = (m) => {
+      const impact = state.engine.estimateImpact({
+        modelId: m.id, inputTokens: inputs.inTokens, outputTokens: inputs.outTokens, options: optionsFor(state.engine.getModel(m.id))
+      });
+      return !!impact && describeImpact(impact).gradeSpan.length < 3;
+    };
     const coachWh = likely(coachId);
-    // No clearly greener model (the ranges overlap): the lowest-energy one
-    // that is likely greener, so the set still shows the low end.
-    const greener = EcoPromptCore.greenerModel(state.engine, inputs);
-    const alt = greener
-      ? greener.model
-      : modelsByShortQuery((m) => m.sizeClass !== 'Nano' && m.id !== coachId).find((m) => likely(m.id) < coachWh);
-    const peers = state.engine.listModels()
-      .filter((m) => m.sizeClass === 'Large' && m.id !== coachId && m.provider !== coach.provider && (!alt || m.id !== alt.id))
-      .filter((m) => describeImpact(shortQueryImpact(m.id)).gradeSpan.length < 3);
-    const byTier = peers.filter((m) => {
-      const record = state.engine.getModel(m.id);
-      return !record.estimate || record.estimate.method === 'tier';
-    });
-    const peer = (byTier.length ? byTier : peers)
-      .map((m) => ({ m, gap: Math.abs(Math.log(likely(m.id) / coachWh)) }))
-      .sort((a, b) => a.gap - b.gap || (alt && a.m.provider === alt.provider) - (alt && b.m.provider === alt.provider))[0];
-    const ids = [...new Set([coachId, alt && alt.id, peer && peer.m.id].filter(Boolean))];
-    for (const id of balancedTrioIds()) {
-      if (ids.length >= 3) break;
-      if (!ids.includes(id)) ids.push(id);
+    const peerFor = (alt) => {
+      const peers = state.engine.listModels()
+        .filter((m) => m.sizeClass === 'Large' && m.id !== coachId && m.provider !== coach.provider && (!alt || m.id !== alt.id))
+        .filter((m) => describeImpact(shortQueryImpact(m.id)).gradeSpan.length < 3);
+      const byTier = peers.filter((m) => {
+        const record = state.engine.getModel(m.id);
+        return !record.estimate || record.estimate.method === 'tier';
+      });
+      const best = (byTier.length ? byTier : peers)
+        .map((m) => ({ m, gap: Math.abs(Math.log(likely(m.id) / coachWh)) }))
+        .sort((a, b) => a.gap - b.gap || (alt && a.m.provider === alt.provider) - (alt && b.m.provider === alt.provider))[0];
+      return best ? best.m : null;
+    };
+    const setFor = (alt) => {
+      const peer = peerFor(alt);
+      const ids = [...new Set([coachId, alt && alt.id, peer && peer.id].filter(Boolean))];
+      for (const id of balancedTrioIds()) {
+        if (ids.length >= 3) break;
+        if (!ids.includes(id)) ids.push(id);
+      }
+      return ids;
+    };
+    // Whether a set, as Compare will price it, keeps an everyday unit in
+    // at least one column.
+    const readsEveryday = (ids) => {
+      const cmp = state.engine.compareModels({ modelIds: ids, inputTokens: inputs.inTokens, outputTokens: inputs.outTokens, optionsFor });
+      const rels = state.conv.forImpacts(cmp.results);
+      return ['energy', 'water', 'carbon'].some((k) => rels.every((r) => r && r[k].everyday));
+    };
+    // The greener model: the coach's tip's where it is narrow, else, when
+    // no model is clearly greener (the ranges overlap), the lowest-energy
+    // narrow one likely below it, so the set still shows the low end. One
+    // whose range, beside the others, still leaves every column in Wh, mL
+    // and g gives way to the next, a few times at most; if none reads in
+    // everyday units, the first choice stands.
+    const rejected = new Set();
+    let ids = null;
+    for (let tries = 0; tries < 3; tries++) {
+      const accept = (m) => !rejected.has(m.id) && narrow(m);
+      const greener = EcoPromptCore.greenerModel(state.engine, inputs, undefined, accept);
+      const alt = greener
+        ? greener.model
+        : modelsByShortQuery((m) => m.sizeClass !== 'Nano' && m.id !== coachId && accept(m)).find((m) => likely(m.id) < coachWh);
+      const next = setFor(alt);
+      if (!ids) ids = next;
+      if (!alt) break;
+      if (readsEveryday(next)) {
+        ids = next;
+        break;
+      }
+      rejected.add(alt.id);
     }
     return ids;
   }

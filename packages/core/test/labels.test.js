@@ -332,6 +332,7 @@ test('a set of impacts reads in one everyday thing per metric, so the rows compa
   // gives one unit per column, every count under 1,000 and every low end
   // at least 0.1: in each column, the bigger number is the bigger footprint.
   const catalogIds = engine.listModels().map((m) => m.id);
+  let technicalColumns = 0;
   for (const [tIn, tOut] of [[100, 300], [2000, 1500]]) {
     for (let a = 0; a < catalogIds.length; a++) {
       for (let b = a + 1; b < catalogIds.length; b++) {
@@ -339,15 +340,22 @@ test('a set of impacts reads in one everyday thing per metric, so the rows compa
         for (const k of ['energy', 'water', 'carbon']) {
           const cells = pairRows.map((r) => r[k].primary);
           const label = `${catalogIds[a]} | ${catalogIds[b]} ${k}: ${cells.join(' | ')}`;
-          // A column is everyday or technical (Wh, mL, g) as a whole.
+          // A column is everyday or technical (Wh, mL, g) as a whole, and a
+          // technical one keeps one prefix (never Wh above kWh).
           assert.strictEqual(pairRows[0][k].everyday, pairRows[1][k].everyday, label);
-          if (!pairRows[0][k].everyday) continue;
+          if (!pairRows[0][k].everyday) {
+            const prefixes = new Set(pairRows.flatMap((r) => [r[k].primary, r[k].secondary]).flatMap((t) => t.match(/\b(k?Wh|mL|L|k?g CO₂e)\b/g) || []));
+            assert.strictEqual(prefixes.size, 1, label);
+            technicalColumns += 1;
+            continue;
+          }
           assert.strictEqual(new Set(cells.map(unitOf)).size, 1, label);
           for (const c of cells) assert.ok(counts(c).every((n) => n < 1000 && n >= 0.1), c);
         }
       }
     }
   }
+  assert.ok(technicalColumns > 0, 'some pairs read technical');
   // Drops and emails count whole at both ends.
   for (const r of conv.forImpacts([at('small', 100, 300), at('adaptive', 100, 300)])) {
     if (/drops? of water$/.test(r.water.primary)) assert.doesNotMatch(r.water.primary, /\d\.\d/, r.water.primary);
@@ -472,4 +480,28 @@ test('each Compare row against the greenest: a multiplier only where the ranges 
   assert.strictEqual(t[1].text, 'No clear difference from always');
   // One row on its own is still the greenest.
   assert.strictEqual(versusGreenest([twins[0]])[0].kind, 'greenest');
+});
+
+test('technical figures shown together keep one prefix', () => {
+  const { columnFigureFormat, wideFigure } = require('../src/index');
+  // A column from 37.5 Wh to 2.44 kWh reads all in Wh, past 999 in three
+  // significant figures; one where every figure reaches a kWh reads in kWh.
+  const wh = columnFigureFormat('energy', [37.5, 563, 65.3, 2437]);
+  assert.deepStrictEqual([37.5, 563, 65.3, 2437].map(wh), ['37.5 Wh', '563 Wh', '65.3 Wh', '2,440 Wh']);
+  const kwh = columnFigureFormat('energy', [1200, 2437]);
+  assert.deepStrictEqual([1200, 2437].map(kwh), ['1.20 kWh', '2.44 kWh']);
+  assert.strictEqual(columnFigureFormat('water', [86.6, 17000])(17000), '17,000 mL');
+  assert.strictEqual(columnFigureFormat('carbon', [16.6, 1620])(1620), '1,620 g CO₂e');
+  assert.strictEqual(columnFigureFormat('water', [1300, 17000])(1300), '1.30 L');
+  assert.strictEqual(wideFigure(0.0523), '0.052');
+  assert.strictEqual(wideFigure(12345), '12,300');
+  assert.throws(() => columnFigureFormat('noise', [1]));
+  // forImpacts: a technical column, rows and their secondary text alike.
+  const wide = conv.forImpacts([at('open-thinks', 2000, 1500, { reasoningEffort: 'max' }), at('llama-3.2-1b', 10, 5)]);
+  assert.ok(['energy', 'water', 'carbon'].some((k) => !wide[0][k].everyday), 'a technical column to check');
+  for (const k of ['energy', 'water', 'carbon']) {
+    if (wide.every((r) => r[k].everyday)) continue;
+    const prefixes = new Set(wide.flatMap((r) => [r[k].primary, r[k].secondary]).flatMap((t) => t.match(/\b(k?Wh|mL|L|k?g CO₂e)\b/g) || []));
+    assert.strictEqual(prefixes.size, 1, `${k}: ${wide.map((r) => r[k].primary).join(' | ')}`);
+  }
 });

@@ -1656,6 +1656,52 @@ async function main() {
         const followed = await page.evalJs(readCompare);
         assert.ok(followed.ids.includes('claude-opus-5-6'));
         assert.ok(!followed.ids.includes(first.coach), 'the old coach model left with the coach');
+        assert.deepStrictEqual(followed.units, [1, 1, 1]);
+
+        // The first view on the default model keeps an everyday unit for an
+        // ordinary prompt (a greener model whose range would stretch every
+        // column past every unit gives way to the next).
+        const everydayFirst = await page.evalJs(`new Promise((resolve) => {
+          const sel = document.getElementById('model-select');
+          sel.value = window.EcoPromptCore.DEFAULT_MODEL_ID;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          const input = document.getElementById('prompt-input');
+          const prompts = ['Explain photosynthesis simply', 'What is the capital of Australia?', 'What is 2+2?', 'List five tips for better sleep'];
+          const out = [];
+          const next = () => {
+            if (!prompts.length) {
+              input.value = ${JSON.stringify('Summarize the key findings of the attached report in 5 bullet points.')};
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+              setTimeout(() => resolve(out), 400);
+              return;
+            }
+            input.value = prompts.shift();
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            setTimeout(() => {
+              const rows = [...document.querySelectorAll('.compare-table tbody tr')];
+              const cells = [2, 3, 4].map((col) => rows.map((r) => r.children[col].firstChild.textContent));
+              out.push({ prompt: input.value, everyday: cells.filter((c) => !c.every((t) => /(Wh|mL|L|CO₂e)$/.test(t))).length, cells: cells.map((c) => c.join(' / ')) });
+              next();
+            }, 400);
+          };
+          next();
+        })`);
+        for (const v of everydayFirst) assert.ok(v.everyday > 0, `${v.prompt}: ${v.cells.join(' | ')}`);
+
+        // A preset whose columns fall back to technical figures keeps one
+        // prefix per column: never "563 Wh" above "2.44 kWh".
+        await page.evalJs(`document.querySelector('#compare-presets button[data-compare-preset="small-vs-large"]').click()`);
+        await new Promise((r) => setTimeout(r, 300));
+        const frontier = await page.evalJs(readCompare);
+        assert.deepStrictEqual(frontier.units, [1, 1, 1], 'one unit, or one prefix, per column');
+        await page.evalJs(`document.getElementById('compare-sync-reset').click()`);
+        await page.waitFor('document.getElementById("compare-sync-status").textContent === "Synced with Coach prompt"');
+        await page.evalJs(`(() => {
+          const sel = document.getElementById('model-select');
+          sel.value = 'claude-opus-5-6';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await page.waitFor('[...document.querySelectorAll(".compare-table .your-tag")].length === 1 && document.querySelector(".compare-table .your-tag").parentNode.textContent.includes("Claude Opus 5.6")');
 
         // The user picks: Compare keeps their set through coach changes,
         // says so, and "Sync to Coach" brings the coach's model back.

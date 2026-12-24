@@ -3352,8 +3352,11 @@ function createConverters(equivalents) {
    * more. So a bigger number always means a bigger footprint. When no step
    * holds every row, another thing's ladder is tried; when none does, every
    * row shows its technical figure instead (the "≈ N×" beside each row
-   * carries the comparison); `everyday` says which. The secondary
-   * (technical) text is forImpact's. A null impact gives null.
+   * carries the comparison), all in one prefix (present.js
+   * columnFigureFormat: Wh, or kWh when every figure reaches it), and
+   * `everyday` says which. The secondary (technical) text is forImpact's,
+   * or in a technical column, in the column's prefix. A null impact gives
+   * null.
    * opts.unitFrom: other impacts to take the thing from, instead of the set
    * itself (the coach keeps the thing it showed while only the effort
    * changes); a row that can't be read in it reads technical.
@@ -3366,15 +3369,53 @@ function createConverters(equivalents) {
     const from = Array.isArray(opts.unitFrom) ? opts.unitFrom.map((x) => (x ? shownFigures(x) : null)) : null;
     for (const [key, convert] of Object.entries(METRICS)) {
       const unit = columnUnit(shown, key, convert, from);
+      // A technical column: one prefix for every figure it shows.
+      const fmt = unit ? null : presentation().columnFigureFormat(key, list.flatMap((impact) => (impact ? technicalValues(impact, key) : [])));
       shown.forEach((s, i) => {
         if (!s) return;
-        const secondary = singles[i][key].secondary;
-        out[i][key] = unit
-          ? { primary: inUnit(unit.item, s[key]), secondary, everyday: true }
-          : { primary: technical(s[key], secondary, convert), secondary, everyday: false };
+        if (unit) {
+          out[i][key] = { primary: inUnit(unit.item, s[key]), secondary: singles[i][key].secondary, everyday: true };
+          return;
+        }
+        const secondary = technicalSecondary(list[i], key, fmt);
+        out[i][key] = { primary: technical(s[key], secondary, fmt), secondary, everyday: false };
       });
     }
     return out;
+  }
+
+  // An impact's technical figures for one metric, as forImpact writes its
+  // secondary text: the range's ends (a floor's least), else the figure.
+  function technicalEnds(impact, key) {
+    const range = impact.energy.range;
+    if (!range) return { point: TECH_POINT[key](impact) };
+    const [low, high] = TECH_RANGE[key](impact);
+    return { low, high };
+  }
+
+  const TECH_POINT = {
+    energy: (i) => i.energy.wh,
+    water: (i) => i.water.ml,
+    carbon: (i) => i.carbon.gCO2e
+  };
+  const TECH_RANGE = {
+    energy: (i) => [i.energy.range.lowWh, i.energy.range.highWh],
+    water: (i) => [i.water.range.lowMl, i.water.range.highMl],
+    carbon: (i) => [i.carbon.range.lowG, i.carbon.range.highG]
+  };
+
+  // Every technical figure a row may show for one metric: its secondary
+  // text's numbers and an estimate's "about" point.
+  function technicalValues(impact, key) {
+    const ends = technicalEnds(impact, key);
+    return ends.point !== undefined ? [ends.point] : [ends.low, ends.high, TECH_POINT[key](impact)].filter((v) => v !== null);
+  }
+
+  // forImpact's secondary text for one metric, in a column's prefix.
+  function technicalSecondary(impact, key, fmt) {
+    const ends = technicalEnds(impact, key);
+    if (ends.point !== undefined) return fmt(ends.point);
+    return presentation().joinRange(fmt(ends.low), ends.high === null ? null : fmt(ends.high));
   }
 
   const METRICS = { energy, water, carbon };
@@ -3532,9 +3573,10 @@ function createConverters(equivalents) {
     return text;
   }
 
-  // No everyday unit fits the set: the technical figure, worded as the row's kind.
-  function technical(f, secondary, convert) {
-    return f.kind === 'about' ? `about ${convert(f.values[0]).secondary}` : secondary;
+  // No everyday unit fits the set: the technical figure in the column's
+  // prefix, worded as the row's kind.
+  function technical(f, secondary, fmt) {
+    return f.kind === 'about' ? `about ${fmt(f.values[0])}` : secondary;
   }
 
   /**
@@ -5015,6 +5057,35 @@ function formatWhRange(lowWh, highWh) {
   return joinRange(formatWh(lowWh), highWh === null ? null : formatWh(highWh));
 }
 
+/** figure(), and past 999 three significant figures with separators: 2,440, 12,300. */
+function wideFigure(value) {
+  const a = Math.abs(value);
+  if (a < 999.5) return figure(value);
+  const step = 10 ** (Math.floor(Math.log10(a)) - 2);
+  return formatCount(Math.round(value / step) * step);
+}
+
+// Each metric's technical unit and the one a thousand of it makes.
+const TECHNICAL_UNITS = Object.freeze({ energy: ['Wh', 'kWh'], water: ['mL', 'L'], carbon: ['g CO₂e', 'kg CO₂e'] });
+
+/**
+ * One prefix for technical figures shown together, such as a Compare column
+ * no everyday unit fits: the larger unit when every figure reaches a
+ * thousand of the smaller ("1.20–2.44 kWh" over "3.10 kWh"), else the
+ * smaller one, past 999 in three significant figures ("37.5–563 Wh" over
+ * "65.3–2,440 Wh"). So down the column a bigger number is a bigger amount,
+ * never "563 Wh" above "2.44 kWh". Returns a formatter for one figure of
+ * that metric ('energy', 'water' or 'carbon').
+ */
+function columnFigureFormat(metric, values) {
+  const units = TECHNICAL_UNITS[metric];
+  if (!units) throw new Error(`columnFigureFormat: unknown metric ${metric}`);
+  const [unit, bigUnit] = units;
+  const shown = (values || []).filter((v) => Number.isFinite(v) && v > 0);
+  const big = shown.length > 0 && shown.every((v) => v >= 999.5);
+  return big ? (v) => `${wideFigure(v / 1000)} ${bigUnit}` : (v) => `${wideFigure(v)} ${unit}`;
+}
+
 // ---------------------------------------------------------------------------
 // Labelling an impact (PLAN.md Step 8)
 // ---------------------------------------------------------------------------
@@ -5470,17 +5541,22 @@ function describeReceipt({ observed, estimated = null, capped = null, outTokensO
  * between overlapping estimates nor a switch for "probably less".
  *
  * @param inputs the coach's inputs, as for impactRequest
+ * @param accept optional test a candidate model must pass (Compare's first
+ *   view leaves out models whose range spans three grades)
  * @returns {{model: object, claim: object}|null}
  */
-function greenerModel(engine, inputs, minPercent = SWITCH_MIN_PERCENT) {
-  const ids = engine.listModels().filter((m) => m.sizeClass !== 'Nano').map((m) => m.id);
+function greenerModel(engine, inputs, minPercent = SWITCH_MIN_PERCENT, accept = null) {
+  const ids = engine.listModels()
+    .filter((m) => m.sizeClass !== 'Nano' && (!accept || m.id === inputs.modelId || accept(m)))
+    .map((m) => m.id);
   if (!ids.includes(inputs.modelId)) ids.push(inputs.modelId);
   // Each model is priced at the effort a switch would leave it on
   // (effortFor): the level picked when it offers that level, else its own
   // default. So the saving claimed is the one the user gets. A pick of the
   // current model's default carries nothing over, as no pick wouldn't,
   // unless the surface keeps a wanted level apart from the model's
-  // (inputs.carriedEffort: the popup keeps its saved level across models).
+  // (inputs.carriedEffort: the web, the popup and the pill keep the level
+  // the user picked, or the saved setting, across models).
   const carried = inputs.carriedEffort !== undefined
     ? inputs.carriedEffort
     : effortFor(engine.getModel(inputs.modelId), inputs.effort);
@@ -6580,6 +6656,8 @@ const PresentModule = {
   formatRatio,
   joinRange,
   formatWhRange,
+  wideFigure,
+  columnFigureFormat,
   METHOD_CHIPS,
   describeImpact,
   describeReceipt,
