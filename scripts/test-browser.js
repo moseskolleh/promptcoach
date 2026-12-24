@@ -1886,6 +1886,11 @@ async function main() {
           for (const m of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-2']) {
             for (const p of ['What is the capital of France and why is it historically important?', 'Explain photosynthesis simply', 'List five tips for better sleep']) cases.push([m, p]);
           }
+          // Where the tip's model would put more of Compare in Wh, mL and g
+          // than a narrower pick, or where its peer decides that.
+          cases.push(['claude-opus-5-6', 'Debug this Python: def f(x): return x*2 print(f(3))']);
+          cases.push(['claude-fable-5-2', 'Plan a 7-day trip to Japan with daily itinerary and budget.']);
+          cases.push(['grok-4.7', 'What is the capital of France and why is it historically important?']);
           const out = [];
           const next = () => {
             if (!cases.length) return resolve(out);
@@ -1903,21 +1908,78 @@ async function main() {
               const named = [tipBtn, rsBtn].filter((t) => t && /Switch to /.test(t)).map((t) => t.replace(/^.*Switch to /, '').replace(/ \\(.*$/, ''));
               const rows = [...document.querySelectorAll('.compare-table tbody tr')];
               const cells = [2, 3, 4].map((col) => rows.map((r) => r.children[col].firstChild.textContent));
+              const note = document.getElementById('compare-tip-note');
               out.push({
                 m, p, named,
                 names: rows.map((r) => r.querySelector('.cell-model').textContent.replace(/\\s*Your model$/i, '').trim()),
-                everyday: cells.filter((c) => !c.every((t) => /(Wh|mL|L|CO₂e)$/.test(t))).length
+                everyday: cells.filter((c) => !c.every((t) => /(Wh|mL|L|CO₂e)$/.test(t))).length,
+                note: !note || note.classList.contains('hidden') ? null : document.getElementById('compare-tip-note-text').textContent
               });
               next();
             }, 400);
           };
           next();
         })`);
-        for (const v of tipAgrees) {
+        const ordinary = tipAgrees.slice(0, 9);
+        for (const v of ordinary) {
           assert.ok(v.named.length > 0, `${v.m} · ${v.p}: a model tip`);
           assert.ok(v.everyday > 0, `${v.m} · ${v.p}: Compare keeps an everyday unit`);
           for (const name of v.named) assert.ok(v.names.some((n) => n.startsWith(name)), `${v.m} · ${v.p}: ${name} in ${v.names.join(', ')}`);
+          assert.strictEqual(v.note, null, `${v.m} · ${v.p}: no note while the tip's model is shown`);
         }
+        // Wherever the tip's model is left out, the line under Compare names
+        // it; otherwise there is no line.
+        for (const v of tipAgrees) {
+          for (const name of v.named) {
+            if (v.names.some((n) => n.startsWith(name))) assert.strictEqual(v.note, null, `${v.m} · ${v.p}`);
+            else assert.ok((v.note || '').startsWith(`${name}, the coach's tip, isn't shown: `), `${v.m} · ${v.p}: ${name} missing from ${v.names.join(', ')} with note ${v.note}`);
+          }
+        }
+        const [opusDebug, fableTrip, grokCapital] = tipAgrees.slice(9);
+        // The tip's model stays, and the peer is the one that keeps every
+        // column in everyday units.
+        assert.ok(opusDebug.names.some((n) => n.startsWith(opusDebug.named[0])), opusDebug.names.join(', '));
+        assert.strictEqual(opusDebug.everyday, 3, `${opusDebug.names.join(', ')}: every column in everyday units`);
+        // Claude Haiku 5.5's range there would leave columns in Wh, mL and
+        // g beside Fable; the narrow pick keeps all three everyday.
+        assert.deepStrictEqual(fableTrip.named, ['Claude Haiku 5.5']);
+        assert.strictEqual(fableTrip.everyday, 3, fableTrip.names.join(', '));
+        assert.strictEqual(fableTrip.note, "Claude Haiku 5.5, the coach's tip, isn't shown: its range is too wide to read beside these in everyday units.");
+        assert.deepStrictEqual(grokCapital.named, ['Gemma 4 26B-A4B']);
+        assert.ok(grokCapital.note, grokCapital.names.join(', '));
+
+        // "Add it" puts the tip's model in Compare: the line goes, focus
+        // stays on the results above it without scrolling the page, and a
+        // toast says so.
+        const addTip = await page.evalJs(`new Promise((resolve) => {
+          const btn = document.getElementById('compare-tip-add');
+          const out = { label: btn.textContent, describedBy: document.getElementById(btn.getAttribute('aria-describedby')).textContent };
+          btn.focus({ preventScroll: true });
+          const y = scrollY;
+          btn.click();
+          setTimeout(() => {
+            out.names = [...document.querySelectorAll('.compare-table tbody tr')].map((r) => r.querySelector('.cell-model').textContent.replace(/\\s*Your model$/i, '').trim());
+            out.noteHidden = document.getElementById('compare-tip-note').classList.contains('hidden');
+            out.focus = document.activeElement === document.getElementById('compare-results') && scrollY === y;
+            out.picker = document.getElementById('compare-picker-names').textContent;
+            out.toast = document.getElementById('toast').textContent;
+            out.status = document.getElementById('compare-sync-status').textContent;
+            document.getElementById('compare-sync-reset').click();
+            setTimeout(() => {
+              out.afterSync = document.getElementById('compare-tip-note').classList.contains('hidden') ? null : document.getElementById('compare-tip-note-text').textContent;
+              resolve(out);
+            }, 300);
+          }, 300);
+        })`);
+        assert.strictEqual(addTip.label, 'Add it');
+        assert.ok(addTip.describedBy.startsWith('Gemma 4 26B-A4B, the coach'), addTip.describedBy);
+        assert.strictEqual(addTip.names.length, 4);
+        assert.ok(addTip.names.includes('Gemma 4 26B-A4B'), addTip.names.join(', '));
+        assert.ok(addTip.noteHidden && addTip.focus, JSON.stringify(addTip));
+        assert.match(addTip.picker, /Gemma 4 26B-A4B/);
+        assert.strictEqual(addTip.toast, 'Added Gemma 4 26B-A4B to Compare');
+        assert.strictEqual(addTip.status, 'Your models · Coach prompt lengths');
+        assert.ok((addTip.afterSync || '').startsWith('Gemma 4 26B-A4B'), 'Sync to Coach brings the first view, and its line, back');
 
         // With no prompt, Compare's greener model is priced at the level
         // the user picked, as its row shows it: Max picked on Claude Opus

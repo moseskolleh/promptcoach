@@ -279,21 +279,28 @@
     return models.find((m) => m.thinking === 'always') || models.find((m) => m.isReasoning) || null;
   }
 
+  // The coach tip's model when Compare's first view leaves it out (set by
+  // defaultCompareIds): { model, wide }, else null.
+  let compareTipLeftOut = null;
+
   /**
    * Compare's own set while it follows the coach: the coach's model; the
    * greener model the coach's tip would offer for this prompt (core
    * greenerModel), or else the lowest-energy model likely below it; and one
-   * frontier peer, the large model from another provider whose short-query
-   * estimate sits closest to the coach model's. The peer is a well-known
-   * frontier model (priced by tier, as the big closed labs' are) where one
-   * fits. The peer is never one whose range spans three grades or more at
+   * frontier peer, a large model from another provider. The peer is a
+   * well-known frontier model (priced by tier, as the big closed labs' are)
+   * where one fits, and never one whose range spans three grades or more at
    * a short query: it would overlap everything, let the first banner claim
-   * nothing, and stretch a column past every everyday unit, so the first
-   * view would read in Wh, mL and g only. The greener model is the tip's
-   * own whenever the set still keeps an everyday unit; only when it doesn't
-   * is a narrower one (under three grades, as its row will show it) tried.
+   * nothing, and stretch a column past every everyday unit. Of those, the
+   * peer is the one that leaves the most columns in everyday units beside
+   * the other two, the closest to the coach model's estimate among equals.
+   * The greener model is the tip's own unless a narrower one (under three
+   * grades, as its row will show it) keeps more columns in everyday units;
+   * then the tip's model is left out and Compare says so
+   * (compareTipLeftOut, syncCompareTipNote).
    */
   function defaultCompareIds() {
+    compareTipLeftOut = null;
     const coachId = state.modelId;
     const coach = state.engine.getModel(coachId);
     if (!coach) return balancedTrioIds();
@@ -314,7 +321,9 @@
       return !!impact && describeImpact(impact).gradeSpan.length < 3;
     };
     const coachWh = likely(coachId);
-    const peerFor = (alt) => {
+    // The frontier peers a set with `alt` may take, closest to the coach
+    // model's short-query estimate first.
+    const peersFor = (alt) => {
       const peers = state.engine.listModels()
         .filter((m) => m.sizeClass === 'Large' && m.id !== coachId && m.provider !== coach.provider && (!alt || m.id !== alt.id))
         .filter((m) => describeImpact(shortQueryImpact(m.id)).gradeSpan.length < 3);
@@ -322,57 +331,72 @@
         const record = state.engine.getModel(m.id);
         return !record.estimate || record.estimate.method === 'tier';
       });
-      const best = (byTier.length ? byTier : peers)
+      return (byTier.length ? byTier : peers)
         .map((m) => ({ m, gap: Math.abs(Math.log(likely(m.id) / coachWh)) }))
-        .sort((a, b) => a.gap - b.gap || (alt && a.m.provider === alt.provider) - (alt && b.m.provider === alt.provider))[0];
-      return best ? best.m : null;
+        .sort((a, b) => a.gap - b.gap || (alt && a.m.provider === alt.provider) - (alt && b.m.provider === alt.provider))
+        .map((x) => x.m);
     };
-    const setFor = (alt) => {
-      const peer = peerFor(alt);
-      const ids = [...new Set([coachId, alt && alt.id, peer && peer.id].filter(Boolean))];
+    const filled = (ids) => {
       for (const id of balancedTrioIds()) {
         if (ids.length >= 3) break;
         if (!ids.includes(id)) ids.push(id);
       }
       return ids;
     };
-    // Whether a set, as Compare will price it, keeps an everyday unit in
-    // at least one column.
-    const readsEveryday = (ids) => {
+    // How many of a set's columns, as Compare will price it, read in
+    // everyday units (0 to 3).
+    const everydayColumns = (ids) => {
       const cmp = state.engine.compareModels({ modelIds: ids, inputTokens: inputs.inTokens, outputTokens: inputs.outTokens, optionsFor });
       const rels = state.conv.forImpacts(cmp.results);
-      return ['energy', 'water', 'carbon'].some((k) => rels.every((r) => r && r[k].everyday));
+      return ['energy', 'water', 'carbon'].filter((k) => rels.every((r) => r && r[k].everyday)).length;
     };
-    // The greener model: the one the coach's tip offers (greenerModel, as
-    // the tip and the right-size banner call it), so the tip and Compare
-    // name the same switch, wherever the set it makes keeps an everyday
-    // unit in a column. Only when that set reads in Wh, mL and g in every
-    // column does a narrower one take its place: the tip's own model where
-    // it is narrow, else, when no model is clearly greener (the ranges
-    // overlap), the lowest-energy narrow one likely below it, so the set
-    // still shows the low end. One whose range, beside the others, still
-    // leaves every column technical gives way to the next, a few times at
-    // most; if none reads in everyday units, the tip's model stands.
+    // The set for a greener model `alt`, with the peer that keeps the most
+    // columns in everyday units: { ids, everyday }.
+    const setFor = (alt) => {
+      let best = null;
+      for (const peer of peersFor(alt)) {
+        const ids = filled([...new Set([coachId, alt && alt.id, peer.id].filter(Boolean))]);
+        const everyday = everydayColumns(ids);
+        if (!best || everyday > best.everyday) best = { ids, everyday };
+        if (everyday === 3) break;
+      }
+      if (best) return best;
+      const ids = filled([...new Set([coachId, alt && alt.id].filter(Boolean))]);
+      return { ids, everyday: everydayColumns(ids) };
+    };
+    // The tip's model (greenerModel, as the tip and the right-size banner
+    // call it), so the tip and Compare name the same switch.
     const tip = EcoPromptCore.greenerModel(state.engine, inputs);
-    let ids = tip ? setFor(tip.model) : null;
-    if (ids && readsEveryday(ids)) return ids;
-    const rejected = new Set(tip ? [tip.model.id] : []);
+    const tipSet = tip ? setFor(tip.model) : null;
+    if (tipSet && tipSet.everyday === 3) return tipSet.ids;
+    // The narrow pick: the greener model the tip would offer among models
+    // under three grades, else, when no model is clearly greener (the
+    // ranges overlap), the lowest-energy narrow one likely below the
+    // coach's, so the set still shows the low end. One whose set reads in
+    // Wh, mL and g in every column gives way to the next, a few times at
+    // most; if none keeps an everyday unit, the first stands.
+    const rejected = new Set();
+    let pick = null;
     for (let tries = 0; tries < 3; tries++) {
       const accept = (m) => !rejected.has(m.id) && narrow(m);
       const greener = EcoPromptCore.greenerModel(state.engine, inputs, undefined, accept);
       const alt = greener
         ? greener.model
         : modelsByShortQuery((m) => m.sizeClass !== 'Nano' && m.id !== coachId && accept(m)).find((m) => likely(m.id) < coachWh);
-      const next = setFor(alt);
-      if (!ids) ids = next;
       if (!alt) break;
-      if (readsEveryday(next)) {
-        ids = next;
-        break;
-      }
+      const next = tip && alt.id === tip.model.id ? tipSet : setFor(alt);
+      if (!pick || next.everyday > 0) pick = next;
+      if (next.everyday > 0) break;
       rejected.add(alt.id);
     }
-    return ids;
+    // The tip's model stays unless the narrow pick keeps more columns in
+    // everyday units; then Compare names the tip it leaves out.
+    if (tipSet && (!pick || tipSet.everyday >= pick.everyday)) return tipSet.ids;
+    if (tip && pick) {
+      compareTipLeftOut = { model: tip.model, wide: !narrow(tip.model) };
+      return pick.ids;
+    }
+    return (pick || setFor(null)).ids;
   }
 
   function balancedTrioIds() {
@@ -1160,6 +1184,8 @@
    * or a tip pointing to a calculator, a maps or weather app, or the clock).
    */
   let rightSizeAction = null;
+  // The model the right-size banner offers while it shows one, else null.
+  let rightSizeModelId = null;
 
   function renderRightSize(analysis, rows, answeredHere) {
     const rsEl = $('web-rightsize');
@@ -1173,6 +1199,7 @@
         })
       : null;
     const shown = rs && (rs.kind === 'effort' || rs.kind === 'model') && !rows.some((r) => r.tip.kind === rs.kind);
+    rightSizeModelId = shown && rs.kind === 'model' ? rs.model.id : null;
     rsEl.classList.toggle('hidden', !shown);
     if (!shown) {
       $('web-rightsize-text').textContent = '';
@@ -2049,8 +2076,44 @@
     renderCompare();
   }
 
+  /** The model the coach's tips or right-size banner offer a switch to now, else null. */
+  function coachModelTipId() {
+    if (!state.analysis || !state.impact) return null;
+    const row = rankedTips(state.analysis).find((r) => r.action && r.action.kind === 'model');
+    return row ? row.action.model.id : rightSizeModelId;
+  }
+
+  /**
+   * One line under Compare's results when its first view leaves out the
+   * model the coach's tip offers (defaultCompareIds), so the two don't name
+   * different switches without a word: why it isn't there, and a button to
+   * add it. It sits below the table, so showing it moves nothing above.
+   */
+  function syncCompareTipNote() {
+    const left = compareTipLeftOut;
+    const shown = !!left && !state.compareEdited && !state.compareIds.includes(left.model.id) &&
+      coachModelTipId() === left.model.id;
+    $('compare-tip-note').classList.toggle('hidden', !shown);
+    if (!shown) return;
+    setText($('compare-tip-note-text'), left.wide
+      ? `${left.model.name}, the coach's tip, isn't shown: its range is too wide to read beside these in everyday units.`
+      : `${left.model.name}, the coach's tip, isn't shown: with it, fewer of these columns would read in everyday units.`);
+  }
+
+  function addLeftOutTip() {
+    const left = compareTipLeftOut;
+    if (!left || state.compareIds.includes(left.model.id)) return;
+    if (!toggleCompareModel(left.model.id)) return;
+    // The button has gone with the line: focus stays where it was, on the
+    // results just above it, without scrolling the page; the toast says
+    // what changed.
+    $('compare-results').focus({ preventScroll: true });
+    showToast(`Added ${left.model.name} to Compare`);
+  }
+
   function syncCompareContextBar() {
     followCoach();
+    syncCompareTipNote();
     const syncStatus = $('compare-sync-status');
     const envEl = $('compare-context-env');
     const resetBtn = $('compare-sync-reset');
@@ -2603,6 +2666,7 @@
     });
 
     $('compare-sync-reset').addEventListener('click', syncCompareToCoach);
+    $('compare-tip-add').addEventListener('click', addLeftOutTip);
 
     const inSlider = $('compare-input-slider');
     const outSlider = $('compare-output-slider');

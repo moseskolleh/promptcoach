@@ -2660,6 +2660,20 @@ button.info-chip[aria-expanded="true"] {
   color: var(--text-dim);
 }
 
+/* The coach's tip that Compare's first view leaves out, under the results,
+   with a button that adds it. */
+.compare-tip-note {
+  margin: -8px 0 20px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.compare-tip-add {
+  position: relative;
+  white-space: nowrap;
+}
+
 /* Compare chart: floating ranges on a log axis */
 .chart-card h3 {
   font-size: 1.25rem;
@@ -3949,6 +3963,12 @@ html.has-sticky-pill body {
   .demo-dots button,
   .demo-pause-btn {
     position: relative;
+  }
+  /* "Add it" stays a link in its line; a 44px hit area around it. */
+  .compare-tip-add::before {
+    content: '';
+    position: absolute;
+    inset: -12px -10px;
   }
   .demo-dots button::before {
     content: '';
