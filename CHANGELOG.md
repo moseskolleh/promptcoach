@@ -5,6 +5,19 @@ the ones in [PLAN.md](PLAN.md).
 
 ## Unreleased
 
+### Site and extension: round three, last pass (2026-12-24)
+
+Two checks of the second pass found nine low problems, two of them side effects of that pass. All are fixed here; translation prompts on GPT-6.2 Sol stay as recorded below.
+
+- **Compare's first view reads in everyday units again, and says when it leaves out the tip's model.** Its frontier peer is the one that leaves the most columns in everyday units. The tip's model stays unless a narrower pick keeps more columns in everyday units; then one line under the results names it and says why ("its range is too wide to read beside these in everyday units"), with an "Add it" button. Over 8 coach models and 8 prompts, first views with all three columns in everyday units went from 27 back to 44 (26 to 44 on a second set); the tip's model is in Compare for 27 of 40 tips, and the line names it for the other 13.
+- **The popup's Compare pair is the coach's model and the model its tip offers**, with Claude Haiku 5.5 only where no model is clearly greener. It follows the Coach tab until you pick models.
+- **Shared links keep a level carried from another model**, so High picked on Claude Opus 5.6 and carried to Claude Fable 5.2 opens with the sender's Compare, model tip and saving. Links without it open as before.
+- **Smaller fixes.**
+  - Tapping a default segment that only stands in for a carried level (Expert for Max on Grok 4.7) clears the level again; tapping the carried level itself still keeps it.
+  - In-page pill: its name has no space before the comma ("…est., EcoPrompt Coach"), and before any typing it is "EcoPrompt Coach, no estimate yet".
+  - Demo skins keep a visually hidden h1 after a reply.
+  - The CLI's `--help` and the MCP server's `coach_prompt` description say that an effort given is carried even when it is the model's default.
+
 ### Site and extension: round three, second pass (2026-12-24)
 
 A second check of round three found two medium and nine low problems. One (translation prompts on GPT-6.2 Sol whose Compare still reads in Wh, mL and g) is left: no greener model below Sol's Instant keeps an everyday unit beside the frontier peer. The rest are fixed here.
