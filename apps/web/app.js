@@ -1355,6 +1355,7 @@
   }
 
   function updateCoach() {
+    leaveEditedSharedLink();
     const text = $('prompt-input').value;
     $('clear-prompt-btn').classList.toggle('hidden', text.length === 0);
 
@@ -1753,18 +1754,60 @@
   }
 
   /**
-   * Open a #share? link in the coach. The link stays in the address bar, so
-   * a reload (or a phone restoring a discarded tab) opens it again and it
-   * can still be copied. The history entry it was opened in is marked with
-   * it: coming Back to that entry (after the save toast's View, or a nav
-   * link) is not a new link, so the user's edits stay. Opening the link
-   * anew, even the same one, makes a new entry, which opens it.
+   * What a #share? link sets, as one string: the prompt, model, grid,
+   * picked level and a set answer length. The history entry a link was
+   * opened in keeps it, so a change to any of them is told apart from the
+   * link.
+   */
+  function sharedLinkSignature() {
+    return JSON.stringify([
+      $('prompt-input').value, state.modelId, state.regionKey, state.wantedEffort,
+      state.outputTouched ? state.outputTokens : null
+    ]);
+  }
+
+  // Whether boot has opened the link in the address bar (or found none):
+  // until then the coach shows its defaults, not what the link sets.
+  let sharedLinkSettled = false;
+
+  /**
+   * Once the coach no longer shows what an opened #share? link set (its
+   * prompt, model, effort, grid or length changed), the address bar says
+   * #coach instead, so copying the address never shares the link's
+   * original as if it were the edit, and pasting the same link again is a
+   * new address, which opens it. The entry keeps the link (history.state),
+   * so a reload, or a phone restoring the tab, still opens it.
+   */
+  function leaveEditedSharedLink() {
+    if (!sharedLinkSettled || !location.hash.startsWith('#share?')) return;
+    const marked = window.history && window.history.state;
+    if (!marked || marked.openedShare !== location.hash || marked.openedSig === sharedLinkSignature()) return;
+    if (typeof window.history.replaceState !== 'function') return;
+    window.history.replaceState(marked, '', `${location.pathname}${location.search}#coach`);
+  }
+
+  /**
+   * Open a #share? link in the coach. Until the user changes what it set,
+   * the link stays in the address bar, so a reload (or a phone restoring a
+   * discarded tab) opens it again and it can still be copied; after a
+   * change the address says #coach (leaveEditedSharedLink), and a reload
+   * of that entry still opens the link, which the entry keeps. The entry
+   * is marked with the link: coming Back to it (after the save toast's
+   * View, or a nav link) is not a new link, so the user's edits stay.
+   * Opening a link anew makes a new entry, which opens it.
    */
   function applySharedLink({ fromHashChange = false } = {}) {
-    if (location.hash.startsWith('#share?')) {
-      const opened = window.history && window.history.state && window.history.state.openedShare;
-      if (fromHashChange && opened === location.hash) return false;
-      const params = new URLSearchParams(location.hash.slice('#share?'.length));
+    const marked = window.history && window.history.state;
+    const kept = !fromHashChange && marked && typeof marked.openedShare === 'string' && marked.openedShare.startsWith('#share?')
+      ? marked.openedShare
+      : null;
+    const link = location.hash.startsWith('#share?') ? location.hash : kept;
+    if (link) {
+      if (fromHashChange && marked && marked.openedShare === link) {
+        leaveEditedSharedLink();
+        return false;
+      }
+      const params = new URLSearchParams(link.slice('#share?'.length));
       const p = params.get('p');
       if (!p) return false;
       openInCoach(p, {
@@ -1774,7 +1817,10 @@
         outTokens: Number(params.get('o'))
       });
       if (window.history && typeof window.history.replaceState === 'function') {
-        window.history.replaceState({ ...(window.history.state || {}), openedShare: location.hash }, '');
+        const mark = { ...(marked || {}), openedShare: link, openedSig: sharedLinkSignature() };
+        // A reload of an entry the user had edited puts the link back in the address bar.
+        if (location.hash === link) window.history.replaceState(mark, '');
+        else window.history.replaceState(mark, '', `${location.pathname}${location.search}${link}`);
       }
       return true;
     }
@@ -3754,6 +3800,7 @@
     initLibrary();
     initTeams();
     if (!applySharedLink()) updateCoach();
+    sharedLinkSettled = true;
   }
 
   function registerServiceWorker() {
