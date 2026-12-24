@@ -5,6 +5,20 @@ the ones in [PLAN.md](PLAN.md).
 
 ## Unreleased
 
+### Site and extension: round three, second pass (2026-12-24)
+
+A second check of round three found two medium and nine low problems. One (translation prompts on GPT-6.2 Sol whose Compare still reads in Wh, mL and g) is left: no greener model below Sol's Instant keeps an everyday unit beside the frontier peer. The rest are fixed here.
+
+- **The coach's model tip and Compare agree.** Compare's first view takes the model the tip (and the right-size banner) offers whenever the set still keeps an everyday unit; a narrower one stands in only when every column would read technical.
+- **The CLI and MCP price a model tip at the level asked**, as their Compare does, so `--effort high` on Claude Fable 5.2 says Claude Haiku 5.5 uses "at least 41% less", the saving between the two Compare rows, not 75%. The carry rule now holds on every surface. The SDK prices a level a model doesn't offer at its default, as the web and popup do.
+- **Shared links:** once you change what a link opened (prompt, model, effort, grid or length), the address bar says `#coach`, so copying it never shares the original as your edit, and pasting the same link again opens it. A reload still opens the link.
+- **Smaller fixes.**
+  - Compare's effort line names the shared level: "Low effort (Fast on Grok 4.7) where offered", not "Fast", on the web and in the popup.
+  - Tapping the effort segment that is already checked keeps a level carried from another model.
+  - With no prompt, Compare picks its greener model at the carried level.
+  - In-page pill: its accessible name is what it shows, then "EcoPrompt Coach"; on a 320 px screen it stays inside the edges and its figure wraps.
+  - Demo skins: the Claude and ChatGPT skins' own text and links pass 4.5:1, and the Gemini skin's mode switch is named for what it shows.
+
 ### Site and extension: the UX audit, round three (2026-12-24)
 
 Two final checkers (one in a browser at six layouts, one in the code and the numbers) found four medium and eleven low problems left after round two. One (the "Try again" load starting on Claude Fable 5.2) was already fixed; the rest are fixed here.
