@@ -107,6 +107,9 @@ function runCli(argv = process.argv.slice(2)) {
     : null;
 
   // Ranked by the saving each makes on this prompt, as every surface ranks them.
+  // A model tip prices the switch as --compare prices that model: at the
+  // level asked where the model offers it, else its own default (the carry
+  // rule), even when the level asked is this model's default.
   const tips = core.coachTips(analysis, {
     engine,
     modelId: opts.modelId,
@@ -114,6 +117,7 @@ function runCli(argv = process.argv.slice(2)) {
     outTokens,
     taskMultiplier: analysis.energyMultiplier,
     effort: opts.effort,
+    carriedEffort: opts.effort || null,
     region: opts.region,
     outputPinned: Number.isFinite(opts.outTokens) && opts.outTokens > 0
   }, prompt);

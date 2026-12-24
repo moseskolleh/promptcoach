@@ -227,7 +227,10 @@ function createMcpHandler() {
       });
       const impact = engine.estimateImpact(req);
       // The coach's tips (coachTips), as the web, popup, pill and CLI show
-      // them: each with its saving worked out on this prompt.
+      // them: each with its saving worked out on this prompt. A model tip
+      // prices the switch as compare_models prices that model: at the level
+      // asked where the model offers it, else its own default (the carry
+      // rule), even when the level asked is this model's default.
       const tips = core.coachTips(analysis, {
         engine,
         modelId,
@@ -235,6 +238,7 @@ function createMcpHandler() {
         outTokens: analysis.outputEstimate.estimated,
         taskMultiplier: analysis.energyMultiplier,
         effort: args.reasoningEffort,
+        carriedEffort: args.reasoningEffort || null,
         region: args.regionKey
       }, prompt);
       return {

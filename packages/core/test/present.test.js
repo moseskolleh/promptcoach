@@ -240,6 +240,50 @@ test('MCP and the CLI refuse an effort the model does not offer, naming the ones
   assert.strictEqual(fableRow.whText, core.describeImpact(engine.estimateImpact(core.impactRequest({ modelId: fable.id, inTokens: 100, outTokens: 300 }))).whText);
 });
 
+test("the CLI's and MCP's model tip prices the switch as their Compare prices that model, at the level asked", () => {
+  // --effort high on Claude Fable 5.2 (its default): --compare lists Claude
+  // Haiku 5.5 at High, so the tip's saving is Haiku at High too, not Haiku
+  // at its own default.
+  const cli = require('../bin/ecoprompt.js');
+  const { createMcpHandler } = require('../../mcp/src/server.js');
+  const mcp = createMcpHandler();
+  const prompt = 'What is the capital of France and why is it historically important?';
+  const analysis = core.analyzePrompt(prompt);
+  const modelTip = (tips) => tips.find((t) => t.action && t.action.kind === 'model') || null;
+  let checked = 0;
+  for (const modelId of ['claude-fable-5-2', 'claude-opus-5-6', 'gpt-6.2-sol', 'gpt-6.3-astra', 'grok-4.7']) {
+    for (const effort of [null, ...core.effortOptions(engine.getModel(modelId)).map((o) => o.level)]) {
+      const label = `${modelId} at ${effort || 'no level'}`;
+      const json = JSON.parse(cli.runCli([prompt, '--model', modelId, '--compare', '--json', ...(effort ? ['--effort', effort] : [])]).output);
+      const tip = modelTip(json.tips);
+      const viaMcp = modelTip(mcp.callTool('coach_prompt', { prompt, modelId, ...(effort ? { reasoningEffort: effort } : {}) }).tips);
+      assert.deepStrictEqual(viaMcp, tip, label);
+      if (!tip) continue;
+      // The pair as --compare prices it (and compare_models, which takes
+      // the same level): each model at the level where it offers it.
+      const cmp = engine.compareModels({
+        modelIds: [modelId, tip.action.modelId],
+        inputTokens: analysis.tokens,
+        outputTokens: analysis.outputEstimate.estimated,
+        optionsFor: core.compareOptionsFor({ taskMultiplier: analysis.energyMultiplier, effort })
+      });
+      const row = (id) => cmp.results.find((r) => r.model.id === id);
+      assert.strictEqual(tip.savingPercent, core.savingClaim(row(tip.action.modelId), row(modelId)).percentage, label);
+      const listed = json.comparison.results.find((r) => r.id === tip.action.modelId);
+      assert.strictEqual(listed.whText, core.describeImpact(row(tip.action.modelId)).whText, label);
+      checked += 1;
+    }
+  }
+  assert.ok(checked >= 10, `${checked} tips checked`);
+  const fableAt = (extra) => modelTip(JSON.parse(cli.runCli([prompt, '--model', 'claude-fable-5-2', '--json', ...extra]).output).tips);
+  const atHigh = fableAt(['--effort', 'high']);
+  const atDefault = fableAt([]);
+  assert.strictEqual(atHigh.action.modelId, 'claude-haiku-5-5');
+  assert.strictEqual(atDefault.action.modelId, 'claude-haiku-5-5');
+  assert.ok(atHigh.savingPercent < atDefault.savingPercent, `Haiku kept at High saves less (${atHigh.savingPercent}% vs ${atDefault.savingPercent}%)`);
+  assert.match(cli.runCli([prompt, '--model', 'claude-fable-5-2', '--effort', 'high']).output, new RegExp(`Claude Haiku 5\\.5 uses at least ${atHigh.savingPercent}% less`));
+});
+
 test('every model list orders providers A to Z, case ignored, each in catalog order', () => {
   const models = engine.listModels();
   const groups = core.providerGroups(models);
