@@ -286,11 +286,12 @@
    * frontier peer, the large model from another provider whose short-query
    * estimate sits closest to the coach model's. The peer is a well-known
    * frontier model (priced by tier, as the big closed labs' are) where one
-   * fits. Neither the greener model nor the peer is one whose range spans
-   * three grades or more (the greener model's as its row will show it, the
-   * peer's at a short query): it would overlap everything, let the first
-   * banner claim nothing, and stretch a column past every everyday unit, so
-   * the first view would read in Wh, mL and g only.
+   * fits. The peer is never one whose range spans three grades or more at
+   * a short query: it would overlap everything, let the first banner claim
+   * nothing, and stretch a column past every everyday unit, so the first
+   * view would read in Wh, mL and g only. The greener model is the tip's
+   * own whenever the set still keeps an everyday unit; only when it doesn't
+   * is a narrower one (under three grades, as its row will show it) tried.
    */
   function defaultCompareIds() {
     const coachId = state.modelId;
@@ -340,14 +341,20 @@
       const rels = state.conv.forImpacts(cmp.results);
       return ['energy', 'water', 'carbon'].some((k) => rels.every((r) => r && r[k].everyday));
     };
-    // The greener model: the coach's tip's where it is narrow, else, when
-    // no model is clearly greener (the ranges overlap), the lowest-energy
-    // narrow one likely below it, so the set still shows the low end. One
-    // whose range, beside the others, still leaves every column in Wh, mL
-    // and g gives way to the next, a few times at most; if none reads in
-    // everyday units, the first choice stands.
-    const rejected = new Set();
-    let ids = null;
+    // The greener model: the one the coach's tip offers (greenerModel, as
+    // the tip and the right-size banner call it), so the tip and Compare
+    // name the same switch, wherever the set it makes keeps an everyday
+    // unit in a column. Only when that set reads in Wh, mL and g in every
+    // column does a narrower one take its place: the tip's own model where
+    // it is narrow, else, when no model is clearly greener (the ranges
+    // overlap), the lowest-energy narrow one likely below it, so the set
+    // still shows the low end. One whose range, beside the others, still
+    // leaves every column technical gives way to the next, a few times at
+    // most; if none reads in everyday units, the tip's model stands.
+    const tip = EcoPromptCore.greenerModel(state.engine, inputs);
+    let ids = tip ? setFor(tip.model) : null;
+    if (ids && readsEveryday(ids)) return ids;
+    const rejected = new Set(tip ? [tip.model.id] : []);
     for (let tries = 0; tries < 3; tries++) {
       const accept = (m) => !rejected.has(m.id) && narrow(m);
       const greener = EcoPromptCore.greenerModel(state.engine, inputs, undefined, accept);

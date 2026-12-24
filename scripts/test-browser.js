@@ -1744,6 +1744,47 @@ async function main() {
         assert.ok(!followed.ids.includes(first.coach), 'the old coach model left with the coach');
         assert.deepStrictEqual(followed.units, [1, 1, 1]);
 
+        // The coach's model tip and Compare's first view name the same
+        // switch: where the set with the tip's model keeps an everyday
+        // unit, that model is in it, and so is the right-size banner's.
+        const tipAgrees = await page.evalJs(`new Promise((resolve) => {
+          const cases = [];
+          for (const m of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-2']) {
+            for (const p of ['What is the capital of France and why is it historically important?', 'Explain photosynthesis simply', 'List five tips for better sleep']) cases.push([m, p]);
+          }
+          const out = [];
+          const next = () => {
+            if (!cases.length) return resolve(out);
+            const [m, p] = cases.shift();
+            const sel = document.getElementById('model-select');
+            sel.value = m;
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+            const input = document.getElementById('prompt-input');
+            input.value = p;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            setTimeout(() => {
+              const tipBtn = [...document.querySelectorAll('.tip-action')].map((b) => b.textContent).find((t) => /Switch to /.test(t));
+              const rs = document.getElementById('web-rightsize');
+              const rsBtn = rs.classList.contains('hidden') ? null : document.getElementById('web-rightsize-btn').textContent;
+              const named = [tipBtn, rsBtn].filter((t) => t && /Switch to /.test(t)).map((t) => t.replace(/^.*Switch to /, '').replace(/ \\(.*$/, ''));
+              const rows = [...document.querySelectorAll('.compare-table tbody tr')];
+              const cells = [2, 3, 4].map((col) => rows.map((r) => r.children[col].firstChild.textContent));
+              out.push({
+                m, p, named,
+                names: rows.map((r) => r.querySelector('.cell-model').textContent.replace(/\\s*Your model$/i, '').trim()),
+                everyday: cells.filter((c) => !c.every((t) => /(Wh|mL|L|CO₂e)$/.test(t))).length
+              });
+              next();
+            }, 400);
+          };
+          next();
+        })`);
+        for (const v of tipAgrees) {
+          assert.ok(v.named.length > 0, `${v.m} · ${v.p}: a model tip`);
+          assert.ok(v.everyday > 0, `${v.m} · ${v.p}: Compare keeps an everyday unit`);
+          for (const name of v.named) assert.ok(v.names.some((n) => n.startsWith(name)), `${v.m} · ${v.p}: ${name} in ${v.names.join(', ')}`);
+        }
+
         // The first view on the default model keeps an everyday unit for an
         // ordinary prompt (a greener model whose range would stretch every
         // column past every unit gives way to the next).
