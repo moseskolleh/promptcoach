@@ -2294,6 +2294,65 @@ async function main() {
       } finally {
         await popup.close();
       }
+
+      // Compare's pair is the coach's model and the model the Coach tab's
+      // tip offers (core greenerModel), not always Claude Haiku 5.5. It
+      // follows the coach until a model is ticked; Reset pair brings it back.
+      const tipPopup = await browser.newPage(`http://127.0.0.1:${port}/ext/popup.html`, {
+        init: popupChromeStub({
+          sync: { eco_settings: { defaultModel: 'grok-4.7' } },
+          session: { eco_popup_state: { prompt: 'What is the capital of France and why is it historically important?' } }
+        })
+      });
+      try {
+        await tipPopup.waitFor('document.getElementById("model-select").options.length > 10');
+        const pair = await tipPopup.evalJs(`new Promise((resolve) => {
+          const tipName = () => ([...document.querySelectorAll('#top-tip-list button, #tips-list button')].map((b) => b.textContent).find((t) => /Switch to /.test(t)) || '').replace(/^.*Switch to /, '').replace(/ \\(.*$/, '');
+          const rows = () => [...document.querySelectorAll('.cmp-name')].map((n) => n.textContent);
+          const tab = (name) => document.querySelector('.tab[data-tab="' + name + '"]').click();
+          setTimeout(() => {
+            const out = { tip: tipName() };
+            tab('compare');
+            out.rows = rows();
+            out.banner = document.getElementById('savings-banner').textContent;
+            // A new prompt in the Coach tab: the pair follows its tip.
+            tab('coach');
+            const input = document.getElementById('prompt-input');
+            input.value = 'Plan a 7-day trip to Japan with daily itinerary and budget.';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            setTimeout(() => {
+              out.tip2 = tipName();
+              tab('compare');
+              out.rows2 = rows();
+              // A model ticked by hand stays through a coach change.
+              const box = document.querySelector('#model-checklist input[value="claude-sonnet-5-6"]');
+              box.checked = true;
+              box.dispatchEvent(new Event('change', { bubbles: true }));
+              tab('coach');
+              const sel = document.getElementById('model-select');
+              sel.value = 'claude-opus-5-6';
+              sel.dispatchEvent(new Event('change', { bubbles: true }));
+              tab('compare');
+              out.edited = rows();
+              document.getElementById('compare-reset-btn').click();
+              out.reset = rows();
+              tab('coach');
+              out.tip3 = tipName();
+              resolve(out);
+            }, 600);
+          }, 600);
+        })`);
+        assert.strictEqual(pair.tip, 'Gemma 4 26B-A4B');
+        assert.deepStrictEqual([...pair.rows].sort(), ['Gemma 4 26B-A4B', 'Grok 4.7'], pair.rows.join(', '));
+        assert.match(pair.banner, /switching from Grok 4\.7 to Gemma 4 26B-A4B/);
+        assert.ok(pair.tip2, 'a model tip for the trip plan');
+        assert.deepStrictEqual([...pair.rows2].sort(), [pair.tip2, 'Grok 4.7'].sort(), pair.rows2.join(', '));
+        assert.deepStrictEqual([...pair.edited].sort(), [pair.tip2, 'Claude Sonnet 5.6', 'Grok 4.7'].sort(), 'a hand-picked set stays');
+        assert.ok(pair.tip3, 'a model tip on Opus');
+        assert.deepStrictEqual([...pair.reset].sort(), ['Claude Opus 5.6', pair.tip3].sort(), 'Reset pair: the coach model and its tip');
+      } finally {
+        await tipPopup.close();
+      }
     });
 
     await run('UI Overhaul: Dark & Light moseskolleh.github.io themes, cross-page sync, host-adaptive pill, and demo drawer', async () => {

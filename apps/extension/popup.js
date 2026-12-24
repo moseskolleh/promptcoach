@@ -42,6 +42,9 @@
     inputTokens: 100,
     outputTokens: 300,
     compareIds: [],
+    // True once the user ticks or unticks a model in Compare; until then
+    // the pair follows the coach (defaultComparePair).
+    compareEdited: false,
     // The effort level the user wants ('' for each model's default), kept
     // apart from the select: the select shows what the current model makes
     // of it (core effortFor), so a level one model offers only as its
@@ -114,7 +117,8 @@
           prompt: state.prompt,
           modelId: $('model-select').value,
           effort: state.wantedEffort,
-          compareIds: state.compareIds
+          compareIds: state.compareIds,
+          compareEdited: state.compareEdited
         }
       });
     } catch (_e) {
@@ -570,10 +574,42 @@
   // Compare tab
   // --------------------------------------------------------------------------
 
+  /**
+   * Compare's pair until the user picks models: the coach's model and the
+   * model the Coach tab's tip offers for this prompt (core greenerModel,
+   * with the Coach tab's own inputs), so the two name the same switch, as
+   * the web's Compare does. With no prompt, the greener model at a short
+   * query, as on the web. Where no model is clearly greener, the first
+   * Small model (Claude Haiku 5.5).
+   */
   function defaultComparePair() {
     const currentId = $('model-select').value;
+    const text = state.prompt.trim();
+    const analysis = text ? Core.analyzePrompt(text) : null;
+    const q = Core.QUICK_QUERY;
+    const tip = currentId && state.engine.getModel(currentId)
+      ? Core.greenerModel(state.engine, {
+        modelId: currentId,
+        inTokens: analysis ? analysis.tokens : q.inTokens,
+        outTokens: analysis ? analysis.outputEstimate.estimated : q.outTokens,
+        ...(analysis ? { taskMultiplier: analysis.energyMultiplier } : {}),
+        ...popupInputs()
+      })
+      : null;
     const small = state.models.find((m) => m.sizeClass === 'Small' && m.id !== currentId) || state.models[0];
-    return [...new Set([currentId, small.id].filter(Boolean))];
+    return [...new Set([currentId, tip ? tip.model.id : small.id].filter(Boolean))];
+  }
+
+  /** Until the user picks models, Compare's pair follows the coach's model, prompt and effort. */
+  function followCoachPair() {
+    if (state.compareEdited) return;
+    const pair = defaultComparePair();
+    if (pair.join('|') === state.compareIds.join('|')) return;
+    state.compareIds = pair;
+    document.querySelectorAll('#model-checklist .check-row input').forEach((box) => {
+      box.checked = pair.includes(box.value);
+    });
+    enforceCheckLimit();
   }
 
   function populateChecklist() {
@@ -647,6 +683,7 @@
     } else {
       state.compareIds = state.compareIds.filter((id) => id !== box.value);
     }
+    state.compareEdited = true;
     enforceCheckLimit();
     renderCompare();
     saveSession();
@@ -670,6 +707,7 @@
   }
 
   function renderCompare() {
+    followCoachPair();
     if (document.activeElement !== $('compare-in')) {
       $('compare-in').value = state.inputTokens;
     }
@@ -1227,8 +1265,9 @@
     const kept = Array.isArray(session.compareIds)
       ? [...new Set(session.compareIds.map((id) => state.engine.currentSuccessor(id)).filter(Boolean))]
       : [];
-    if (kept.length) {
+    if (kept.length && session.compareEdited) {
       state.compareIds = kept.slice(0, 4);
+      state.compareEdited = true;
       populateChecklist();
     } else {
       state.compareIds = defaultComparePair();
@@ -1301,6 +1340,7 @@
     $('compare-in').addEventListener('input', onTokensInput);
     $('compare-out').addEventListener('input', onTokensInput);
     $('compare-reset-btn').addEventListener('click', () => {
+      state.compareEdited = false;
       state.compareIds = defaultComparePair();
       populateChecklist();
       renderCompare();
