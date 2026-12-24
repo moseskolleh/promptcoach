@@ -5,6 +5,25 @@ the ones in [PLAN.md](PLAN.md).
 
 ## Unreleased
 
+### Site and extension: the UX audit, round three (2026-12-24)
+
+Two final checkers (one in a browser at six layouts, one in the code and the numbers) found four medium and eleven low problems left after round two. One (the "Try again" load starting on Claude Fable 5.2) was already fixed; the rest are fixed here.
+
+- **One carry rule for a model switch, on every surface.** Switching model keeps the level you picked where the new model offers it, else the new model's default, and a pick outlives a model that lacks it. The web's model select now does this (it reset the effort), as its tips, the Explorer's Coach button, the popup and the in-page pill do. A tip's saving is priced the way the switch will be: the pill's model tip carries the saved setting. The web's model list and Compare price every model that way too.
+- **Shared links survive a reload.** An opened `#share?` link stays in the address bar, so a reload (or a phone restoring the tab) opens it again; Back to it after the save toast's View still keeps your edits.
+- **Compare's first view keeps everyday units.** Its greener model is no longer one whose range spans three grades, and a set that would read in Wh, mL and g only tries the next greener model. Columns that must read technical keep one prefix (never "563 Wh" above "2.44 kWh"), in the table, the popup and beside the chart's bars.
+- **Coach figures** read as the technical range rather than counting past 1,000 ("4–1,975 drops") or mixing two things ("between under a second of breathing and sending 4 short emails"), and that figure isn't repeated beside itself.
+- **Smaller fixes.**
+  - Explorer: under the long sort, each grade is the long query's.
+  - The popup's Compare says which effort it prices.
+  - Phones: "Compare this prompt" and "Compare with" a newer model land on the results.
+  - Desktop: the floating grade steps aside while Compare's chart passes under it.
+  - In-page pill: a mode read off the page goes through the same effort rule (meta.ai's Instant on Muse Spark 1.3 is priced with thinking, and the card says so), and a prompt the device answers reads A on the pill as on the card.
+  - A provider's named mode reads alone in the effort tip ("Fast", not "Fast effort").
+  - The CLI and MCP server don't call a level the default for a model that decides for itself (Auto).
+  - Demo hub: links in the callout's sentence are underlined.
+  - `index.d.ts` passes `tsc --strict`.
+
 ### Site and extension: the UX audit, round two (2026-12-23)
 
 Two independent reviews of the live site (a first-time visitor's journey, and interaction on phones and desktops) found about 25 problems. Parallel agents implemented the fixes. Three checkers then re-examined every finding, in code, in a browser at four layouts, and in the numbers. A fixer closed what they found, and two final checkers confirmed it.
