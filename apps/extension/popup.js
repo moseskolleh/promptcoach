@@ -679,9 +679,15 @@
     if (document.activeElement !== $('compare-out')) {
       $('compare-out').value = state.outputTokens;
     }
+    // Which effort the rows are priced at, in the web's words: the wanted
+    // level where a model offers it, else each model's default.
+    const wanted = state.wantedEffort;
+    const effortNote = wanted
+      ? `${Core.effortPhrase(Core.effortLabel(state.engine.getModel($('model-select').value), wanted), wanted)} where offered, else each model's default.`
+      : "Each model at its default effort.";
     $('compare-context').textContent = state.analysis
-      ? `Synced to Coach: ${state.analysis.tokens} in, ~${state.analysis.outputEstimate.estimated} out (${state.analysis.taskType}).`
-      : 'Adjust token counts below, or draft a prompt in the Coach tab.';
+      ? `Synced to Coach: ${state.analysis.tokens} in, ~${state.analysis.outputEstimate.estimated} out (${state.analysis.taskType}). ${effortNote}`
+      : `Adjust token counts below, or draft a prompt in the Coach tab. ${effortNote}`;
 
     const banner = $('savings-banner');
     const tableWrap = $('compare-table-wrap');

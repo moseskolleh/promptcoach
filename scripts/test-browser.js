@@ -167,6 +167,10 @@ function startStaticServer() {
       if (rel === '/demo' || rel.startsWith('/demo/')) {
         base = path.join(root, 'apps', 'demo');
         rel = rel.slice('/demo'.length) || '/';
+      } else if (rel.startsWith('/ext/')) {
+        // The extension's own pages (the popup), opened with a chrome.* stub.
+        base = extDir;
+        rel = rel.slice('/ext'.length);
       }
       if (rel.endsWith('/')) rel += 'index.html';
       const target = path.normalize(path.join(base, rel));
@@ -279,11 +283,13 @@ async function launchChrome(chromeBin) {
     });
   }
 
-  async function newPage(url) {
+  async function newPage(url, { init = null } = {}) {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     await send('Page.enable', {}, sessionId);
     await send('Runtime.enable', {}, sessionId);
+    // A script that runs before the page's own (a chrome.* stub for the popup).
+    if (init) await send('Page.addScriptToEvaluateOnNewDocument', { source: init }, sessionId);
     const loaded = once('Page.loadEventFired', sessionId);
     await send('Page.navigate', { url }, sessionId);
     await loaded;
@@ -350,6 +356,34 @@ async function launchChrome(chromeBin) {
   }
 
   return { newPage, close };
+}
+
+/**
+ * A chrome.* stub for opening the popup as a page: storage areas seeded
+ * from `sync` and `session`, no tabs, no messages.
+ */
+function popupChromeStub({ sync = {}, session = {} } = {}) {
+  return `(() => {
+    const area = (data) => ({
+      get(keys, cb) {
+        let out = {};
+        if (keys === null || keys === undefined) out = { ...data };
+        else if (typeof keys === 'string') { if (keys in data) out[keys] = data[keys]; }
+        else if (Array.isArray(keys)) { for (const k of keys) if (k in data) out[k] = data[k]; }
+        else out = { ...keys, ...data };
+        if (cb) setTimeout(() => cb(JSON.parse(JSON.stringify(out))), 0);
+        return Promise.resolve(JSON.parse(JSON.stringify(out)));
+      },
+      set(items, cb) { Object.assign(data, JSON.parse(JSON.stringify(items))); if (cb) setTimeout(cb, 0); return Promise.resolve(); },
+      remove(keys, cb) { for (const k of [].concat(keys)) delete data[k]; if (cb) setTimeout(cb, 0); return Promise.resolve(); }
+    });
+    const ev = { addListener() {}, removeListener() {} };
+    window.chrome = {
+      storage: { sync: area(${JSON.stringify(sync)}), local: area({}), session: area(${JSON.stringify(session)}), onChanged: ev },
+      runtime: { sendMessage(m, cb) { if (cb) cb({}); }, onMessage: ev, lastError: null, getURL: (x) => x, openOptionsPage() {} },
+      tabs: { query(q, cb) { if (cb) cb([]); return Promise.resolve([]); }, create() {}, sendMessage() {} }
+    };
+  })();`;
 }
 
 /** Build the extension injection payload (CSS + in-page chrome stub + real extension scripts). */
@@ -1858,6 +1892,38 @@ async function main() {
         assert.strictEqual(grouped.headings, grouped.providers);
       } finally {
         await page.close();
+      }
+    });
+
+    await run('Extension popup: Compare names the effort it prices', async () => {
+      // A saved setting of Max on Claude Opus 5.6: Compare prices each model
+      // at Max where offered, else its default, and says so, as the web does.
+      const popup = await browser.newPage(`http://127.0.0.1:${port}/ext/popup.html`, {
+        init: popupChromeStub({ sync: { eco_settings: { reasoningEffort: 'max', defaultModel: 'claude-opus-5-6' } } })
+      });
+      try {
+        await popup.waitFor('document.getElementById("model-select").options.length > 10');
+        const read = await popup.evalJs(`new Promise((resolve) => {
+          const input = document.getElementById('prompt-input');
+          input.value = 'Write a detailed essay about the French revolution';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          setTimeout(() => {
+            document.querySelector('.tab[data-tab="compare"]').click();
+            const out = { model: document.getElementById('model-select').value, atMax: document.getElementById('compare-context').textContent };
+            const effort = document.getElementById('effort-select');
+            effort.value = '';
+            effort.dispatchEvent(new Event('change', { bubbles: true }));
+            document.querySelector('.tab[data-tab="coach"]').click();
+            document.querySelector('.tab[data-tab="compare"]').click();
+            out.atDefault = document.getElementById('compare-context').textContent;
+            resolve(out);
+          }, 600);
+        })`);
+        assert.strictEqual(read.model, 'claude-opus-5-6');
+        assert.match(read.atMax, /^Synced to Coach: .* Max effort where offered, else each model's default\.$/);
+        assert.match(read.atDefault, /Each model at its default effort\.$/);
+      } finally {
+        await popup.close();
       }
     });
 
