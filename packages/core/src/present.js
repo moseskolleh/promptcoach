@@ -627,6 +627,21 @@ function effortLabel(model, level) {
   return option ? option.label : (GENERIC_EFFORT_LABELS[level] || String(level));
 }
 
+// Labels that name an amount of effort, so copy says "High effort". Any
+// other label is a provider's named mode ("Instant", "Fast", "Expert",
+// "Thinking") and reads alone, as on the web's segments and the popup.
+const EFFORT_WORDS = new Set(['Minimal', 'Light', 'Low', 'Medium', 'Standard', 'High', 'Extra high', 'Max']);
+
+/**
+ * An effort label (effortLabel, effortOptions) as copy names it: "High
+ * effort", a named mode alone ("Fast", "Instant"), and a generic Off as
+ * "Thinking off".
+ */
+function effortPhrase(label, level) {
+  if (level === 'none') return label === 'Off' ? 'Thinking off' : label;
+  return EFFORT_WORDS.has(label) ? `${label} effort` : label;
+}
+
 /**
  * The reasoning-effort choices a model offers, in its provider's own words,
  * cheapest first: [{ level, label, isDefault }]. level is an EFFORT_LEVELS
@@ -1706,6 +1721,8 @@ const PresentModule = {
   halveLengthBudget,
   greenerModel,
   effortOptions,
+  effortLabel,
+  effortPhrase,
   effortFor,
   compareOptionsFor,
   compareProviders,

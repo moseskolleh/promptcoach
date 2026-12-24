@@ -279,6 +279,35 @@ test('a model switch is priced at the effort it leaves the new model on', () => 
   assert.deepStrictEqual(core.greenerModel(engine, { ...sol, effort: 'none' }), core.greenerModel(engine, sol));
 });
 
+test('a kept level (carriedEffort) prices a switch as the surface will price the new model', () => {
+  // The pill prices every model at the saved setting where it offers it;
+  // the popup and the web keep the picked level the same way. Claude Fable
+  // 5.2's default is High, so a setting of High prices it as no pick, but
+  // after a switch to Claude Haiku 5.5 the setting puts Haiku at High too.
+  const analysis = core.analyzePrompt('Write a detailed essay about the French revolution');
+  const base = { engine, inTokens: analysis.tokens, outTokens: analysis.outputEstimate.estimated, taskMultiplier: analysis.energyMultiplier };
+  let checked = 0;
+  for (const setting of ['none', 'low', 'standard', 'high', 'xhigh', 'max']) {
+    const kept = (id) => core.effortFor(engine.getModel(id), setting) || undefined;
+    for (const modelId of ['claude-fable-5-2', 'claude-opus-5-6', 'gpt-6.2-sol', 'gpt-6.3-astra', 'grok-4.7', 'gemini-helium']) {
+      const ctx = { ...base, modelId, effort: kept(modelId), carriedEffort: setting };
+      const greener = core.greenerModel(engine, ctx);
+      if (!greener) continue;
+      const before = engine.estimateImpact(core.impactRequest(ctx));
+      const after = engine.estimateImpact(core.impactRequest({ ...ctx, modelId: greener.model.id, effort: kept(greener.model.id) }));
+      assert.deepStrictEqual(greener.claim, core.savingClaim(after, before), `${modelId} at ${setting} → ${greener.model.id}`);
+      checked += 1;
+    }
+  }
+  assert.ok(checked >= 10, `${checked} switches checked`);
+  const fable = { ...base, modelId: 'claude-fable-5-2', effort: core.effortFor(engine.getModel('claude-fable-5-2'), 'high') || undefined };
+  const kept = core.greenerModel(engine, { ...fable, carriedEffort: 'high' });
+  const dropped = core.greenerModel(engine, fable);
+  assert.strictEqual(kept.model.id, 'claude-haiku-5-5');
+  assert.strictEqual(dropped.model.id, 'claude-haiku-5-5');
+  assert.ok(kept.claim.percentage < dropped.claim.percentage, 'Haiku kept at High saves less than Haiku at its default');
+});
+
 test("Compare prices each model at the effort it offers, as the coach's model tip does", () => {
   // Opus 5.6 at Max with the Roman Empire essay: the tip's suggested model
   // and the Compare row for it are the same estimate, so their saving agrees.

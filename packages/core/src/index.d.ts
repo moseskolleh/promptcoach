@@ -908,6 +908,10 @@ export interface ImpactExplanation {
 /** A model's reasoning-effort choices in its provider's words, cheapest first. */
 export interface EffortOption { level: string; label: string; isDefault: boolean }
 export function effortOptions(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined): EffortOption[];
+/** An effort level as the model's provider names it ("Medium" for OpenAI's standard), else its generic name ("Max"). */
+export function effortLabel(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string): string;
+/** An effort label as copy names it: "High effort", a named mode alone ("Fast", "Instant"), a generic Off as "Thinking off". */
+export function effortPhrase(label: string, level: string): string;
 /** Two provider names in the order every model list uses: A to Z, case ignored. */
 export function compareProviders(a: string, b: string): number;
 /** Models grouped by provider, providers A to Z (case ignored), each group in catalog order. */

@@ -983,6 +983,9 @@ async function main() {
           const pick = (id) => { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); };
           const read = () => document.getElementById('grade-letter').textContent + ' | ' + document.getElementById('grade-detail').textContent;
           const checked = () => document.querySelector('#reasoning-control [aria-checked="true"]');
+          // A level picked earlier carries across models (the carry rule):
+          // tapping the default clears it, so the next model starts unpicked.
+          document.querySelector('#reasoning-control button[data-default="true"]').click();
           pick(window.EcoPromptCore.DEFAULT_MODEL_ID);
           const def = document.querySelector('#reasoning-control button[data-default="true"]');
           const out = { label: def.textContent, defaultChecked: checked() === def, before: read() };
@@ -1096,6 +1099,49 @@ async function main() {
         if (effortSwitch.why && effortSwitch.checkedEffort !== 'auto') {
           assert.ok(effortSwitch.why.startsWith(`Reasoning effort ${effortSwitch.checkedLabel}`), `${effortSwitch.why} vs ${effortSwitch.checkedLabel}`);
         }
+
+        // The carry rule, from the model select: a picked level stays where
+        // the new model offers it, else the new model is at its default, and
+        // the pick outlives a model without it. The select's grades and
+        // Compare price every model the same way. Tapping a default clears it.
+        const carry = await page.evalJs(`new Promise((resolve) => {
+          const sel = document.getElementById('model-select');
+          const pick = (id) => { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+          const on = () => document.querySelector('#reasoning-control [aria-checked="true"]').dataset.effort;
+          const label = (id) => [...sel.options].find((o) => o.value === id).textContent;
+          const core = window.EcoPromptCore;
+          const engine = core.createBundledEngine().engine;
+          const grade = (id, effort) => core.quickGrades(engine, [{ id }], { effort })[id].gradeText;
+          const out = {};
+          pick('claude-opus-5-6');
+          document.querySelector('#reasoning-control button[data-effort="max"]').click();
+          pick('claude-haiku-5-5');
+          out.haiku = on();
+          pick('gemma-4-26b-a4b');
+          out.gemma = on();
+          out.gemmaDefault = document.querySelector('#reasoning-control button[data-default="true"]').dataset.effort;
+          out.context = document.getElementById('compare-context-env').textContent;
+          out.sonnetLabel = label('claude-sonnet-5-6');
+          out.sonnetAtMax = 'Claude Sonnet 5.6 · ' + grade('claude-sonnet-5-6', 'max');
+          out.gemmaLabel = label('gemma-4-26b-a4b');
+          out.gemmaAtDefault = 'Gemma 4 26B-A4B · ' + grade('gemma-4-26b-a4b', undefined);
+          pick('claude-sonnet-5-6');
+          out.sonnet = on();
+          document.querySelector('#reasoning-control button[data-default="true"]').click();
+          out.contextCleared = document.getElementById('compare-context-env').textContent;
+          pick('claude-opus-5-6');
+          out.opusAfterClear = on();
+          pick(core.DEFAULT_MODEL_ID);
+          setTimeout(() => resolve(out), 50);
+        })`);
+        assert.strictEqual(carry.haiku, 'max', 'Haiku offers Max: the pick stays');
+        assert.strictEqual(carry.gemma, carry.gemmaDefault, 'Gemma has no Max: its default');
+        assert.strictEqual(carry.sonnet, 'max', 'the pick outlives a model without it');
+        assert.match(carry.context, /Max effort where offered, else each model's default$/);
+        assert.strictEqual(carry.sonnetLabel, carry.sonnetAtMax, "the select's grade is the one picking the model gives");
+        assert.strictEqual(carry.gemmaLabel, carry.gemmaAtDefault);
+        assert.match(carry.contextCleared, /each model at its default effort$/);
+        assert.strictEqual(carry.opusAfterClear, 'standard', "tapping a default clears the pick: Opus at its default");
 
         // The headline leads with the likeliest figure and keeps the full
         // range under it; the A–E strip fills the grades the estimate spans

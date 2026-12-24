@@ -932,6 +932,11 @@
       taskMultiplier: lastAnalysis.energyMultiplier,
       effort: detectedEffort || settingEffort(modelId),
       thinkingOn: detectedEffort ? detectedEffort !== 'none' : undefined,
+      // After a switch on the site, the pill prices the new model at the
+      // saved setting where it offers it (settingEffort), so a model tip
+      // prices the switch that way too (core greenerModel), as the popup
+      // carries its level. A mode read off the page is the site's own.
+      carriedEffort: detectedEffort ? undefined : (settings.reasoningEffort || null),
       multiAgent: detectedMultiAgent,
       floorOnly: detectedFloorOnly,
       region: settings.regionKey,

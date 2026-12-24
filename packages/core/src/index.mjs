@@ -128,6 +128,8 @@ export const {
   summarizeSavingsLedger,
   evaluateWeeklyGoal,
   effortOptions,
+  effortLabel,
+  effortPhrase,
   effortFor,
   compareOptionsFor,
   compareProviders,

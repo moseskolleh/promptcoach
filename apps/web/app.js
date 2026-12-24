@@ -164,9 +164,15 @@
     // Read from core once loaded; a missing bundle is reported by boot().
     modelId: window.EcoPromptCore ? window.EcoPromptCore.DEFAULT_MODEL_ID : null,
     regionKey: 'default',
-    // null = price each model at its own default effort (the rule every
-    // view uses); a level key once the user picks one.
+    // The effort the coach's model is priced at: null = its own default
+    // (the rule every view uses), else a level it offers (storedEffort).
     reasoningEffort: null,
+    // The level the user picked (a segment, a tip, a link), null for none.
+    // It outlives a model that doesn't offer it: a model switch, from the
+    // select, a tip or the Explorer, keeps it where the new model offers it,
+    // else prices the new model at its default (core effortFor), and
+    // Compare and the model list price every model that way.
+    wantedEffort: null,
     outputTokens: 300,
     outputTouched: false,
     analysis: null,
@@ -232,6 +238,7 @@
     const { engine, converters } = EcoPromptCore.createBundledEngine();
     state.modelsRaw = EcoPromptCore.data.models;
     referenceImpactCache.clear();
+    selectGradeCache.clear();
     state.engine = engine;
     state.conv = converters;
     // A load that failed first and worked on "Try again" read no default
@@ -552,19 +559,43 @@
 
   /* ============================ 5. Coach ============================ */
 
+  // A model's grade at a short query as the model select shows it: at the
+  // effort picking it would leave it on (core quickGrades: the picked level
+  // where it offers it, else its default), so the label is the grade the
+  // coach then shows. Kept per picked level.
+  const selectGradeCache = new Map();
+
+  function selectGrade(modelId) {
+    const key = `${state.wantedEffort || ''}|${modelId}`;
+    if (!selectGradeCache.has(key)) {
+      const grades = EcoPromptCore.quickGrades(state.engine, [{ id: modelId }], { effort: state.wantedEffort || undefined });
+      selectGradeCache.set(key, grades[modelId]);
+    }
+    return selectGradeCache.get(key);
+  }
+
+  /** The select's labels and the note under it, after the picked level changes. */
+  function syncModelSelectGrades() {
+    for (const opt of $('model-select').options) {
+      const m = state.engine.getModel(opt.value);
+      const desc = m && selectGrade(m.id);
+      if (m) opt.textContent = `${m.name} · ${desc ? desc.gradeText : '?'}`;
+    }
+    syncModelGradeNote();
+  }
+
   /**
    * Under the model select, the selected model's grade at a short query:
    * the grade it most likely gets and the other end of its range ("Most
    * likely E at a short query, from D"), so a range never reads as one grade.
    */
   function syncModelGradeNote() {
-    const impact = shortQueryImpact(state.modelId);
+    const desc = selectGrade(state.modelId);
     const note = $('model-grade-note');
-    if (!impact) {
+    if (!desc) {
       note.classList.add('hidden');
       return;
     }
-    const desc = describeImpact(impact);
     paintGrade($('model-grade-pill'), desc);
     let text = 'at a short query';
     if (desc.gradeSpan.length >= 2 && desc.likelyWh !== null) {
@@ -587,8 +618,7 @@
     // The selected model's likeliest grade is said under the select
     // (syncModelGradeNote).
     const option = (m) => {
-      const impact = shortQueryImpact(m.id);
-      const desc = impact ? describeImpact(impact) : null;
+      const desc = selectGrade(m.id);
       const opt = document.createElement('option');
       opt.value = m.id;
       opt.textContent = `${m.name} · ${desc ? desc.gradeText : '?'}`;
@@ -839,9 +869,25 @@
     });
   }
 
-  function selectModel(modelId, effort) {
+  /**
+   * Keep a picked level (state.wantedEffort) and price the coach's model at
+   * what it makes of it (storedEffort). The model list's grades follow it.
+   */
+  function setWantedEffort(level) {
+    state.wantedEffort = level || null;
+    state.reasoningEffort = storedEffort(state.engine.getModel(state.modelId), state.wantedEffort);
+    syncModelSelectGrades();
+  }
+
+  /**
+   * Put the coach on a model: the select, a tip, the Explorer's Coach
+   * button. The picked level carries over where the new model offers it,
+   * else the new model is priced at its default (the carry rule; a tip's
+   * saving is worked out the same way, core greenerModel).
+   */
+  function selectModel(modelId) {
     state.modelId = modelId;
-    state.reasoningEffort = storedEffort(state.engine.getModel(modelId), effort);
+    state.reasoningEffort = storedEffort(state.engine.getModel(modelId), state.wantedEffort);
     $('model-select').value = modelId;
     syncReasoningControl();
     syncSuccessorBanner();
@@ -850,23 +896,26 @@
 
   /** Switch model from a tip or the right-size banner, with Undo. */
   function switchModelAction(model, toast) {
-    const prev = { modelId: state.modelId, effort: state.reasoningEffort };
+    const prev = { modelId: state.modelId, wanted: state.wantedEffort };
     const prevName = state.engine.getModel(prev.modelId).name;
-    // The effort carries over where the new model offers it, else the new
-    // model's default: the tip's saving was worked out the same way (core
-    // greenerModel).
-    selectModel(model.id, prev.effort);
+    selectModel(model.id);
     showToast(toast, {
       label: 'Undo',
       onClick: () => {
-        selectModel(prev.modelId, prev.effort);
+        setWantedEffort(prev.wanted);
+        selectModel(prev.modelId);
         showToast(`Back to ${prevName}`);
       }
     });
   }
 
+  /**
+   * A level picked for the coach's model (a segment, a tip). Its default,
+   * or Auto, is no pick: it prices like no pick, and a later model switch
+   * leaves the new model at its own default, as the popup's select does.
+   */
   function applyEffort(level) {
-    state.reasoningEffort = storedEffort(state.engine.getModel(state.modelId), level);
+    setWantedEffort(storedEffort(state.engine.getModel(state.modelId), level));
     syncReasoningControl();
     // updateCoach ends with the Compare context bar and Compare.
     updateCoach();
@@ -885,13 +934,15 @@
   function setEffortAction(level, toast) {
     if (!level) return;
     const before = state.impact;
-    const prev = state.reasoningEffort;
+    const prevWanted = state.wantedEffort;
     applyEffort(level);
     showToast(toast + EcoPromptCore.changeNote(before, state.impact), {
       label: 'Undo',
       onClick: () => {
-        applyEffort(prev);
-        showToast(`Effort back to ${effortName(prev)}`);
+        setWantedEffort(prevWanted);
+        syncReasoningControl();
+        updateCoach();
+        showToast(`Effort back to ${effortName(state.reasoningEffort)}`);
       }
     });
   }
@@ -1567,6 +1618,9 @@
       outTokens: state.outputTokens,
       taskMultiplier: analysis.energyMultiplier,
       ...effortInputs(),
+      // A model tip prices the switch as selectModel will make it: the
+      // picked level where the new model offers it (core greenerModel).
+      carriedEffort: state.wantedEffort,
       region: state.regionKey
     };
   }
@@ -1589,7 +1643,8 @@
     }
     state.regionKey = clean.region;
     $('region-select').value = state.regionKey;
-    state.reasoningEffort = storedEffort(state.engine.getModel(state.modelId), clean.effort);
+    // A link's or a saved prompt's effort is a pick, as a tapped segment.
+    setWantedEffort(storedEffort(state.engine.getModel(state.modelId), clean.effort));
     state.outputTouched = clean.outTokens !== null;
     if (state.outputTouched) {
       state.outputTokens = clean.outTokens;
@@ -1660,15 +1715,7 @@
       $('prompt-input').focus();
     });
 
-    $('model-select').addEventListener('change', (e) => {
-      state.modelId = e.target.value;
-      // A new model starts at its own default effort, as every other view
-      // prices it.
-      state.reasoningEffort = null;
-      syncReasoningControl();
-      syncSuccessorBanner();
-      updateCoach();
-    });
+    $('model-select').addEventListener('change', (e) => selectModel(e.target.value));
     $('successor-compare-btn').addEventListener('click', compareWithSuccessor);
     $('grade-badge').addEventListener('click', toggleGradeExplain);
     $('instant-fold-btn').addEventListener('click', () => {
@@ -1810,7 +1857,7 @@
     const a = state.analysis;
     const key = JSON.stringify([
       state.modelId, a ? a.tokens : null, a ? state.outputTokens : null, a ? a.energyMultiplier : null,
-      state.reasoningEffort, state.regionKey
+      state.reasoningEffort, state.wantedEffort, state.regionKey
     ]);
     if (key === compareSeedKey) return;
     compareSeedKey = key;
@@ -1850,11 +1897,12 @@
       ? null
       : state.engine.listRegions().find((r) => r.key === state.regionKey);
     const regionName = regionObj ? regionObj.name : 'Provider default grid';
-    const effortOpt = state.reasoningEffort
-      ? EcoPromptCore.effortOptions(state.engine.getModel(state.modelId)).find((o) => o.level === state.reasoningEffort)
-      : null;
-    envEl.textContent = state.reasoningEffort
-      ? `${regionName} · ${effortOpt ? effortOpt.label : state.reasoningEffort} effort where offered, else each model's default`
+    // Compare prices each model as picking it would leave it (the picked
+    // level where offered), so it names the picked level, in the coach
+    // model's words where it offers it.
+    const wanted = state.wantedEffort;
+    envEl.textContent = wanted
+      ? `${regionName} · ${EcoPromptCore.effortPhrase(EcoPromptCore.effortLabel(state.engine.getModel(state.modelId), wanted), wanted)} where offered, else each model's default`
       : `${regionName} · each model at its default effort`;
 
     if (state.compareTouched) {
@@ -2071,7 +2119,7 @@
   function compareKey() {
     return JSON.stringify([
       state.compareIds, state.compareInput, state.compareOutput,
-      state.compareTaskMultiplier, state.reasoningEffort, state.regionKey, state.modelId
+      state.compareTaskMultiplier, state.reasoningEffort, state.wantedEffort, state.regionKey, state.modelId
     ]);
   }
 
@@ -2085,7 +2133,7 @@
 
   function drawCompare() {
     // Each model at the effort picking it would leave it on (core
-    // compareOptionsFor): the coach's level where offered, else its own
+    // compareOptionsFor): the picked level where offered, else its own
     // default, as the coach's model tip prices a switch.
     const cmp = state.engine.compareModels({
       modelIds: state.compareIds,
@@ -2093,7 +2141,7 @@
       outputTokens: state.compareOutput,
       optionsFor: EcoPromptCore.compareOptionsFor({
         taskMultiplier: state.compareTaskMultiplier,
-        ...effortInputs(),
+        ...effortFlags(state.wantedEffort),
         region: state.regionKey
       })
     });
@@ -2725,11 +2773,7 @@
       const coachBtn = el('button', 'icon-btn', 'Coach');
       coachBtn.type = 'button';
       coachBtn.addEventListener('click', () => {
-        state.modelId = meta.id;
-        $('model-select').value = meta.id;
-        syncReasoningControl();
-        syncSuccessorBanner();
-        updateCoach();
+        selectModel(meta.id);
         scrollToEl($('coach'));
         showToast(`Coach switched to ${meta.name}`);
       });
