@@ -2113,7 +2113,14 @@
   function addLeftOutTip() {
     const left = compareTipLeftOut;
     if (!left || state.compareIds.includes(left.model.id)) return;
+    // What sits below the line stays where it is on screen: the new row
+    // (often above, off a phone's screen) grows the results upward, not
+    // the page under the user's finger.
+    const below = $('compare-chart');
+    const top = below.getBoundingClientRect().top;
     if (!toggleCompareModel(left.model.id)) return;
+    const shift = below.getBoundingClientRect().top - top;
+    if (shift) window.scrollBy({ top: shift, behavior: 'instant' });
     // The button has gone with the line: focus stays where it was, on the
     // results just above it, without scrolling the page; the toast says
     // what changed.

@@ -2033,18 +2033,20 @@ async function main() {
         assert.ok(grokCapital.note, grokCapital.names.join(', '));
 
         // "Add it" puts the tip's model in Compare: the line goes, focus
-        // stays on the results above it without scrolling the page, and a
-        // toast says so.
+        // stays on the results above it, what was below the line stays put
+        // on screen, and a toast says so.
         const addTip = await page.evalJs(`new Promise((resolve) => {
           const btn = document.getElementById('compare-tip-add');
           const out = { label: btn.textContent, describedBy: document.getElementById(btn.getAttribute('aria-describedby')).textContent };
           btn.focus({ preventScroll: true });
-          const y = scrollY;
+          const chartTop = () => document.getElementById('compare-chart').getBoundingClientRect().top;
+          const top = chartTop();
           btn.click();
           setTimeout(() => {
             out.names = [...document.querySelectorAll('.compare-table tbody tr')].map((r) => r.querySelector('.cell-model').textContent.replace(/\\s*Your model$/i, '').trim());
             out.noteHidden = document.getElementById('compare-tip-note').classList.contains('hidden');
-            out.focus = document.activeElement === document.getElementById('compare-results') && scrollY === y;
+            out.focus = document.activeElement === document.getElementById('compare-results');
+            out.chartMoved = Math.abs(chartTop() - top);
             out.picker = document.getElementById('compare-picker-names').textContent;
             out.toast = document.getElementById('toast').textContent;
             out.status = document.getElementById('compare-sync-status').textContent;
@@ -2060,6 +2062,7 @@ async function main() {
         assert.strictEqual(addTip.names.length, 4);
         assert.ok(addTip.names.includes('Gemma 4 26B-A4B'), addTip.names.join(', '));
         assert.ok(addTip.noteHidden && addTip.focus, JSON.stringify(addTip));
+        assert.ok(addTip.chartMoved < 2, `the chart below moved ${addTip.chartMoved}px on screen`);
         assert.match(addTip.picker, /Gemma 4 26B-A4B/);
         assert.strictEqual(addTip.toast, 'Added Gemma 4 26B-A4B to Compare');
         assert.strictEqual(addTip.status, 'Your models · Coach prompt lengths');
