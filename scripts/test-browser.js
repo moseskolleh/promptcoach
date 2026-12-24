@@ -1780,6 +1780,9 @@ async function main() {
         await new Promise((r) => setTimeout(r, 300));
         const frontier = await page.evalJs(readCompare);
         assert.deepStrictEqual(frontier.units, [1, 1, 1], 'one unit, or one prefix, per column');
+        // So do the figures beside the chart's bars.
+        const chartUnits = await page.evalJs(`[...new Set([...document.querySelectorAll('#compare-chart .chart-value')].map((t) => t.textContent.replace(/[\\d.,–≥ ]+/g, '#')))]`);
+        assert.strictEqual(chartUnits.length, 1, chartUnits.join(' | '));
         // The floating grade steps aside while the chart passes under it
         // (desktop), so it never covers the last bar or the axis labels.
         const pillOver = (dy) => page.evalJs(`new Promise((resolve) => {

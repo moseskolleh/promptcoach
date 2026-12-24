@@ -2401,6 +2401,11 @@
     const padX = 6;
     const plotW = width - padX * 2;
 
+    // The figures beside the bars read down as a column: one prefix for
+    // all of them (core columnFigureFormat), never "442 Wh" above "1.92 kWh".
+    const whFigure = EcoPromptCore.columnFigureFormat('energy', results.flatMap((r, i) => (
+      descs[i].estimated ? [descs[i].lowWh, descs[i].highWh] : [r.energy.wh]
+    )).filter((v) => Number.isFinite(v)));
     const rows = results.map((r, i) => {
       const d = descs[i];
       const ctx = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(r) : null;
@@ -2412,7 +2417,9 @@
         point: d.estimated && d.rangeOnly ? null : r.energy.wh,
         median: ctx ? ctx.measurement.energyWh.median : null,
         medianBy: ctx ? ctx.measurement.shortName : null,
-        valueText: d.estimated ? (d.floor ? `≥ ${formatWh(d.lowWh)}` : d.rangeText) : formatWh(r.energy.wh)
+        valueText: d.estimated
+          ? EcoPromptCore.joinRange(whFigure(d.lowWh), d.floor ? null : whFigure(d.highWh))
+          : whFigure(r.energy.wh)
       };
     });
     const figures = rows.flatMap((row) => [row.low, row.high, row.point, row.median]).filter((v) => Number.isFinite(v) && v > 0);
