@@ -631,8 +631,15 @@ body.landing .hub-callout-body a {
   font-weight: 600;
 }
 
-.skin-grok .demo-skin-link[aria-current="page"] {
+.skin-grok .demo-skin-link[aria-current="page"],
+.skin-chatgpt .demo-skin-link[aria-current="page"] {
   color: #000000 !important;
+}
+
+/* Claude's coral is too light for text, or behind white text: its darker
+   shade (5.2:1 on the page, 5.8:1 under white) where the accent is ink. */
+.skin-claude .demo-skin-link[aria-current="page"] {
+  background: #a8492a;
 }
 
 .demo-ext-pill {
@@ -663,6 +670,11 @@ body.landing .hub-callout-body a {
 
 .demo-ext-pill[data-active="true"]::before {
   background: var(--accent);
+}
+
+.skin-claude .demo-ext-pill[data-active="true"] {
+  color: #a8492a;
+  border-color: #a8492a;
 }
 
 .demo-topbar .demo-spacer { flex: 1; }
@@ -1042,7 +1054,7 @@ body.drawer-collapsed .demo-drawer {
 .skin-claude {
   --bg: #f5f4ee;
   --ink: #3d3929;
-  --muted: #767262;
+  --muted: #6b6758; /* 4.7:1 or more on every Claude-skin surface */
   --line: #e3e0d3;
   --hover: #edebe0;
   --accent: #d97757;

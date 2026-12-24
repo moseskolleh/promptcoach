@@ -30,6 +30,23 @@ const MIME = {
   '.woff2': 'font/woff2'
 };
 
+// In-page: the WCAG contrast of each shown element a selector matches,
+// its text colour against the first solid background behind it.
+const CONTRAST_OF = `((selector) => {
+  const rgb = (c) => (c.match(/[\\d.]+/g) || []).map(Number);
+  const lum = ([r, g, b]) => [r, g, b].map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  return [...document.querySelectorAll(selector)].filter((el) => el.getClientRects().length).map((el) => {
+    let bg = null;
+    for (let n = el; n && !bg; n = n.parentElement) {
+      const c = rgb(getComputedStyle(n).backgroundColor);
+      if (c.length === 3 || (c.length === 4 && c[3] === 1)) bg = c.slice(0, 3);
+    }
+    const [a, b] = [lum(rgb(getComputedStyle(el).color)), lum(bg || [255, 255, 255])];
+    return { selector, text: el.textContent.trim().slice(0, 30), ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
+  });
+})`;
+
 function findChrome() {
   for (const bin of [process.env.CHROME_BIN, 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].filter(Boolean)) {
     try {
@@ -671,6 +688,12 @@ async function main() {
       try {
         await gemini.evalJs(payload);
         await gemini.waitFor('document.querySelector(".epc-pill") && getComputedStyle(document.querySelector(".epc-pill")).display !== "none"');
+        // The mode switch's name says what it shows ("Auto"), as each skin's does.
+        const modeSwitch = await gemini.evalJs(`(() => {
+          const b = document.querySelector('.demo-model-switcher');
+          return { name: b.getAttribute('aria-label'), text: b.textContent.trim() };
+        })()`);
+        assert.ok(modeSwitch.name.includes(modeSwitch.text), `${modeSwitch.name} / ${modeSwitch.text}`);
 
         // Step 25: Instant 0 Wh local answer in the pill + Copy & clear!
         await gemini.evalJs(`(() => {
@@ -768,6 +791,24 @@ async function main() {
         assert.strictEqual(narrowPill.brand, ', EcoPrompt Coach');
       } finally {
         await gemini.close();
+      }
+
+      // Each skin's own text reads at 4.5:1 or more at desktop width, where
+      // the skin switcher shows: the muted grey, the current skin's link
+      // (on the accent) and the active "Eco-pill" badge (the accent as ink).
+      for (const skin of ['chatgpt', 'claude', 'gemini', 'grok', 'meta']) {
+        const skinPage = await browser.newPage(`http://127.0.0.1:${port}/demo/${skin}.html`);
+        try {
+          await skinPage.viewport(1280, 900);
+          await skinPage.evalJs(payload);
+          await skinPage.waitFor('document.querySelector(".demo-ext-pill[data-active=\\"true\\"]") !== null');
+          const ink = await skinPage.evalJs(`['.demo-model-tag', '.demo-greeting p', '.demo-disclaimer', '.demo-skin-link', '.demo-ext-pill', '.demo-drawer-sub', '.demo-topbar a']
+            .flatMap((sel) => ${CONTRAST_OF}(sel))`);
+          assert.ok(ink.some((c) => c.selector === '.demo-skin-link'), `${skin}: the skin switcher shows`);
+          for (const c of ink) assert.ok(c.ratio >= 4.5, `${skin}: ${c.selector} "${c.text}" at ${c.ratio.toFixed(2)}:1`);
+        } finally {
+          await skinPage.close();
+        }
       }
 
       const claude = await browser.newPage(`http://127.0.0.1:${port}/demo/claude.html`);
