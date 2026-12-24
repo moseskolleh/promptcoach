@@ -717,8 +717,29 @@
     renderCompareChips();
     // A hand-picked pair: Compare no longer follows the coach, and says so.
     syncCompareContextBar();
+    if (isPhoneLayout()) showCompareFindings();
+    else {
+      renderCompare();
+      scrollToEl($('compare'));
+    }
+  }
+
+  function isPhoneLayout() {
+    return !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+  }
+
+  /**
+   * On a phone, Compare's controls (its context bar, presets, picker and
+   * sliders) fill the first screen, so an entry point that opens Compare on
+   * something ("Compare this prompt", "Compare with <successor>") lands on
+   * what it found: the savings line, else the rows, as the picker's Done
+   * does. Compare is drawn first, so the page doesn't move under it.
+   */
+  function showCompareFindings() {
+    compareInView = true;
     renderCompare();
-    scrollToEl($('compare'));
+    const banner = $('savings-banner');
+    requestAnimationFrame(() => scrollToEl(banner.classList.contains('hidden') ? $('compare-results') : banner, { block: 'start' }));
   }
 
   function populateRegionSelect() {
@@ -1847,9 +1868,11 @@
     initStickyPill();
 
     // Compare opens on this prompt: the same sync as Compare's own
-    // "Sync to Coach" button, then the link moves the page there.
+    // "Sync to Coach" button, then the link moves the page there (#compare
+    // in the address), and on a phone on to what Compare found.
     $('compare-prompt-btn').addEventListener('click', () => {
       $('compare-sync-reset').click();
+      if (isPhoneLayout()) showCompareFindings();
     });
 
     $('save-library-btn').addEventListener('click', () => {

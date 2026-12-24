@@ -1574,6 +1574,25 @@ async function main() {
         await page.evalJs('document.activeElement.blur()');
         await page.waitFor('!document.getElementById("sticky-pill").classList.contains("hidden")');
 
+        // On a phone, "Compare this prompt" lands on what Compare found (the
+        // savings line, else the rows), not on its controls a screen above;
+        // the address still reads #compare.
+        const landed = await page.evalJs(`new Promise((resolve) => {
+          const input = document.getElementById('prompt-input');
+          input.value = 'Explain how a heat pump works';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          setTimeout(() => {
+            document.getElementById('compare-prompt-btn').click();
+            setTimeout(() => {
+              const banner = document.getElementById('savings-banner');
+              const target = banner.classList.contains('hidden') ? document.getElementById('compare-results') : banner;
+              resolve({ hash: location.hash, top: Math.round(target.getBoundingClientRect().top), vh: innerHeight });
+            }, 1500);
+          }, 400);
+        })`);
+        assert.strictEqual(landed.hash, '#compare');
+        assert.ok(landed.top >= 60 && landed.top <= 120, `findings at ${landed.top}px of ${landed.vh}`);
+
         // The hero's prompt field: empty, it lands on the coach's prompt,
         // ready to type; with a prompt, the coach grades it.
         await page.evalJs('window.scrollTo(0, 0); document.getElementById("hero-try").requestSubmit()');
