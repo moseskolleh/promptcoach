@@ -209,15 +209,19 @@ function createConverters(equivalents) {
     const hi = convert(high);
     const secondary = joinRange(lo.secondary, hi.secondary);
     if (lo.primary === hi.primary) return { primary: lo.primary, secondary };
+    // No everyday unit holds both ends: the technical range, as a Compare
+    // column no unit fits reads, never two things ("between under a second
+    // of breathing and sending 4 short emails") nor a count past 1,000.
     const oneUnit = singleRangeLabel(low, high, convert.candidates());
-    return { primary: oneUnit || `between ${lo.primary} and ${hi.primary}`, secondary };
+    return { primary: oneUnit || secondary, secondary };
   }
 
   // A range in one everyday unit (pickRangeLabel). One that would count
   // 1,000 or more of it takes a larger step of a thing's ladder instead, as
   // a Compare column does ("34.4–15,403 seconds of an LED bulb" reads
-  // "0.57–257 minutes of an LED bulb"); when no step holds both ends, the
-  // one unit stays.
+  // "0.57–257 minutes of an LED bulb"); null when no step of any thing
+  // holds both ends ("4–1,975 drops of water" has none: teaspoons would
+  // start at 0.04).
   function singleRangeLabel(low, high, items) {
     const pick = pickRangeItem(low, high, items);
     if (pick && high / pick.item.perUnit < SHARED_UNIT_MAX_COUNT) return pick.label;
@@ -226,7 +230,7 @@ function createConverters(equivalents) {
       const label = step ? rangeLabel(step.item, low / step.item.perUnit, high / step.item.perUnit) : null;
       if (label) return label;
     }
-    return pick ? pick.label : null;
+    return null;
   }
 
   energy.candidates = energyCandidates;
@@ -532,6 +536,7 @@ function createConverters(equivalents) {
     const e = r ? energyRange(r.lowWh, r.highWh) : energy(totals.energyWh);
     const w = r ? waterRange(r.lowMl, r.highMl) : water(totals.waterMl);
     const c = r ? carbonRange(r.lowG, r.highG) : carbon(totals.carbonG);
+    const { withTechnical } = presentation();
     return {
       energy: e,
       water: w,
@@ -539,9 +544,9 @@ function createConverters(equivalents) {
       sentence:
         `${opts && opts.team ? 'Your team\'s' : 'Your'} ${presentation().formatCount(totals.queries)} ${plural(totals.queries, 'query', 'queries')}` +
         (periodLabel ? ` ${periodLabel}` : '') +
-        ` used the energy of ${e.primary} (${e.secondary}), ` +
-        `the water of ${w.primary} (${w.secondary}), ` +
-        `and emitted as much CO₂ as ${c.primary} (${c.secondary}).`
+        ` used the energy of ${withTechnical(e)}, ` +
+        `the water of ${withTechnical(w)}, ` +
+        `and emitted as much CO₂ as ${withTechnical(c)}.`
     };
   }
 

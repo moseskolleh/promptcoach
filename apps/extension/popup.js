@@ -386,7 +386,8 @@
 
     const c = state.conv.forImpact(impact);
     $('energy-primary').textContent = c.energy.primary;
-    $('energy-secondary').textContent = c.energy.secondary;
+    // A technical figure that is already the primary isn't said twice.
+    $('energy-secondary').textContent = Core.technicalBeside(c.energy);
     const conf = impact.energy.confidence;
     const range = $('energy-range');
     if (desc.estimated) {
@@ -399,9 +400,9 @@
         : 'Benchmark uncertainty range';
     }
     $('water-primary').textContent = c.water.primary;
-    $('water-secondary').textContent = c.water.secondary;
+    $('water-secondary').textContent = Core.technicalBeside(c.water);
     $('carbon-primary').textContent = c.carbon.primary;
-    $('carbon-secondary').textContent = c.carbon.secondary;
+    $('carbon-secondary').textContent = Core.technicalBeside(c.carbon);
 
     const rightSize = Core.rightSizeSuggestion
       ? Core.rightSizeSuggestion({
@@ -849,11 +850,11 @@
     const t = state.conv.forTotals(totalsForCards, periodLabel);
     $('totals-sentence').textContent = t.sentence;
     $('stat-energy').textContent = t.energy.primary;
-    $('stat-energy-sub').textContent = t.energy.secondary;
+    $('stat-energy-sub').textContent = Core.technicalBeside(t.energy);
     $('stat-water').textContent = t.water.primary;
-    $('stat-water-sub').textContent = t.water.secondary;
+    $('stat-water-sub').textContent = Core.technicalBeside(t.water);
     $('stat-carbon').textContent = t.carbon.primary;
-    $('stat-carbon-sub').textContent = t.carbon.secondary;
+    $('stat-carbon-sub').textContent = Core.technicalBeside(t.carbon);
 
     const savings = renderSavingsAndGoal(ledger, weekTotals.energyWh);
     renderBrevityCard(rows);

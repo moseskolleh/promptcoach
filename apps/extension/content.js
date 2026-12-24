@@ -562,10 +562,14 @@
     const text = document.createElement('span');
     text.className = 'epc-metric-text';
     text.textContent = primary;
-    const sub = document.createElement('span');
-    sub.className = 'epc-metric-sub';
-    sub.textContent = secondary;
-    row.append(lab, text, sub);
+    row.append(lab, text);
+    // A technical figure that is already the primary isn't said twice.
+    if (secondary && secondary !== primary) {
+      const sub = document.createElement('span');
+      sub.className = 'epc-metric-sub';
+      sub.textContent = secondary;
+      row.appendChild(sub);
+    }
     return row;
   }
 

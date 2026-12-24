@@ -1405,18 +1405,19 @@
     // The floating grade bar says the energy as this card does.
     state.coachRel = rel;
     $('energy-primary').textContent = rel.energy.primary;
-    $('energy-secondary').textContent = rel.energy.secondary;
+    // A technical figure that is already the primary isn't said twice.
+    $('energy-secondary').textContent = EcoPromptCore.technicalBeside(rel.energy);
     $('energy-range').textContent = desc.estimated
       ? desc.chipText
       : `range ${EcoPromptCore.formatWhRange(impact.energy.confidence.minWh, impact.energy.confidence.maxWh)}`;
 
     $('water-primary').textContent = rel.water.primary;
-    $('water-secondary').textContent = rel.water.secondary;
+    $('water-secondary').textContent = EcoPromptCore.technicalBeside(rel.water);
     $('water-detail').textContent =
       `incl. ${formatMl(impact.water.breakdown.offsiteMl)} off-site (power generation)`;
 
     $('carbon-primary').textContent = rel.carbon.primary;
-    $('carbon-secondary').textContent = rel.carbon.secondary;
+    $('carbon-secondary').textContent = EcoPromptCore.technicalBeside(rel.carbon);
     const measuredHost = state.regionKey === 'default' && hostMeasuredBy(impact);
     const cifLabel = state.regionKey !== 'default'
       ? 'your selected grid'
@@ -3191,11 +3192,11 @@
     $('team-stat-queries').textContent = EcoPromptCore.formatCount(merged.totals.queries);
     $('team-stat-queries-sub').textContent = `${merged.activeDays} active ${merged.activeDays === 1 ? 'day' : 'days'}`;
     $('team-stat-energy').textContent = narrative.energy.primary;
-    $('team-stat-energy-sub').textContent = narrative.energy.secondary;
+    $('team-stat-energy-sub').textContent = EcoPromptCore.technicalBeside(narrative.energy);
     $('team-stat-water').textContent = narrative.water.primary;
-    $('team-stat-water-sub').textContent = narrative.water.secondary;
+    $('team-stat-water-sub').textContent = EcoPromptCore.technicalBeside(narrative.water);
     $('team-stat-carbon').textContent = narrative.carbon.primary;
-    $('team-stat-carbon-sub').textContent = narrative.carbon.secondary;
+    $('team-stat-carbon-sub').textContent = EcoPromptCore.technicalBeside(narrative.carbon);
 
     const gradeWrap = $('team-grade-bars');
     clearChildren(gradeWrap);

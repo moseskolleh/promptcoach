@@ -157,9 +157,9 @@ function runCli(argv = process.argv.slice(2)) {
   lines.push(
     `🌱 ${impact.model.name} · Grade ${desc.gradeText}${desc.chipText ? ` (${desc.chipText})` : ''}`,
     `   Tokens: ${analysis.tokens} in / ~${outTokens} out · Task: ${analysis.taskType}`,
-    `   ⚡ Energy: ${rel.energy.primary} (${rel.energy.secondary})`,
-    `   💧 Water:  ${rel.water.primary} (${rel.water.secondary})`,
-    `   🌍 Carbon: ${rel.carbon.primary} (${rel.carbon.secondary})`
+    `   ⚡ Energy: ${core.withTechnical(rel.energy)}`,
+    `   💧 Water:  ${core.withTechnical(rel.water)}`,
+    `   🌍 Carbon: ${core.withTechnical(rel.carbon)}`
   );
 
   if (turn) {

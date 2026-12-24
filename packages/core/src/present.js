@@ -127,6 +127,20 @@ function formatWhRange(lowWh, highWh) {
   return joinRange(formatWh(lowWh), highWh === null ? null : formatWh(highWh));
 }
 
+/**
+ * An everyday figure with its technical one, "4 minutes of an LED bulb
+ * (0.667 Wh)", or the technical figure alone where no everyday unit held
+ * it and the two are the same text.
+ */
+function withTechnical(rel) {
+  return rel.secondary && rel.secondary !== rel.primary ? `${rel.primary} (${rel.secondary})` : rel.primary;
+}
+
+/** The technical figure to set beside an everyday one: '' when the primary already is it. */
+function technicalBeside(rel) {
+  return rel.secondary && rel.secondary !== rel.primary ? rel.secondary : '';
+}
+
 /** figure(), and past 999 three significant figures with separators: 2,440, 12,300. */
 function wideFigure(value) {
   const a = Math.abs(value);
@@ -1666,9 +1680,10 @@ function drawRecapCard(canvas, {
 
   const cards = [
     { label: 'QUERIES', p: formatCount(queries), s: 'tracked locally', accent: '#10B981' },
-    { label: 'ENERGY', p: energyPrimary || '0 Wh', s: energySecondary || '', accent: '#F59E0B' },
-    { label: 'WATER', p: waterPrimary || '0 mL', s: waterSecondary || '', accent: '#38BDF8' },
-    { label: 'CARBON', p: carbonPrimary || '0 g CO₂e', s: carbonSecondary || '', accent: '#A78BFA' }
+    // A technical figure already shown as the primary isn't repeated.
+    { label: 'ENERGY', p: energyPrimary || '0 Wh', s: technicalBeside({ primary: energyPrimary, secondary: energySecondary }), accent: '#F59E0B' },
+    { label: 'WATER', p: waterPrimary || '0 mL', s: technicalBeside({ primary: waterPrimary, secondary: waterSecondary }), accent: '#38BDF8' },
+    { label: 'CARBON', p: carbonPrimary || '0 g CO₂e', s: technicalBeside({ primary: carbonPrimary, secondary: carbonSecondary }), accent: '#A78BFA' }
   ];
 
   // The everyday figure takes up to three lines; the technical figures sit
@@ -1726,6 +1741,8 @@ const PresentModule = {
   formatRatio,
   joinRange,
   formatWhRange,
+  withTechnical,
+  technicalBeside,
   wideFigure,
   columnFigureFormat,
   METHOD_CHIPS,

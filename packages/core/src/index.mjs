@@ -58,6 +58,8 @@ export const {
   formatRatio,
   joinRange,
   formatWhRange,
+  withTechnical,
+  technicalBeside,
   wideFigure,
   columnFigureFormat,
   METHOD_CHIPS,

@@ -755,6 +755,10 @@ export function formatRatio(numerator: number, denominator: number): string | nu
 /** Two formatted ends as one range, sharing their unit; a null high end is a floor ("≥ …"). */
 export function joinRange(lowText: string, highText: string | null | undefined): string;
 export function formatWhRange(lowWh: number, highWh: number | null): string;
+/** "4 minutes of an LED bulb (0.667 Wh)", or the technical figure alone when it is already the primary. */
+export function withTechnical(rel: { primary: string; secondary: string }): string;
+/** The technical figure to show beside an everyday one: '' when the primary already is it. */
+export function technicalBeside(rel: { primary: string; secondary: string }): string;
 /** A technical figure (three significant figures), past 999 with separators: "2,440". */
 export function wideFigure(value: number): string;
 /**
