@@ -1125,7 +1125,7 @@ export type RightSizeSuggestion =
   | { kind: 'effort'; targetEffort: string; targetLabel: string; actionLabel: string; claim: SavingClaim | null; topCutPercent: number; headline: string }
   | { kind: 'model'; model: ModelSummary; claim: SavingClaim; headline: string };
 export function rightSizeSuggestion(
-  ctx: QueryInputs & { engine: ImpactEngine; modelId: string; inTokens: number; outTokens: number; taskTypeRaw?: TaskTypeKey; /** The prompt needs no model (needsNoModel): no suggestion. */ noModel?: boolean }
+  ctx: QueryInputs & { engine: ImpactEngine; modelId: string; inTokens: number; outTokens: number; taskTypeRaw?: TaskType; /** The prompt needs no model (needsNoModel): no suggestion. */ noModel?: boolean }
 ): RightSizeSuggestion | null;
 
 // ------------------------------------------------------------- calibration.js
