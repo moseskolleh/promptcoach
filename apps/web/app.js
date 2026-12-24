@@ -1528,6 +1528,26 @@
     if (show) pointStickyArrow();
     $('sticky-pill').classList.toggle('hidden', !show);
     document.documentElement.classList.toggle('has-sticky-pill', show);
+    syncStickyClear();
+  }
+
+  /**
+   * On a desktop the floating grade sits over the page's bottom right
+   * corner. While Compare's chart passes under it, it steps aside (hidden,
+   * the page's room under it kept), so it never covers the chart's last bar
+   * or its axis labels. A phone's bar is docked, with the page padded for
+   * it, and stays.
+   */
+  function syncStickyClear() {
+    const pill = $('sticky-pill');
+    const chart = $('compare-chart');
+    let over = false;
+    if (!pill.classList.contains('hidden') && chart && !isPhoneLayout()) {
+      const p = pill.getBoundingClientRect();
+      const c = chart.getBoundingClientRect();
+      over = c.width > 0 && c.left < p.right && c.right > p.left && c.top < p.bottom && c.bottom > p.top;
+    }
+    pill.classList.toggle('is-clear', over);
   }
 
   function updateStickyPill() {
@@ -1595,13 +1615,16 @@
     // The bar's arrow is kept on scroll: a jump can pass the result
     // without the observer below seeing it cross.
     let arrowFrame = 0;
-    window.addEventListener('scroll', () => {
+    const onMove = () => {
       if (arrowFrame || $('sticky-pill').classList.contains('hidden')) return;
       arrowFrame = requestAnimationFrame(() => {
         arrowFrame = 0;
         pointStickyArrow();
+        syncStickyClear();
       });
-    }, { passive: true });
+    };
+    window.addEventListener('scroll', onMove, { passive: true });
+    window.addEventListener('resize', onMove);
     const observer = new IntersectionObserver((entries) => {
       state.coachInView = entries[entries.length - 1].isIntersecting;
       updateStickyPill();

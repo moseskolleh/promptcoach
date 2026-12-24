@@ -3667,6 +3667,12 @@ html:has(.modal-dialog[open]) {
   transform: translateY(-2px);
 }
 
+/* Stepped aside while Compare's chart passes under it (syncStickyClear):
+   out of sight and out of the tab order, the page's room under it kept. */
+.sticky-pill.is-clear {
+  visibility: hidden;
+}
+
 /* While the floating grade shows, the page gets room under it (its height
    plus its offset), so the last content (Compare's chart labels, the footer)
    can scroll clear of it and a focused field is kept above it. */

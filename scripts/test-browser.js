@@ -1780,6 +1780,27 @@ async function main() {
         await new Promise((r) => setTimeout(r, 300));
         const frontier = await page.evalJs(readCompare);
         assert.deepStrictEqual(frontier.units, [1, 1, 1], 'one unit, or one prefix, per column');
+        // The floating grade steps aside while the chart passes under it
+        // (desktop), so it never covers the last bar or the axis labels.
+        const pillOver = (dy) => page.evalJs(`new Promise((resolve) => {
+          const chart = document.getElementById('compare-chart');
+          window.scrollBy(0, chart.getBoundingClientRect().bottom - innerHeight + ${dy});
+          setTimeout(() => {
+            const pill = document.getElementById('sticky-pill');
+            const p = pill.getBoundingClientRect();
+            const c = chart.getBoundingClientRect();
+            resolve({
+              shown: !pill.classList.contains('hidden'),
+              visible: getComputedStyle(pill).visibility === 'visible',
+              overlaps: c.left < p.right && c.right > p.left && c.top < p.bottom && c.bottom > p.top
+            });
+          }, 300);
+        })`);
+        const flush = await pillOver(0);
+        assert.strictEqual(flush.shown, true);
+        assert.deepStrictEqual([flush.overlaps, flush.visible], [true, false], 'over the chart: out of sight');
+        const past = await pillOver(400);
+        assert.deepStrictEqual([past.overlaps, past.visible], [false, true], 'past the chart: back');
         await page.evalJs(`document.getElementById('compare-sync-reset').click()`);
         await page.waitFor('document.getElementById("compare-sync-status").textContent === "Synced with Coach prompt"');
         await page.evalJs(`(() => {
