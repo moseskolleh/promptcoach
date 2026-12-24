@@ -223,6 +223,17 @@ test('MCP and the CLI refuse an effort the model does not offer, naming the ones
   }
   assert.strictEqual(core.effortProblem(engine.getModel('gpt-6.2-sol'), 'medium'), null);
   assert.strictEqual(core.effortProblem(fable, null), null);
+  // A model that decides for itself (no catalog default) prices Auto when
+  // the effort is left out, so no level is called its default.
+  const gemma = engine.getModel('gemma-4-31b');
+  assert.strictEqual(core.effortProblem(gemma, 'max'),
+    'Gemma 4 31B has no reasoning effort "max"; it offers none (Off), low (Low), standard (Standard), high (High), or leave the effort out for Auto (it decides whether to think, up to Standard)');
+  for (const m of engine.listModels()) {
+    const model = engine.getModel(m.id);
+    if (model.thinking !== 'optional' || model.defaultEffort) continue;
+    const text = core.effortProblem(model, 'bogus-level') || core.effortProblem(model, core.effortOptions(model).some((o) => o.level === 'max') ? 'none' : 'max');
+    if (text) assert.doesNotMatch(text, /, default\)/, m.id);
+  }
   // compare_models takes any level: each model at it where offered, else its default.
   const cmp = mcp.callTool('compare_models', { inputTokens: 100, outputTokens: 300, modelIds: [fable.id, 'gpt-6.2-sol'], reasoningEffort: 'none' });
   const fableRow = cmp.results.find((r) => r.modelId === fable.id);

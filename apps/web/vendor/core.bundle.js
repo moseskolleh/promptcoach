@@ -5693,7 +5693,15 @@ function effortProblem(model, level) {
   const options = effortOptions(model);
   if (options.some((o) => o.level === key)) return null;
   if (!options.length) return `${model.name} has no reasoning-effort setting; leave the effort out`;
-  const offered = options.map((o) => `${o.level} (${o.label}${o.isDefault ? ', default' : ''})`).join(', ');
+  // A model that can switch thinking off but names no default decides for
+  // itself when no level is given (the web's Auto): none of its levels is
+  // what leaving the effort out prices, so none is called the default.
+  const decidesItself = model.thinking === 'optional' && !model.defaultEffort;
+  const offered = options.map((o) => `${o.level} (${o.label}${o.isDefault && !decidesItself ? ', default' : ''})`).join(', ');
+  if (decidesItself) {
+    const upTo = options.find((o) => o.isDefault);
+    return `${model.name} has no reasoning effort "${level}"; it offers ${offered}, or leave the effort out for Auto (it decides whether to think${upTo ? `, up to ${upTo.label}` : ''})`;
+  }
   return `${model.name} has no reasoning effort "${level}"; it offers ${offered}`;
 }
 
