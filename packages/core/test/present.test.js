@@ -284,6 +284,21 @@ test("the CLI's and MCP's model tip prices the switch as their Compare prices th
   assert.match(cli.runCli([prompt, '--model', 'claude-fable-5-2', '--effort', 'high']).output, new RegExp(`Claude Haiku 5\\.5 uses at least ${atHigh.savingPercent}% less`));
 });
 
+test('the CLI help and the MCP coach_prompt schema say a level given is carried even when it is the model default', () => {
+  // Unlike the web's and the popup's default segment or option, an
+  // explicit --effort / reasoningEffort is a pick: Fable at High (its
+  // default) prices Haiku at High in the tip. The help says so.
+  const cli = require('../bin/ecoprompt.js');
+  const { createMcpHandler } = require('../../mcp/src/server.js');
+  const help = cli.runCli(['--help']);
+  assert.strictEqual(help.code, 0);
+  assert.match(help.output, /--effort <level>/);
+  assert.match(help.output, /always carried,\s+even when it is the model's default/);
+  assert.match(help.output, /On the web and in the popup, leaving the default picked prices\s+every other model at its own default/);
+  const tool = createMcpHandler().TOOLS.find((t) => t.name === 'coach_prompt');
+  assert.match(tool.inputSchema.properties.reasoningEffort.description, /always carried, even when it is this model's default/);
+});
+
 test('every model list orders providers A to Z, case ignored, each in catalog order', () => {
   const models = engine.listModels();
   const groups = core.providerGroups(models);

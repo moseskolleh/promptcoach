@@ -35,6 +35,10 @@ instead of a confident answer for the default model. So does a
 (`Claude Fable 5.2 has no reasoning effort "none"; it offers low (Low), …`);
 `compare_models` prices each model at the level where it offers it, else at
 its own default, as the web's Compare does. `coach_prompt` returns the
-coach's tips, each with its saving worked out on this prompt. A line that
+coach's tips, each with its saving worked out on this prompt; its model tip
+prices the other model at the `reasoningEffort` given where that model
+offers it, else at its own default. A level given is always carried, even
+when it is the model's default (an argument has no default already picked);
+on the web and in the popup, leaving the default picked carries nothing. A line that
 isn't valid JSON gets a JSON-RPC `-32700` parse error, and the server keeps
 running.

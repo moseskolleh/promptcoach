@@ -50,7 +50,7 @@ const TOOLS = [
       properties: {
         prompt: { type: 'string', description: 'Prompt text to analyze locally' },
         modelId: { type: 'string', description: `Catalog model id (default: ${core.DEFAULT_MODEL_ID})` },
-        reasoningEffort: effortSpec('Optional reasoning effort'),
+        reasoningEffort: effortSpec('Optional reasoning effort; the model must offer it. A model tip prices the other model at this level where it offers it, else at its own default. A level given here is always carried, even when it is this model\'s default; on the web and in the popup, leaving the default picked carries nothing.'),
         regionKey: regionSpec('Optional grid region key')
       },
       required: ['prompt'],
