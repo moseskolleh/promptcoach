@@ -1304,6 +1304,18 @@ async function main() {
           out.fableContext = document.getElementById('compare-context-env').textContent;
           pick('claude-haiku-5-5');
           out.haikuAfterRetap = on();
+          // A default that only stands in for the carried level clears it:
+          // Max picked on Opus, carried to Grok 4.7 (no Max), where Expert,
+          // its default, is checked; tapping Expert drops the pick.
+          pick('claude-opus-5-6');
+          document.querySelector('#reasoning-control button[data-effort="max"]').click();
+          pick('grok-4.7');
+          out.grokStandIn = on();
+          out.grokStandInContext = document.getElementById('compare-context-env').textContent;
+          document.querySelector('#reasoning-control button[data-effort="' + out.grokStandIn + '"]').click();
+          out.grokStandInCleared = document.getElementById('compare-context-env').textContent;
+          pick('claude-opus-5-6');
+          out.opusAfterStandIn = on();
           // Grok's Fast is its Low: Compare names the shared level, the
           // one the other rows are priced at, and Grok's word for it.
           pick('grok-4.7');
@@ -1324,6 +1336,10 @@ async function main() {
         assert.strictEqual(carry.fableChecked, 'high');
         assert.match(carry.fableContext, /High effort where offered, else each model's default$/, 'tapping the checked segment keeps the pick');
         assert.strictEqual(carry.haikuAfterRetap, 'high');
+        assert.strictEqual(carry.grokStandIn, 'high', "Grok has no Max: its default, Expert, stands in");
+        assert.match(carry.grokStandInContext, /Max effort where offered, else each model's default$/);
+        assert.match(carry.grokStandInCleared, /each model at its default effort$/, 'tapping a stand-in default clears the carried pick');
+        assert.strictEqual(carry.opusAfterStandIn, 'standard', 'the cleared pick does not come back on Opus');
         assert.match(carry.grokContext, /· Low effort \(Fast on Grok 4\.7\) where offered, else each model's default$/);
 
         // The headline leads with the likeliest figure and keeps the full

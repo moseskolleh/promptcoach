@@ -993,13 +993,17 @@
    * A level picked for the coach's model (a segment, a tip). Its default,
    * or Auto, is no pick: it prices like no pick, and a later model switch
    * leaves the new model at its own default, as the popup's select does.
-   * The segment already checked is no new pick: tapping it again keeps a
-   * level carried over from another model (as re-choosing the popup's
-   * selected option does), rather than dropping it.
+   * Tapping the carried level itself, where this model offers it, is no
+   * new pick: it keeps that level for the next model (as re-choosing the
+   * popup's selected option does), rather than dropping it. A default
+   * segment checked only because this model lacks the carried level
+   * (Expert standing in for Max on Grok 4.7) clears the pick as any
+   * default does.
    */
   function applyEffort(level) {
     const model = state.engine.getModel(state.modelId);
-    if (level === checkedEffortSegment(effortChoices(model))) return;
+    const carried = state.wantedEffort;
+    if (carried && level === carried && effortChoices(model).some((o) => o.level === carried)) return;
     setWantedEffort(storedEffort(model, level));
     syncReasoningControl();
     // updateCoach ends with the Compare context bar and Compare.
