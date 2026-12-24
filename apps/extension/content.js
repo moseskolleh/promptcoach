@@ -593,7 +593,10 @@
     chev.className = 'epc-pill-chevron';
     chev.setAttribute('aria-hidden', 'true');
     chev.textContent = '▾';
-    pill.append(pillGrade, pillText, pillEst, chev);
+    // Spaces between the parts, as the name has them (a flex container
+    // doesn't render them), so a check that reads the text as one string
+    // finds the label's words in it.
+    pill.append(pillGrade, ' ', pillText, ' ', pillEst, chev);
     syncPillName();
     pill.addEventListener('click', toggleCard);
 
