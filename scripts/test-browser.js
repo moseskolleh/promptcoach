@@ -817,6 +817,33 @@ async function main() {
       } finally {
         await claude.close();
       }
+
+      // meta.ai's Instant on Muse Spark 1.3, a model the catalog estimates
+      // with thinking always on: the pill prices its default, as the web
+      // and popup would, and the card says what it priced.
+      const meta = await browser.newPage(`http://127.0.0.1:${port}/demo/meta.html`);
+      try {
+        await meta.evalJs(payload);
+        await meta.waitFor('document.querySelector(".epc-pill") && getComputedStyle(document.querySelector(".epc-pill")).display !== "none"');
+        await meta.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.textContent = 'Explain how a heat pump works';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await meta.waitFor('document.querySelector(".epc-pill-grade").textContent !== "–"');
+        await meta.evalJs('document.querySelector(".epc-pill").click()');
+        await meta.waitFor('document.querySelector(".epc-card-title") !== null');
+        const read = `(() => ({ title: document.querySelector('.epc-card-title').textContent, grade: document.querySelector('.epc-card-grade').textContent, pill: document.querySelector('.epc-pill-text').textContent }))()`;
+        const instant = await meta.evalJs(read);
+        await meta.evalJs('document.querySelector("[data-testid=model-mode-picker]").click()');
+        await meta.waitFor('/Thinking/.test(document.querySelector("[data-testid=model-mode-picker]").textContent) && !/Instant read/.test(document.querySelector(".epc-card-title").textContent)');
+        const thinking = await meta.evalJs(read);
+        assert.match(instant.title, /^Muse Spark 1\.3 \(mode detected on page\) · Instant read on page, priced with thinking \(errs high\) · /);
+        assert.strictEqual(instant.grade, thinking.grade, 'Instant prices as Muse Spark 1.3 is estimated: with thinking');
+        assert.strictEqual(instant.pill, thinking.pill);
+      } finally {
+        await meta.close();
+      }
     });
 
     await run('Web app: Coach + PWA Share Target + A11y + Simulated-run spread + PNG Recap + SVG Eco-Labels + Team Rollup', async () => {
