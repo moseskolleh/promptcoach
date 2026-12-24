@@ -571,6 +571,18 @@ test("the effort tip names a level as the effort control does: \"Low effort\", b
   assert.strictEqual(core.effortPhrase('Thinking', 'standard'), 'Thinking');
   assert.strictEqual(core.effortPhrase('Off', 'none'), 'Thinking off');
   assert.strictEqual(core.effortPhrase('Instant', 'none'), 'Instant');
+  // Compare names a carried level for every model: the shared level, and
+  // the coach model's own word for it where that differs.
+  assert.strictEqual(core.sharedEffortPhrase(engine.getModel('grok-4.7'), 'low'), 'Low effort (Fast on Grok 4.7)');
+  assert.strictEqual(core.sharedEffortPhrase(engine.getModel('gpt-6.2-sol'), 'low'), 'Low effort (Light on GPT-6.2 Sol)');
+  assert.strictEqual(core.sharedEffortPhrase(engine.getModel('claude-opus-5-6'), 'max'), 'Max effort');
+  assert.strictEqual(core.sharedEffortPhrase(engine.getModel('gemma-4-26b-a4b'), 'none'), 'Thinking off');
+  assert.strictEqual(core.sharedEffortPhrase(null, 'high'), 'High effort');
+  for (const m of engine.listModels()) {
+    for (const o of core.effortOptions(engine.getModel(m.id))) {
+      assert.match(core.sharedEffortPhrase(engine.getModel(m.id), o.level), /^(Thinking off|(Low|Standard|High|Extra high|Max) effort)( \(.+ on .+\))?$/, `${m.id} ${o.level}`);
+    }
+  }
   // Every level any model offers reads either way, never "Fast effort".
   for (const m of engine.listModels()) {
     for (const o of core.effortOptions(engine.getModel(m.id))) {

@@ -926,6 +926,8 @@ export function effortOptions(model: { isReasoning?: boolean; thinking?: string;
 export function effortLabel(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string): string;
 /** An effort label as copy names it: "High effort", a named mode alone ("Fast", "Instant"), a generic Off as "Thinking off". */
 export function effortPhrase(label: string, level: string): string;
+/** A level as Compare names it for every model: the shared level ("Low effort"), with the coach model's own word where it differs ("Low effort (Fast on Grok 4.7)"). */
+export function sharedEffortPhrase(model: { name: string; isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string): string;
 /** Two provider names in the order every model list uses: A to Z, case ignored. */
 export function compareProviders(a: string, b: string): number;
 /** Models grouped by provider, providers A to Z (case ignored), each group in catalog order. */

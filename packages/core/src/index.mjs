@@ -134,6 +134,7 @@ export const {
   effortOptions,
   effortLabel,
   effortPhrase,
+  sharedEffortPhrase,
   effortFor,
   compareOptionsFor,
   compareProviders,

@@ -5626,6 +5626,22 @@ function effortPhrase(label, level) {
 }
 
 /**
+ * A level picked for one model as Compare names it for all of them: the
+ * shared level in generic words ("Low effort", "Max effort", "Thinking
+ * off"), then the coach model's own word for it where that differs ("Low
+ * effort (Fast on Grok 4.7)"). Compare prices every other row at that
+ * model's own Low, not at a mode called Fast, so the line must not read as
+ * if only Grok's mode were meant.
+ */
+function sharedEffortPhrase(model, level) {
+  const key = presentCalculator().effortLevel(level) || level;
+  const generic = GENERIC_EFFORT_LABELS[key] || String(level);
+  const phrase = effortPhrase(generic, key);
+  const own = model ? effortLabel(model, key) : generic;
+  return own === generic ? phrase : `${phrase} (${own} on ${model.name})`;
+}
+
+/**
  * The reasoning-effort choices a model offers, in its provider's own words,
  * cheapest first: [{ level, label, isDefault }]. level is an EFFORT_LEVELS
  * key. A provider vocabulary (EFFORT_VOCABULARIES) gives the labels people
@@ -6719,6 +6735,7 @@ const PresentModule = {
   effortOptions,
   effortLabel,
   effortPhrase,
+  sharedEffortPhrase,
   effortFor,
   compareOptionsFor,
   compareProviders,

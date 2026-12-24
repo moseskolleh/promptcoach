@@ -1227,6 +1227,12 @@ async function main() {
           out.contextCleared = document.getElementById('compare-context-env').textContent;
           pick('claude-opus-5-6');
           out.opusAfterClear = on();
+          // Grok's Fast is its Low: Compare names the shared level, the
+          // one the other rows are priced at, and Grok's word for it.
+          pick('grok-4.7');
+          document.querySelector('#reasoning-control button[data-effort="low"]').click();
+          out.grokContext = document.getElementById('compare-context-env').textContent;
+          document.querySelector('#reasoning-control button[data-default="true"]').click();
           pick(core.DEFAULT_MODEL_ID);
           setTimeout(() => resolve(out), 50);
         })`);
@@ -1238,6 +1244,7 @@ async function main() {
         assert.strictEqual(carry.gemmaLabel, carry.gemmaAtDefault);
         assert.match(carry.contextCleared, /each model at its default effort$/);
         assert.strictEqual(carry.opusAfterClear, 'standard', "tapping a default clears the pick: Opus at its default");
+        assert.match(carry.grokContext, /· Low effort \(Fast on Grok 4\.7\) where offered, else each model's default$/);
 
         // The headline leads with the likeliest figure and keeps the full
         // range under it; the A–E strip fills the grades the estimate spans
@@ -2085,6 +2092,16 @@ async function main() {
         assert.deepStrictEqual(grok.options, ['Expert · default', 'Fast']);
         assert.match(grok.tips, /Fast caps this at /);
         assert.doesNotMatch(grok.tips, /Fast effort/);
+        // Fast is Grok's Low: Compare names the shared level the other rows
+        // are priced at, with Grok's word for it.
+        const grokFast = await popup.evalJs(`new Promise((resolve) => {
+          const effort = document.getElementById('effort-select');
+          effort.value = 'low';
+          effort.dispatchEvent(new Event('change', { bubbles: true }));
+          document.querySelector('.tab[data-tab="compare"]').click();
+          setTimeout(() => resolve(document.getElementById('compare-context').textContent), 300);
+        })`);
+        assert.match(grokFast, / Low effort \(Fast on Grok 4\.7\) where offered, else each model's default\.$/);
       } finally {
         await popup.close();
       }

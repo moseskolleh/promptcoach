@@ -677,10 +677,12 @@
       $('compare-out').value = state.outputTokens;
     }
     // Which effort the rows are priced at, in the web's words: the wanted
-    // level where a model offers it, else each model's default.
+    // level where a model offers it, else each model's default; the shared
+    // level, with this model's own word where it differs (core
+    // sharedEffortPhrase).
     const wanted = state.wantedEffort;
     const effortNote = wanted
-      ? `${Core.effortPhrase(Core.effortLabel(state.engine.getModel($('model-select').value), wanted), wanted)} where offered, else each model's default.`
+      ? `${Core.sharedEffortPhrase(state.engine.getModel($('model-select').value), wanted)} where offered, else each model's default.`
       : "Each model at its default effort.";
     $('compare-context').textContent = state.analysis
       ? `Synced to Coach: ${state.analysis.tokens} in, ~${state.analysis.outputEstimate.estimated} out (${state.analysis.taskType}). ${effortNote}`

@@ -2041,11 +2041,12 @@
       : state.engine.listRegions().find((r) => r.key === state.regionKey);
     const regionName = regionObj ? regionObj.name : 'Provider default grid';
     // Compare prices each model as picking it would leave it (the picked
-    // level where offered), so it names the picked level, in the coach
-    // model's words where it offers it.
+    // level where offered), so it names the shared level, with the coach
+    // model's own word for it where that differs (core sharedEffortPhrase):
+    // "Low effort (Fast on Grok 4.7)", as the other rows are at their Low.
     const wanted = state.wantedEffort;
     envEl.textContent = wanted
-      ? `${regionName} · ${EcoPromptCore.effortPhrase(EcoPromptCore.effortLabel(state.engine.getModel(state.modelId), wanted), wanted)} where offered, else each model's default`
+      ? `${regionName} · ${EcoPromptCore.sharedEffortPhrase(state.engine.getModel(state.modelId), wanted)} where offered, else each model's default`
       : `${regionName} · each model at its default effort`;
 
     if (state.compareTouched) {
