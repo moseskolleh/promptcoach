@@ -2737,18 +2737,20 @@
         grid.appendChild(heading);
       }
       const card = el('article', compact ? 'explorer-card is-compact' : 'explorer-card');
-      const desc = describeImpact(short);
       const sorted = query === 'long' && long ? long : short;
-      const bar = explorerRangeBar(describeImpact(sorted), sorted === long ? 'long' : 'short');
+      // The grade, the bar and a phone row's figure are all the sorted
+      // query's, so a long range never sits beside a short query's grade.
+      const desc = describeImpact(sorted);
+      const bar = explorerRangeBar(desc, sorted === long ? 'long' : 'short');
       const whOf = (impact) => (impact.energy.range ? describeImpact(impact).rangeText : formatWh(impact.energy.wh));
       const kind = (EXPLORER_KINDS.find(([k]) => k === explorerKindOf(meta)) || [null, null])[1];
       const metaLine = [meta.host, meta.sizeClass, kind].filter(Boolean).join(' · ');
       const pill = el('span', 'grade-pill');
       paintGrade(pill, desc);
-      pill.setAttribute('aria-label', `${desc.gradeLabel} at a short query`);
+      pill.setAttribute('aria-label', `${desc.gradeLabel} at a ${sorted === long ? 'long' : 'short'} query`);
 
-      // On a phone, one row (grade, name, short-query range) that opens to
-      // the rest; elsewhere, the whole card.
+      // On a phone, one row (grade, name and range at the sorted query)
+      // that opens to the rest; elsewhere, the whole card.
       let body = card;
       if (compact) {
         const moreId = `explorer-more-${meta.id.replace(/[^a-z0-9-]/gi, '-')}`;

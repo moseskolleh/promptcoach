@@ -1821,6 +1821,32 @@ async function main() {
         })()`);
         assert.match(fewer.text, /^Show all \d+ models$/);
         assert.ok(fewer.top >= 0 && fewer.bottom <= fewer.vh, `button at ${fewer.top}–${fewer.bottom} of ${fewer.vh}`);
+        // Sorted by the long query, each card's grade is the long query's,
+        // as its bar and a phone row's range are.
+        const longSort = await page.evalJs(`(() => {
+          const C = window.EcoPromptCore;
+          const { engine } = C.createBundledEngine();
+          const byName = new Map(engine.listModels().map((m) => [m.name, m.id]));
+          const sort = document.getElementById('explorer-sort');
+          sort.value = 'long-asc';
+          sort.dispatchEvent(new Event('change', { bubbles: true }));
+          const out = [...document.querySelectorAll('#explorer-grid .explorer-card')].map((c) => {
+            const name = c.querySelector('.explorer-name').textContent;
+            const d = C.describeImpact(engine.estimateImpact({ modelId: byName.get(name), inputTokens: 10000, outputTokens: 1500 }));
+            const pill = c.querySelector('.grade-pill');
+            const range = c.querySelector('.explorer-row-range');
+            return { name, pill: pill.textContent, label: pill.getAttribute('aria-label'), want: d.gradeText, range: range ? range.textContent : null, wantRange: d.rangeText || null };
+          });
+          sort.value = 'short-asc';
+          sort.dispatchEvent(new Event('change', { bubbles: true }));
+          return out;
+        })()`);
+        assert.ok(longSort.length > 0);
+        for (const r of longSort) {
+          assert.strictEqual(r.pill, r.want, `${r.name}: ${r.pill} vs ${r.want}`);
+          assert.match(r.label, / at a long query$/);
+          if (r.range && r.wantRange) assert.strictEqual(r.range, r.wantRange, r.name);
+        }
         // Grouped by provider, with a heading per provider.
         const grouped = await page.evalJs(`(() => {
           const sort = document.getElementById('explorer-sort');
