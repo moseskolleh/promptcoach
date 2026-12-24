@@ -35,6 +35,17 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+/* Read by screen readers, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 :root {
   --demo-max: 760px;
 
@@ -748,7 +759,7 @@ body.landing .hub-callout-body a {
   margin-top: 13vh;
   color: var(--muted);
 }
-.demo-greeting h1 {
+.demo-greeting h2 {
   font-size: 28px;
   margin-bottom: 10px;
   color: var(--ink);
@@ -1064,7 +1075,7 @@ body.drawer-collapsed .demo-drawer {
   background: var(--bg);
   color: var(--ink);
 }
-.skin-claude .demo-greeting h1 {
+.skin-claude .demo-greeting h2 {
   font-family: var(--font-display);
   font-weight: 500;
   color: #b3552f;
@@ -1084,7 +1095,7 @@ body.drawer-collapsed .demo-drawer {
   background: var(--bg);
   color: var(--ink);
 }
-.skin-gemini .demo-greeting h1 {
+.skin-gemini .demo-greeting h2 {
   color: #1a73e8;
 }
 .skin-gemini .demo-composer-row { border-radius: 32px; border-color: transparent; }
@@ -1102,7 +1113,7 @@ body.drawer-collapsed .demo-drawer {
   background: var(--bg);
   color: var(--ink);
 }
-.skin-meta .demo-greeting h1 {
+.skin-meta .demo-greeting h2 {
   color: #0064e0;
 }
 .skin-meta .demo-composer-row { border-radius: 24px; border-color: transparent; }

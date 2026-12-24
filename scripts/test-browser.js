@@ -820,6 +820,18 @@ async function main() {
             .flatMap((sel) => ${CONTRAST_OF}(sel))`);
           assert.ok(ink.some((c) => c.selector === '.demo-skin-link'), `${skin}: the skin switcher shows`);
           for (const c of ink) assert.ok(c.ratio >= 4.5, `${skin}: ${c.selector} "${c.text}" at ${c.ratio.toFixed(2)}:1`);
+          // The page keeps its one h1 after the greeting goes with the
+          // first message.
+          await skinPage.evalJs(`(() => {
+            const c = document.querySelector('[data-demo-composer]');
+            if (c.tagName === 'TEXTAREA') c.value = 'Hello there'; else c.textContent = 'Hello there';
+            c.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('[data-demo-send]').click();
+          })()`);
+          await skinPage.waitFor('document.querySelector("[data-demo-greeting]") === null && document.querySelector(".demo-msg") !== null');
+          const h1s = await skinPage.evalJs(`[...document.querySelectorAll('h1')].map((h) => h.textContent)`);
+          const brandName = await skinPage.evalJs(`document.querySelector('.demo-brand').textContent`);
+          assert.deepStrictEqual(h1s, [`${brandName} mock chat`], `${skin}: one h1 after a reply`);
         } finally {
           await skinPage.close();
         }
