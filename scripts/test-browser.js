@@ -1836,6 +1836,37 @@ async function main() {
           for (const name of v.named) assert.ok(v.names.some((n) => n.startsWith(name)), `${v.m} · ${v.p}: ${name} in ${v.names.join(', ')}`);
         }
 
+        // With no prompt, Compare's greener model is priced at the level
+        // the user picked, as its row shows it: Max picked on Claude Opus
+        // 5.6 and carried to Grok 4.7 (which has no Max), the greener row
+        // is clearly below Grok, so the banner claims a saving.
+        const noPrompt = await page.evalJs(`new Promise((resolve) => {
+          const sel = document.getElementById('model-select');
+          const pick = (id) => { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+          const input = document.getElementById('prompt-input');
+          const before = input.value;
+          input.value = '';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          pick('claude-opus-5-6');
+          document.querySelector('#reasoning-control button[data-effort="max"]').click();
+          pick('grok-4.7');
+          setTimeout(() => {
+            const out = {
+              context: document.getElementById('compare-context-env').textContent,
+              names: [...document.querySelectorAll('.compare-table tbody tr')].map((r) => r.querySelector('.cell-model').textContent),
+              banner: document.getElementById('savings-banner').classList.contains('hidden') ? null : document.getElementById('savings-text').textContent
+            };
+            pick('claude-opus-5-6');
+            document.querySelector('#reasoning-control button[data-default="true"]').click();
+            input.value = before;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            setTimeout(() => resolve(out), 400);
+          }, 400);
+        })`);
+        assert.match(noPrompt.context, /Max effort where offered/);
+        assert.ok(noPrompt.names.some((n) => n.startsWith('Grok 4.7')), noPrompt.names.join(', '));
+        assert.match(noPrompt.banner || '', /^Switching from .+ saves (at least )?\d+%/, `${noPrompt.banner} (${noPrompt.names.join(', ')})`);
+
         // The first view on the default model keeps an everyday unit for an
         // ordinary prompt (a greener model whose range would stretch every
         // column past every unit gives way to the next).

@@ -300,7 +300,9 @@
     const q = EcoPromptCore.QUICK_QUERY;
     const inputs = state.analysis
       ? coachInputs(state.analysis)
-      : { modelId: coachId, inTokens: q.inTokens, outTokens: q.outTokens, ...effortInputs(), region: state.regionKey };
+      // With no prompt, a short query, priced as coachInputs prices one:
+      // the greener model at the picked level where it offers it.
+      : { modelId: coachId, inTokens: q.inTokens, outTokens: q.outTokens, ...effortInputs(), carriedEffort: state.wantedEffort, region: state.regionKey };
     const likely = (id) => describeImpact(shortQueryImpact(id)).likelyWh || shortQueryImpact(id).energy.wh;
     // A model's grade span as Compare's row will show it: at these inputs,
     // at the effort picking it would leave it on.
