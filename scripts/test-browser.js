@@ -1227,6 +1227,16 @@ async function main() {
           out.contextCleared = document.getElementById('compare-context-env').textContent;
           pick('claude-opus-5-6');
           out.opusAfterClear = on();
+          // Tapping the segment already checked is no new pick: High picked
+          // on Opus, then Claude Fable 5.2 (High is its default) with High
+          // tapped again, still carries High to Haiku.
+          document.querySelector('#reasoning-control button[data-effort="high"]').click();
+          pick('claude-fable-5-2');
+          out.fableChecked = on();
+          document.querySelector('#reasoning-control button[data-effort="high"]').click();
+          out.fableContext = document.getElementById('compare-context-env').textContent;
+          pick('claude-haiku-5-5');
+          out.haikuAfterRetap = on();
           // Grok's Fast is its Low: Compare names the shared level, the
           // one the other rows are priced at, and Grok's word for it.
           pick('grok-4.7');
@@ -1244,6 +1254,9 @@ async function main() {
         assert.strictEqual(carry.gemmaLabel, carry.gemmaAtDefault);
         assert.match(carry.contextCleared, /each model at its default effort$/);
         assert.strictEqual(carry.opusAfterClear, 'standard', "tapping a default clears the pick: Opus at its default");
+        assert.strictEqual(carry.fableChecked, 'high');
+        assert.match(carry.fableContext, /High effort where offered, else each model's default$/, 'tapping the checked segment keeps the pick');
+        assert.strictEqual(carry.haikuAfterRetap, 'high');
         assert.match(carry.grokContext, /· Low effort \(Fast on Grok 4\.7\) where offered, else each model's default$/);
 
         // The headline leads with the likeliest figure and keeps the full

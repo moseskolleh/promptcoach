@@ -824,17 +824,24 @@
     return level === AUTO_EFFORT ? null : EcoPromptCore.effortFor(model, level);
   }
 
+  /**
+   * The segment the control checks: the priced level, or the default
+   * segment standing in if the priced level isn't offered, so one segment
+   * is always checked and reachable with Tab.
+   */
+  function checkedEffortSegment(options) {
+    return options.some((o) => o.level === activeEffortLevel())
+      ? activeEffortLevel()
+      : (options.find((o) => o.isDefault) || options[0] || {}).level;
+  }
+
   function syncReasoningControl() {
     const model = state.engine.getModel(state.modelId);
     const options = effortChoices(model);
     const field = $('reasoning-field');
     field.classList.toggle('hidden', options.length < 2);
     const control = $('reasoning-control');
-    // The default segment stands in if the priced level isn't offered, so
-    // one segment is always checked and reachable with Tab.
-    const active = options.some((o) => o.level === activeEffortLevel())
-      ? activeEffortLevel()
-      : (options.find((o) => o.isDefault) || options[0] || {}).level;
+    const active = checkedEffortSegment(options);
     clearChildren(control);
     for (const o of options) {
       const btn = el('button', '', o.label);
@@ -984,9 +991,14 @@
    * A level picked for the coach's model (a segment, a tip). Its default,
    * or Auto, is no pick: it prices like no pick, and a later model switch
    * leaves the new model at its own default, as the popup's select does.
+   * The segment already checked is no new pick: tapping it again keeps a
+   * level carried over from another model (as re-choosing the popup's
+   * selected option does), rather than dropping it.
    */
   function applyEffort(level) {
-    setWantedEffort(storedEffort(state.engine.getModel(state.modelId), level));
+    const model = state.engine.getModel(state.modelId);
+    if (level === checkedEffortSegment(effortChoices(model))) return;
+    setWantedEffort(storedEffort(model, level));
     syncReasoningControl();
     // updateCoach ends with the Compare context bar and Compare.
     updateCoach();
