@@ -243,3 +243,29 @@ test('Steps 18–19: eco:observe updates the row, re-aggregates agg:daily.observ
   assert.ok(rescored.ok);
   assert.strictEqual(w.local[History.AGG_KEY][date].observed.outTokensObs, 800);
 });
+
+test('index.d.ts names only types it declares (no TypeScript needed to check)', () => {
+  // `tsc --noEmit --strict packages/core/src/index.d.ts` caught
+  // "Cannot find name 'TaskTypeKey'"; the repo has no TypeScript
+  // dependency, so this looks for the same mistake: a capitalised name in a
+  // type position that is neither declared in the file, a generic
+  // parameter, nor a built-in.
+  const text = fs.readFileSync(path.join(root, 'packages', 'core', 'src', 'index.d.ts'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '')
+    .replace(/'(?:[^'\\]|\\.)*'/g, "''")
+    .replace(/"(?:[^"\\]|\\.)*"/g, '""')
+    .replace(/`[^`]*`/g, '``');
+  const declared = new Set([...text.matchAll(/\b(?:type|interface|class|enum|function|const|let|var|namespace)\s+([A-Za-z_]\w*)/g)].map((m) => m[1]));
+  for (const m of text.matchAll(/<([^<>()]*?)>/g)) {
+    for (const part of m[1].split(',')) {
+      const name = part.trim().split(/\s/)[0];
+      if (/^[A-Z]\w*$/.test(name)) declared.add(name);
+    }
+  }
+  const builtins = new Set(['Record', 'Array', 'ReadonlyArray', 'Promise', 'PromiseLike', 'Partial', 'Readonly', 'Required', 'Pick', 'Omit',
+    'Exclude', 'Extract', 'NonNullable', 'ReturnType', 'Parameters', 'Map', 'Set', 'Date', 'Error', 'RegExp', 'Function', 'Object', 'String',
+    'Number', 'Boolean', 'Uint8Array', 'Iterable', 'AsyncIterable', 'HTMLCanvasElement', 'CanvasRenderingContext2D', 'Buffer', 'JSON']);
+  const used = new Set([...text.matchAll(/:\s*([A-Z]\w*)|[<|&,(]\s*([A-Z]\w*)\b|extends\s+([A-Z]\w*)/g)].map((m) => m[1] || m[2] || m[3]));
+  assert.deepStrictEqual([...used].filter((name) => !declared.has(name) && !builtins.has(name)), []);
+});

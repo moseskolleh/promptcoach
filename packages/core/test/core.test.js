@@ -234,6 +234,9 @@ test('relatable labels never show fractional sub-unit counts', () => {
     for (const [inputTokens, outputTokens] of [[100, 300], [1000, 1000], [10000, 1500]]) {
       const rel = converters.forImpact(engine.estimateImpact({ modelId: id, inputTokens, outputTokens }));
       for (const dim of ['energy', 'water', 'carbon']) {
+        // A range no everyday unit holds reads as its technical figure
+        // (0.003–0.284 g CO₂e), which is no count of a thing.
+        if (rel[dim].primary === rel[dim].secondary && /(Wh|mL|L|CO₂e)$/.test(rel[dim].primary)) continue;
         assert.ok(!awkward.test(rel[dim].primary), `${id} ${dim}: ${rel[dim].primary}`);
       }
     }

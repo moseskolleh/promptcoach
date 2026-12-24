@@ -164,9 +164,15 @@
     // Read from core once loaded; a missing bundle is reported by boot().
     modelId: window.EcoPromptCore ? window.EcoPromptCore.DEFAULT_MODEL_ID : null,
     regionKey: 'default',
-    // null = price each model at its own default effort (the rule every
-    // view uses); a level key once the user picks one.
+    // The effort the coach's model is priced at: null = its own default
+    // (the rule every view uses), else a level it offers (storedEffort).
     reasoningEffort: null,
+    // The level the user picked (a segment, a tip, a link), null for none.
+    // It outlives a model that doesn't offer it: a model switch, from the
+    // select, a tip or the Explorer, keeps it where the new model offers it,
+    // else prices the new model at its default (core effortFor), and
+    // Compare and the model list price every model that way.
+    wantedEffort: null,
     outputTokens: 300,
     outputTouched: false,
     analysis: null,
@@ -232,8 +238,13 @@
     const { engine, converters } = EcoPromptCore.createBundledEngine();
     state.modelsRaw = EcoPromptCore.data.models;
     referenceImpactCache.clear();
+    selectGradeCache.clear();
     state.engine = engine;
     state.conv = converters;
+    // A load that failed first and worked on "Try again" read no default
+    // model when the page started (the bundle was missing then): start on
+    // the same model a normal load does, not on the first in the list.
+    if (!state.modelId || !engine.getModel(state.modelId)) state.modelId = EcoPromptCore.DEFAULT_MODEL_ID;
   }
 
   function providerAnchor(modelId) {
@@ -268,48 +279,124 @@
     return models.find((m) => m.thinking === 'always') || models.find((m) => m.isReasoning) || null;
   }
 
+  // The coach tip's model when Compare's first view leaves it out (set by
+  // defaultCompareIds): { model, wide }, else null.
+  let compareTipLeftOut = null;
+
   /**
    * Compare's own set while it follows the coach: the coach's model; the
    * greener model the coach's tip would offer for this prompt (core
    * greenerModel), or else the lowest-energy model likely below it; and one
-   * frontier peer, the large model from another provider whose short-query
-   * estimate sits closest to the coach model's. The peer is a well-known
-   * frontier model (priced by tier, as the big closed labs' are) where one
-   * fits, and never one whose range spans three grades or more, which would
-   * only overlap everything and let the first banner claim nothing.
+   * frontier peer, a large model from another provider. The peer is a
+   * well-known frontier model (priced by tier, as the big closed labs' are)
+   * where one fits, and never one whose range spans three grades or more at
+   * a short query: it would overlap everything, let the first banner claim
+   * nothing, and stretch a column past every everyday unit. Of those, the
+   * peer is the one that leaves the most columns in everyday units beside
+   * the other two, the closest to the coach model's estimate among equals.
+   * The greener model is the tip's own unless a narrower one (under three
+   * grades, as its row will show it) keeps more columns in everyday units;
+   * then the tip's model is left out and Compare says so
+   * (compareTipLeftOut, syncCompareTipNote).
    */
   function defaultCompareIds() {
+    compareTipLeftOut = null;
     const coachId = state.modelId;
     const coach = state.engine.getModel(coachId);
     if (!coach) return balancedTrioIds();
     const q = EcoPromptCore.QUICK_QUERY;
     const inputs = state.analysis
       ? coachInputs(state.analysis)
-      : { modelId: coachId, inTokens: q.inTokens, outTokens: q.outTokens, ...effortInputs(), region: state.regionKey };
+      // With no prompt, a short query, priced as coachInputs prices one:
+      // the greener model at the picked level where it offers it.
+      : { modelId: coachId, inTokens: q.inTokens, outTokens: q.outTokens, ...effortInputs(), carriedEffort: state.wantedEffort, region: state.regionKey };
     const likely = (id) => describeImpact(shortQueryImpact(id)).likelyWh || shortQueryImpact(id).energy.wh;
+    // A model's grade span as Compare's row will show it: at these inputs,
+    // at the effort picking it would leave it on.
+    const optionsFor = EcoPromptCore.compareOptionsFor({ ...inputs, ...effortFlags(state.wantedEffort) });
+    const narrow = (m) => {
+      const impact = state.engine.estimateImpact({
+        modelId: m.id, inputTokens: inputs.inTokens, outputTokens: inputs.outTokens, options: optionsFor(state.engine.getModel(m.id))
+      });
+      return !!impact && describeImpact(impact).gradeSpan.length < 3;
+    };
     const coachWh = likely(coachId);
-    // No clearly greener model (the ranges overlap): the lowest-energy one
-    // that is likely greener, so the set still shows the low end.
-    const greener = EcoPromptCore.greenerModel(state.engine, inputs);
-    const alt = greener
-      ? greener.model
-      : modelsByShortQuery((m) => m.sizeClass !== 'Nano' && m.id !== coachId).find((m) => likely(m.id) < coachWh);
-    const peers = state.engine.listModels()
-      .filter((m) => m.sizeClass === 'Large' && m.id !== coachId && m.provider !== coach.provider && (!alt || m.id !== alt.id))
-      .filter((m) => describeImpact(shortQueryImpact(m.id)).gradeSpan.length < 3);
-    const byTier = peers.filter((m) => {
-      const record = state.engine.getModel(m.id);
-      return !record.estimate || record.estimate.method === 'tier';
-    });
-    const peer = (byTier.length ? byTier : peers)
-      .map((m) => ({ m, gap: Math.abs(Math.log(likely(m.id) / coachWh)) }))
-      .sort((a, b) => a.gap - b.gap || (alt && a.m.provider === alt.provider) - (alt && b.m.provider === alt.provider))[0];
-    const ids = [...new Set([coachId, alt && alt.id, peer && peer.m.id].filter(Boolean))];
-    for (const id of balancedTrioIds()) {
-      if (ids.length >= 3) break;
-      if (!ids.includes(id)) ids.push(id);
+    // The frontier peers a set with `alt` may take, closest to the coach
+    // model's short-query estimate first.
+    const peersFor = (alt) => {
+      const peers = state.engine.listModels()
+        .filter((m) => m.sizeClass === 'Large' && m.id !== coachId && m.provider !== coach.provider && (!alt || m.id !== alt.id))
+        .filter((m) => describeImpact(shortQueryImpact(m.id)).gradeSpan.length < 3);
+      const byTier = peers.filter((m) => {
+        const record = state.engine.getModel(m.id);
+        return !record.estimate || record.estimate.method === 'tier';
+      });
+      return (byTier.length ? byTier : peers)
+        .map((m) => ({ m, gap: Math.abs(Math.log(likely(m.id) / coachWh)) }))
+        .sort((a, b) => a.gap - b.gap || (alt && a.m.provider === alt.provider) - (alt && b.m.provider === alt.provider))
+        .map((x) => x.m);
+    };
+    const filled = (ids) => {
+      for (const id of balancedTrioIds()) {
+        if (ids.length >= 3) break;
+        if (!ids.includes(id)) ids.push(id);
+      }
+      return ids;
+    };
+    // How many of a set's columns, as Compare will price it, read in
+    // everyday units (0 to 3).
+    const everydayColumns = (ids) => {
+      const cmp = state.engine.compareModels({ modelIds: ids, inputTokens: inputs.inTokens, outputTokens: inputs.outTokens, optionsFor });
+      const rels = state.conv.forImpacts(cmp.results);
+      return ['energy', 'water', 'carbon'].filter((k) => rels.every((r) => r && r[k].everyday)).length;
+    };
+    // The set for a greener model `alt`, with the peer that keeps the most
+    // columns in everyday units: { ids, everyday }.
+    const setFor = (alt) => {
+      let best = null;
+      for (const peer of peersFor(alt)) {
+        const ids = filled([...new Set([coachId, alt && alt.id, peer.id].filter(Boolean))]);
+        const everyday = everydayColumns(ids);
+        if (!best || everyday > best.everyday) best = { ids, everyday };
+        if (everyday === 3) break;
+      }
+      if (best) return best;
+      const ids = filled([...new Set([coachId, alt && alt.id].filter(Boolean))]);
+      return { ids, everyday: everydayColumns(ids) };
+    };
+    // The tip's model (greenerModel, as the tip and the right-size banner
+    // call it), so the tip and Compare name the same switch.
+    const tip = EcoPromptCore.greenerModel(state.engine, inputs);
+    const tipSet = tip ? setFor(tip.model) : null;
+    if (tipSet && tipSet.everyday === 3) return tipSet.ids;
+    // The narrow pick: the greener model the tip would offer among models
+    // under three grades, else, when no model is clearly greener (the
+    // ranges overlap), the lowest-energy narrow one likely below the
+    // coach's, so the set still shows the low end. One whose set reads in
+    // Wh, mL and g in every column gives way to the next, a few times at
+    // most; if none keeps an everyday unit, the first stands.
+    const rejected = new Set();
+    let pick = null;
+    for (let tries = 0; tries < 3; tries++) {
+      const accept = (m) => !rejected.has(m.id) && narrow(m);
+      const greener = EcoPromptCore.greenerModel(state.engine, inputs, undefined, accept);
+      const alt = greener
+        ? greener.model
+        : modelsByShortQuery((m) => m.sizeClass !== 'Nano' && m.id !== coachId && accept(m)).find((m) => likely(m.id) < coachWh);
+      if (!alt) break;
+      const next = tip && alt.id === tip.model.id ? tipSet : setFor(alt);
+      if (!pick || next.everyday > 0) pick = next;
+      if (next.everyday > 0) break;
+      rejected.add(alt.id);
     }
-    return ids;
+    // The tip's model stays unless the narrow pick keeps more columns in
+    // everyday units; then Compare names the tip it leaves out.
+    if (tipSet && (!pick || tipSet.everyday >= pick.everyday)) return tipSet.ids;
+    if (tip && pick) {
+      compareTipLeftOut = { model: tip.model, wide: !narrow(tip.model), sameProvider: tip.model.provider === coach.provider };
+      return pick.ids;
+    }
+    return (pick || setFor(null)).ids;
   }
 
   function balancedTrioIds() {
@@ -548,19 +635,43 @@
 
   /* ============================ 5. Coach ============================ */
 
+  // A model's grade at a short query as the model select shows it: at the
+  // effort picking it would leave it on (core quickGrades: the picked level
+  // where it offers it, else its default), so the label is the grade the
+  // coach then shows. Kept per picked level.
+  const selectGradeCache = new Map();
+
+  function selectGrade(modelId) {
+    const key = `${state.wantedEffort || ''}|${modelId}`;
+    if (!selectGradeCache.has(key)) {
+      const grades = EcoPromptCore.quickGrades(state.engine, [{ id: modelId }], { effort: state.wantedEffort || undefined });
+      selectGradeCache.set(key, grades[modelId]);
+    }
+    return selectGradeCache.get(key);
+  }
+
+  /** The select's labels and the note under it, after the picked level changes. */
+  function syncModelSelectGrades() {
+    for (const opt of $('model-select').options) {
+      const m = state.engine.getModel(opt.value);
+      const desc = m && selectGrade(m.id);
+      if (m) opt.textContent = `${m.name} · ${desc ? desc.gradeText : '?'}`;
+    }
+    syncModelGradeNote();
+  }
+
   /**
    * Under the model select, the selected model's grade at a short query:
    * the grade it most likely gets and the other end of its range ("Most
    * likely E at a short query, from D"), so a range never reads as one grade.
    */
   function syncModelGradeNote() {
-    const impact = shortQueryImpact(state.modelId);
+    const desc = selectGrade(state.modelId);
     const note = $('model-grade-note');
-    if (!impact) {
+    if (!desc) {
       note.classList.add('hidden');
       return;
     }
-    const desc = describeImpact(impact);
     paintGrade($('model-grade-pill'), desc);
     let text = 'at a short query';
     if (desc.gradeSpan.length >= 2 && desc.likelyWh !== null) {
@@ -583,8 +694,7 @@
     // The selected model's likeliest grade is said under the select
     // (syncModelGradeNote).
     const option = (m) => {
-      const impact = shortQueryImpact(m.id);
-      const desc = impact ? describeImpact(impact) : null;
+      const desc = selectGrade(m.id);
       const opt = document.createElement('option');
       opt.value = m.id;
       opt.textContent = `${m.name} · ${desc ? desc.gradeText : '?'}`;
@@ -640,8 +750,29 @@
     renderCompareChips();
     // A hand-picked pair: Compare no longer follows the coach, and says so.
     syncCompareContextBar();
+    if (isPhoneLayout()) showCompareFindings();
+    else {
+      renderCompare();
+      scrollToEl($('compare'));
+    }
+  }
+
+  function isPhoneLayout() {
+    return !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+  }
+
+  /**
+   * On a phone, Compare's controls (its context bar, presets, picker and
+   * sliders) fill the first screen, so an entry point that opens Compare on
+   * something ("Compare this prompt", "Compare with <successor>") lands on
+   * what it found: the savings line, else the rows, as the picker's Done
+   * does. Compare is drawn first, so the page doesn't move under it.
+   */
+  function showCompareFindings() {
+    compareInView = true;
     renderCompare();
-    scrollToEl($('compare'));
+    const banner = $('savings-banner');
+    requestAnimationFrame(() => scrollToEl(banner.classList.contains('hidden') ? $('compare-results') : banner, { block: 'start' }));
   }
 
   function populateRegionSelect() {
@@ -719,17 +850,24 @@
     return level === AUTO_EFFORT ? null : EcoPromptCore.effortFor(model, level);
   }
 
+  /**
+   * The segment the control checks: the priced level, or the default
+   * segment standing in if the priced level isn't offered, so one segment
+   * is always checked and reachable with Tab.
+   */
+  function checkedEffortSegment(options) {
+    return options.some((o) => o.level === activeEffortLevel())
+      ? activeEffortLevel()
+      : (options.find((o) => o.isDefault) || options[0] || {}).level;
+  }
+
   function syncReasoningControl() {
     const model = state.engine.getModel(state.modelId);
     const options = effortChoices(model);
     const field = $('reasoning-field');
     field.classList.toggle('hidden', options.length < 2);
     const control = $('reasoning-control');
-    // The default segment stands in if the priced level isn't offered, so
-    // one segment is always checked and reachable with Tab.
-    const active = options.some((o) => o.level === activeEffortLevel())
-      ? activeEffortLevel()
-      : (options.find((o) => o.isDefault) || options[0] || {}).level;
+    const active = checkedEffortSegment(options);
     clearChildren(control);
     for (const o of options) {
       const btn = el('button', '', o.label);
@@ -835,9 +973,25 @@
     });
   }
 
-  function selectModel(modelId, effort) {
+  /**
+   * Keep a picked level (state.wantedEffort) and price the coach's model at
+   * what it makes of it (storedEffort). The model list's grades follow it.
+   */
+  function setWantedEffort(level) {
+    state.wantedEffort = level || null;
+    state.reasoningEffort = storedEffort(state.engine.getModel(state.modelId), state.wantedEffort);
+    syncModelSelectGrades();
+  }
+
+  /**
+   * Put the coach on a model: the select, a tip, the Explorer's Coach
+   * button. The picked level carries over where the new model offers it,
+   * else the new model is priced at its default (the carry rule; a tip's
+   * saving is worked out the same way, core greenerModel).
+   */
+  function selectModel(modelId) {
     state.modelId = modelId;
-    state.reasoningEffort = storedEffort(state.engine.getModel(modelId), effort);
+    state.reasoningEffort = storedEffort(state.engine.getModel(modelId), state.wantedEffort);
     $('model-select').value = modelId;
     syncReasoningControl();
     syncSuccessorBanner();
@@ -846,23 +1000,35 @@
 
   /** Switch model from a tip or the right-size banner, with Undo. */
   function switchModelAction(model, toast) {
-    const prev = { modelId: state.modelId, effort: state.reasoningEffort };
+    const prev = { modelId: state.modelId, wanted: state.wantedEffort };
     const prevName = state.engine.getModel(prev.modelId).name;
-    // The effort carries over where the new model offers it, else the new
-    // model's default: the tip's saving was worked out the same way (core
-    // greenerModel).
-    selectModel(model.id, prev.effort);
+    selectModel(model.id);
     showToast(toast, {
       label: 'Undo',
       onClick: () => {
-        selectModel(prev.modelId, prev.effort);
+        setWantedEffort(prev.wanted);
+        selectModel(prev.modelId);
         showToast(`Back to ${prevName}`);
       }
     });
   }
 
+  /**
+   * A level picked for the coach's model (a segment, a tip). Its default,
+   * or Auto, is no pick: it prices like no pick, and a later model switch
+   * leaves the new model at its own default, as the popup's select does.
+   * Tapping the carried level itself, where this model offers it, is no
+   * new pick: it keeps that level for the next model (as re-choosing the
+   * popup's selected option does), rather than dropping it. A default
+   * segment checked only because this model lacks the carried level
+   * (Expert standing in for Max on Grok 4.7) clears the pick as any
+   * default does.
+   */
   function applyEffort(level) {
-    state.reasoningEffort = storedEffort(state.engine.getModel(state.modelId), level);
+    const model = state.engine.getModel(state.modelId);
+    const carried = state.wantedEffort;
+    if (carried && level === carried && effortChoices(model).some((o) => o.level === carried)) return;
+    setWantedEffort(storedEffort(model, level));
     syncReasoningControl();
     // updateCoach ends with the Compare context bar and Compare.
     updateCoach();
@@ -881,13 +1047,15 @@
   function setEffortAction(level, toast) {
     if (!level) return;
     const before = state.impact;
-    const prev = state.reasoningEffort;
+    const prevWanted = state.wantedEffort;
     applyEffort(level);
     showToast(toast + EcoPromptCore.changeNote(before, state.impact), {
       label: 'Undo',
       onClick: () => {
-        applyEffort(prev);
-        showToast(`Effort back to ${effortName(prev)}`);
+        setWantedEffort(prevWanted);
+        syncReasoningControl();
+        updateCoach();
+        showToast(`Effort back to ${effortName(state.reasoningEffort)}`);
       }
     });
   }
@@ -1016,6 +1184,8 @@
    * or a tip pointing to a calculator, a maps or weather app, or the clock).
    */
   let rightSizeAction = null;
+  // The model the right-size banner offers while it shows one, else null.
+  let rightSizeModelId = null;
 
   function renderRightSize(analysis, rows, answeredHere) {
     const rsEl = $('web-rightsize');
@@ -1029,6 +1199,7 @@
         })
       : null;
     const shown = rs && (rs.kind === 'effort' || rs.kind === 'model') && !rows.some((r) => r.tip.kind === rs.kind);
+    rightSizeModelId = shown && rs.kind === 'model' ? rs.model.id : null;
     rsEl.classList.toggle('hidden', !shown);
     if (!shown) {
       $('web-rightsize-text').textContent = '';
@@ -1229,6 +1400,7 @@
   }
 
   function updateCoach() {
+    leaveEditedSharedLink();
     const text = $('prompt-input').value;
     $('clear-prompt-btn').classList.toggle('hidden', text.length === 0);
 
@@ -1307,18 +1479,19 @@
     // The floating grade bar says the energy as this card does.
     state.coachRel = rel;
     $('energy-primary').textContent = rel.energy.primary;
-    $('energy-secondary').textContent = rel.energy.secondary;
+    // A technical figure that is already the primary isn't said twice.
+    $('energy-secondary').textContent = EcoPromptCore.technicalBeside(rel.energy);
     $('energy-range').textContent = desc.estimated
       ? desc.chipText
       : `range ${EcoPromptCore.formatWhRange(impact.energy.confidence.minWh, impact.energy.confidence.maxWh)}`;
 
     $('water-primary').textContent = rel.water.primary;
-    $('water-secondary').textContent = rel.water.secondary;
+    $('water-secondary').textContent = EcoPromptCore.technicalBeside(rel.water);
     $('water-detail').textContent =
       `incl. ${formatMl(impact.water.breakdown.offsiteMl)} off-site (power generation)`;
 
     $('carbon-primary').textContent = rel.carbon.primary;
-    $('carbon-secondary').textContent = rel.carbon.secondary;
+    $('carbon-secondary').textContent = EcoPromptCore.technicalBeside(rel.carbon);
     const measuredHost = state.regionKey === 'default' && hostMeasuredBy(impact);
     const cifLabel = state.regionKey !== 'default'
       ? 'your selected grid'
@@ -1408,6 +1581,26 @@
     if (show) pointStickyArrow();
     $('sticky-pill').classList.toggle('hidden', !show);
     document.documentElement.classList.toggle('has-sticky-pill', show);
+    syncStickyClear();
+  }
+
+  /**
+   * On a desktop the floating grade sits over the page's bottom right
+   * corner. While Compare's chart passes under it, it steps aside (hidden,
+   * the page's room under it kept), so it never covers the chart's last bar
+   * or its axis labels. A phone's bar is docked, with the page padded for
+   * it, and stays.
+   */
+  function syncStickyClear() {
+    const pill = $('sticky-pill');
+    const chart = $('compare-chart');
+    let over = false;
+    if (!pill.classList.contains('hidden') && chart && !isPhoneLayout()) {
+      const p = pill.getBoundingClientRect();
+      const c = chart.getBoundingClientRect();
+      over = c.width > 0 && c.left < p.right && c.right > p.left && c.top < p.bottom && c.bottom > p.top;
+    }
+    pill.classList.toggle('is-clear', over);
   }
 
   function updateStickyPill() {
@@ -1475,13 +1668,16 @@
     // The bar's arrow is kept on scroll: a jump can pass the result
     // without the observer below seeing it cross.
     let arrowFrame = 0;
-    window.addEventListener('scroll', () => {
+    const onMove = () => {
       if (arrowFrame || $('sticky-pill').classList.contains('hidden')) return;
       arrowFrame = requestAnimationFrame(() => {
         arrowFrame = 0;
         pointStickyArrow();
+        syncStickyClear();
       });
-    }, { passive: true });
+    };
+    window.addEventListener('scroll', onMove, { passive: true });
+    window.addEventListener('resize', onMove);
     const observer = new IntersectionObserver((entries) => {
       state.coachInView = entries[entries.length - 1].isIntersecting;
       updateStickyPill();
@@ -1540,6 +1736,12 @@
     params.set('m', state.modelId);
     if (state.regionKey !== 'default') params.set('r', state.regionKey);
     if (state.reasoningEffort) params.set('e', state.reasoningEffort);
+    // A level carried from another model that this one prices as its
+    // default (High picked on Claude Opus 5.6, then Claude Fable 5.2) or
+    // doesn't offer: e can't say it, so c does, and the receiver's Compare,
+    // model tip and saving are the sender's. A link without c opens as it
+    // always has.
+    if (state.wantedEffort && state.wantedEffort !== state.reasoningEffort) params.set('c', state.wantedEffort);
     if (state.outputTouched) params.set('o', String(state.outputTokens));
     return `${location.origin}${location.pathname}#share?${params.toString()}`;
   }
@@ -1563,15 +1765,20 @@
       outTokens: state.outputTokens,
       taskMultiplier: analysis.energyMultiplier,
       ...effortInputs(),
+      // A model tip prices the switch as selectModel will make it: the
+      // picked level where the new model offers it (core greenerModel).
+      carriedEffort: state.wantedEffort,
       region: state.regionKey
     };
   }
 
-  function cleanCoachInputs({ modelId, region, effort, outTokens }) {
+  function cleanCoachInputs({ modelId, region, effort, carried, outTokens }) {
+    const level = (x) => (typeof x === 'string' && Object.prototype.hasOwnProperty.call(EcoPromptCore.EFFORT_LEVELS, x) ? x : null);
     return {
       modelId: typeof modelId === 'string' && state.engine.getModel(modelId) ? modelId : null,
       region: typeof region === 'string' && state.engine.getRegionCif(region) !== null ? region : 'default',
-      effort: typeof effort === 'string' && Object.prototype.hasOwnProperty.call(EcoPromptCore.EFFORT_LEVELS, effort) ? effort : null,
+      effort: level(effort),
+      carried: level(carried),
       outTokens: Number.isInteger(outTokens) && outTokens > 0 && outTokens <= 200000 ? outTokens : null
     };
   }
@@ -1585,7 +1792,9 @@
     }
     state.regionKey = clean.region;
     $('region-select').value = state.regionKey;
-    state.reasoningEffort = storedEffort(state.engine.getModel(state.modelId), clean.effort);
+    // A link's or a saved prompt's effort is a pick, as a tapped segment;
+    // a level a link carries from another model (c) is the pick itself.
+    setWantedEffort(clean.carried || storedEffort(state.engine.getModel(state.modelId), clean.effort));
     state.outputTouched = clean.outTokens !== null;
     if (state.outputTouched) {
       state.outputTokens = clean.outTokens;
@@ -1598,23 +1807,75 @@
     requestAnimationFrame(() => scrollToEl($('coach')));
   }
 
-  function applySharedLink() {
-    if (location.hash.startsWith('#share?')) {
-      const params = new URLSearchParams(location.hash.slice('#share?'.length));
+  /**
+   * What a #share? link sets, as one string: the prompt, model, grid,
+   * picked level and a set answer length. The history entry a link was
+   * opened in keeps it, so a change to any of them is told apart from the
+   * link.
+   */
+  function sharedLinkSignature() {
+    return JSON.stringify([
+      $('prompt-input').value, state.modelId, state.regionKey, state.wantedEffort,
+      state.outputTouched ? state.outputTokens : null
+    ]);
+  }
+
+  // Whether boot has opened the link in the address bar (or found none):
+  // until then the coach shows its defaults, not what the link sets.
+  let sharedLinkSettled = false;
+
+  /**
+   * Once the coach no longer shows what an opened #share? link set (its
+   * prompt, model, effort, grid or length changed), the address bar says
+   * #coach instead, so copying the address never shares the link's
+   * original as if it were the edit, and pasting the same link again is a
+   * new address, which opens it. The entry keeps the link (history.state),
+   * so a reload, or a phone restoring the tab, still opens it.
+   */
+  function leaveEditedSharedLink() {
+    if (!sharedLinkSettled || !location.hash.startsWith('#share?')) return;
+    const marked = window.history && window.history.state;
+    if (!marked || marked.openedShare !== location.hash || marked.openedSig === sharedLinkSignature()) return;
+    if (typeof window.history.replaceState !== 'function') return;
+    window.history.replaceState(marked, '', `${location.pathname}${location.search}#coach`);
+  }
+
+  /**
+   * Open a #share? link in the coach. Until the user changes what it set,
+   * the link stays in the address bar, so a reload (or a phone restoring a
+   * discarded tab) opens it again and it can still be copied; after a
+   * change the address says #coach (leaveEditedSharedLink), and a reload
+   * of that entry still opens the link, which the entry keeps. The entry
+   * is marked with the link: coming Back to it (after the save toast's
+   * View, or a nav link) is not a new link, so the user's edits stay.
+   * Opening a link anew makes a new entry, which opens it.
+   */
+  function applySharedLink({ fromHashChange = false } = {}) {
+    const marked = window.history && window.history.state;
+    const kept = !fromHashChange && marked && typeof marked.openedShare === 'string' && marked.openedShare.startsWith('#share?')
+      ? marked.openedShare
+      : null;
+    const link = location.hash.startsWith('#share?') ? location.hash : kept;
+    if (link) {
+      if (fromHashChange && marked && marked.openedShare === link) {
+        leaveEditedSharedLink();
+        return false;
+      }
+      const params = new URLSearchParams(link.slice('#share?'.length));
       const p = params.get('p');
       if (!p) return false;
       openInCoach(p, {
         modelId: params.get('m'),
         region: params.get('r'),
         effort: params.get('e'),
+        carried: params.get('c'),
         outTokens: Number(params.get('o'))
       });
-      // Once opened, the link becomes #coach, as a shared text does below:
-      // Back (after the save toast's View, or a nav link) then never puts
-      // its prompt over the user's edits, and opening the same link again
-      // is a real change of address that opens it again.
       if (window.history && typeof window.history.replaceState === 'function') {
-        window.history.replaceState(null, '', location.pathname + location.search + '#coach');
+        const mark = { ...(marked || {}), openedShare: link, openedSig: sharedLinkSignature() };
+        // A reload of an entry the user had edited puts the link back in the address bar.
+        if (location.hash === link) window.history.replaceState(mark, '');
+        else window.history.replaceState(mark, '', `${location.pathname}${location.search}${link}`);
       }
       return true;
     }
@@ -1650,15 +1911,7 @@
       $('prompt-input').focus();
     });
 
-    $('model-select').addEventListener('change', (e) => {
-      state.modelId = e.target.value;
-      // A new model starts at its own default effort, as every other view
-      // prices it.
-      state.reasoningEffort = null;
-      syncReasoningControl();
-      syncSuccessorBanner();
-      updateCoach();
-    });
+    $('model-select').addEventListener('change', (e) => selectModel(e.target.value));
     $('successor-compare-btn').addEventListener('click', compareWithSuccessor);
     $('grade-badge').addEventListener('click', toggleGradeExplain);
     $('instant-fold-btn').addEventListener('click', () => {
@@ -1679,7 +1932,18 @@
     $('reasoning-control').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-effort]');
       if (!btn) return;
+      const hadFocus = document.activeElement === btn;
       applyEffort(btn.dataset.effort);
+      // applyEffort can rebuild the segments, taking the focused one with
+      // it: Space or Enter on the checked segment (the one Tab reaches in
+      // this radio group) would leave a keyboard or screen-reader user on
+      // the page. Focus moves to the segment now checked, as the arrow
+      // keys do.
+      const control = $('reasoning-control');
+      if (hadFocus && !control.contains(document.activeElement)) {
+        const checked = control.querySelector('button[aria-checked="true"]');
+        if (checked) checked.focus();
+      }
     });
     $('reasoning-control').addEventListener('keydown', (e) => {
       const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
@@ -1746,9 +2010,11 @@
     initStickyPill();
 
     // Compare opens on this prompt: the same sync as Compare's own
-    // "Sync to Coach" button, then the link moves the page there.
+    // "Sync to Coach" button, then the link moves the page there (#compare
+    // in the address), and on a phone on to what Compare found.
     $('compare-prompt-btn').addEventListener('click', () => {
       $('compare-sync-reset').click();
+      if (isPhoneLayout()) showCompareFindings();
     });
 
     $('save-library-btn').addEventListener('click', () => {
@@ -1800,7 +2066,7 @@
     const a = state.analysis;
     const key = JSON.stringify([
       state.modelId, a ? a.tokens : null, a ? state.outputTokens : null, a ? a.energyMultiplier : null,
-      state.reasoningEffort, state.regionKey
+      state.reasoningEffort, state.wantedEffort, state.regionKey
     ]);
     if (key === compareSeedKey) return;
     compareSeedKey = key;
@@ -1831,8 +2097,58 @@
     renderCompare();
   }
 
+  /** The model the coach's tips or right-size banner offer a switch to now, else null. */
+  function coachModelTipId() {
+    if (!state.analysis || !state.impact) return null;
+    const row = rankedTips(state.analysis).find((r) => r.action && r.action.kind === 'model');
+    return row ? row.action.model.id : rightSizeModelId;
+  }
+
+  /**
+   * One line under Compare's results when its first view leaves out the
+   * model the coach's tip offers (defaultCompareIds), so the two don't name
+   * different switches without a word: why it isn't there, and a button to
+   * add it. It sits below the table, so showing it moves nothing above.
+   */
+  function syncCompareTipNote() {
+    const left = compareTipLeftOut;
+    const shown = !!left && !state.compareEdited && !state.compareIds.includes(left.model.id) &&
+      coachModelTipId() === left.model.id;
+    $('compare-tip-note').classList.toggle('hidden', !shown);
+    if (!shown) return;
+    // Compare's banner can then name a bigger "at least" saving than the
+    // tip's, so the line also says why the coach offers its model (core
+    // greenerModel): a switch inside the same provider first, else the
+    // lowest estimate.
+    const why = left.sameProvider
+      ? `The coach offers it because you can switch without leaving ${left.model.provider}.`
+      : 'The coach offers it because its estimate is the lowest.';
+    setText($('compare-tip-note-text'), left.wide
+      ? `${left.model.name}, the coach's tip, isn't shown: its range is too wide to read beside these in everyday units. ${why}`
+      : `${left.model.name}, the coach's tip, isn't shown: with it, fewer of these columns would read in everyday units. ${why}`);
+  }
+
+  function addLeftOutTip() {
+    const left = compareTipLeftOut;
+    if (!left || state.compareIds.includes(left.model.id)) return;
+    // What sits below the line stays where it is on screen: the new row
+    // (often above, off a phone's screen) grows the results upward, not
+    // the page under the user's finger.
+    const below = $('compare-chart');
+    const top = below.getBoundingClientRect().top;
+    if (!toggleCompareModel(left.model.id)) return;
+    const shift = below.getBoundingClientRect().top - top;
+    if (shift) window.scrollBy({ top: shift, behavior: 'instant' });
+    // The button has gone with the line: focus stays where it was, on the
+    // results just above it, without scrolling the page; the toast says
+    // what changed.
+    $('compare-results').focus({ preventScroll: true });
+    showToast(`Added ${left.model.name} to Compare`);
+  }
+
   function syncCompareContextBar() {
     followCoach();
+    syncCompareTipNote();
     const syncStatus = $('compare-sync-status');
     const envEl = $('compare-context-env');
     const resetBtn = $('compare-sync-reset');
@@ -1840,11 +2156,13 @@
       ? null
       : state.engine.listRegions().find((r) => r.key === state.regionKey);
     const regionName = regionObj ? regionObj.name : 'Provider default grid';
-    const effortOpt = state.reasoningEffort
-      ? EcoPromptCore.effortOptions(state.engine.getModel(state.modelId)).find((o) => o.level === state.reasoningEffort)
-      : null;
-    envEl.textContent = state.reasoningEffort
-      ? `${regionName} · ${effortOpt ? effortOpt.label : state.reasoningEffort} effort where offered, else each model's default`
+    // Compare prices each model as picking it would leave it (the picked
+    // level where offered), so it names the shared level, with the coach
+    // model's own word for it where that differs (core sharedEffortPhrase):
+    // "Low effort (Fast on Grok 4.7)", as the other rows are at their Low.
+    const wanted = state.wantedEffort;
+    envEl.textContent = wanted
+      ? `${regionName} · ${EcoPromptCore.sharedEffortPhrase(state.engine.getModel(state.modelId), wanted)} where offered, else each model's default`
       : `${regionName} · each model at its default effort`;
 
     if (state.compareTouched) {
@@ -2061,7 +2379,7 @@
   function compareKey() {
     return JSON.stringify([
       state.compareIds, state.compareInput, state.compareOutput,
-      state.compareTaskMultiplier, state.reasoningEffort, state.regionKey, state.modelId
+      state.compareTaskMultiplier, state.reasoningEffort, state.wantedEffort, state.regionKey, state.modelId
     ]);
   }
 
@@ -2075,7 +2393,7 @@
 
   function drawCompare() {
     // Each model at the effort picking it would leave it on (core
-    // compareOptionsFor): the coach's level where offered, else its own
+    // compareOptionsFor): the picked level where offered, else its own
     // default, as the coach's model tip prices a switch.
     const cmp = state.engine.compareModels({
       modelIds: state.compareIds,
@@ -2083,7 +2401,7 @@
       outputTokens: state.compareOutput,
       optionsFor: EcoPromptCore.compareOptionsFor({
         taskMultiplier: state.compareTaskMultiplier,
-        ...effortInputs(),
+        ...effortFlags(state.wantedEffort),
         region: state.regionKey
       })
     });
@@ -2253,6 +2571,11 @@
     const padX = 6;
     const plotW = width - padX * 2;
 
+    // The figures beside the bars read down as a column: one prefix for
+    // all of them (core columnFigureFormat), never "442 Wh" above "1.92 kWh".
+    const whFigure = EcoPromptCore.columnFigureFormat('energy', results.flatMap((r, i) => (
+      descs[i].estimated ? [descs[i].lowWh, descs[i].highWh] : [r.energy.wh]
+    )).filter((v) => Number.isFinite(v)));
     const rows = results.map((r, i) => {
       const d = descs[i];
       const ctx = EcoPromptCore.measuredContext ? EcoPromptCore.measuredContext(r) : null;
@@ -2264,7 +2587,9 @@
         point: d.estimated && d.rangeOnly ? null : r.energy.wh,
         median: ctx ? ctx.measurement.energyWh.median : null,
         medianBy: ctx ? ctx.measurement.shortName : null,
-        valueText: d.estimated ? (d.floor ? `≥ ${formatWh(d.lowWh)}` : d.rangeText) : formatWh(r.energy.wh)
+        valueText: d.estimated
+          ? EcoPromptCore.joinRange(whFigure(d.lowWh), d.floor ? null : whFigure(d.highWh))
+          : whFigure(r.energy.wh)
       };
     });
     const figures = rows.flatMap((row) => [row.low, row.high, row.point, row.median]).filter((v) => Number.isFinite(v) && v > 0);
@@ -2376,6 +2701,7 @@
     });
 
     $('compare-sync-reset').addEventListener('click', syncCompareToCoach);
+    $('compare-tip-add').addEventListener('click', addLeftOutTip);
 
     const inSlider = $('compare-input-slider');
     const outSlider = $('compare-output-slider');
@@ -2636,18 +2962,20 @@
         grid.appendChild(heading);
       }
       const card = el('article', compact ? 'explorer-card is-compact' : 'explorer-card');
-      const desc = describeImpact(short);
       const sorted = query === 'long' && long ? long : short;
-      const bar = explorerRangeBar(describeImpact(sorted), sorted === long ? 'long' : 'short');
+      // The grade, the bar and a phone row's figure are all the sorted
+      // query's, so a long range never sits beside a short query's grade.
+      const desc = describeImpact(sorted);
+      const bar = explorerRangeBar(desc, sorted === long ? 'long' : 'short');
       const whOf = (impact) => (impact.energy.range ? describeImpact(impact).rangeText : formatWh(impact.energy.wh));
       const kind = (EXPLORER_KINDS.find(([k]) => k === explorerKindOf(meta)) || [null, null])[1];
       const metaLine = [meta.host, meta.sizeClass, kind].filter(Boolean).join(' · ');
       const pill = el('span', 'grade-pill');
       paintGrade(pill, desc);
-      pill.setAttribute('aria-label', `${desc.gradeLabel} at a short query`);
+      pill.setAttribute('aria-label', `${desc.gradeLabel} at a ${sorted === long ? 'long' : 'short'} query`);
 
-      // On a phone, one row (grade, name, short-query range) that opens to
-      // the rest; elsewhere, the whole card.
+      // On a phone, one row (grade, name and range at the sorted query)
+      // that opens to the rest; elsewhere, the whole card.
       let body = card;
       if (compact) {
         const moreId = `explorer-more-${meta.id.replace(/[^a-z0-9-]/gi, '-')}`;
@@ -2715,11 +3043,7 @@
       const coachBtn = el('button', 'icon-btn', 'Coach');
       coachBtn.type = 'button';
       coachBtn.addEventListener('click', () => {
-        state.modelId = meta.id;
-        $('model-select').value = meta.id;
-        syncReasoningControl();
-        syncSuccessorBanner();
-        updateCoach();
+        selectModel(meta.id);
         scrollToEl($('coach'));
         showToast(`Coach switched to ${meta.name}`);
       });
@@ -2792,6 +3116,7 @@
       modelId: it.modelId,
       region: it.region,
       effort: it.effort,
+      carried: it.carried,
       outTokens: it.v === 2 ? it.outTokens : Math.round(legacyOut)
     });
   }
@@ -2819,6 +3144,9 @@
       modelId: state.modelId,
       region: state.regionKey,
       effort: state.reasoningEffort,
+      // A level carried from another model, as a shared link's c: the
+      // saved prompt reopens with the Compare and model tip it was saved with.
+      carried: state.wantedEffort && state.wantedEffort !== state.reasoningEffort ? state.wantedEffort : null,
       outTokens: state.outputTouched ? state.outputTokens : null,
       ts: Date.now()
     });
@@ -2864,7 +3192,7 @@
     }
     if (impact && impact.model.isReasoning && inputs.effort) {
       const opt = EcoPromptCore.effortOptions(state.engine.getModel(impact.model.id)).find((o) => o.level === inputs.effort);
-      meta.appendChild(el('span', null, `${opt ? opt.label : inputs.effort} effort`));
+      meta.appendChild(el('span', null, EcoPromptCore.effortPhrase(opt ? opt.label : EcoPromptCore.effortLabel(null, inputs.effort), inputs.effort)));
     }
     if (impact) {
       meta.appendChild(el('span', null, `${impact.tokens.input} in / ${impact.tokens.output} out tok`));
@@ -3006,6 +3334,7 @@
             modelId: inputs.modelId || (typeof it.modelId === 'string' ? it.modelId.slice(0, 80) : ''),
             region: inputs.region,
             effort: inputs.effort,
+            carried: inputs.carried,
             outTokens: inputs.outTokens,
             ts: Number(it.ts) || Date.now()
           };
@@ -3092,11 +3421,11 @@
     $('team-stat-queries').textContent = EcoPromptCore.formatCount(merged.totals.queries);
     $('team-stat-queries-sub').textContent = `${merged.activeDays} active ${merged.activeDays === 1 ? 'day' : 'days'}`;
     $('team-stat-energy').textContent = narrative.energy.primary;
-    $('team-stat-energy-sub').textContent = narrative.energy.secondary;
+    $('team-stat-energy-sub').textContent = EcoPromptCore.technicalBeside(narrative.energy);
     $('team-stat-water').textContent = narrative.water.primary;
-    $('team-stat-water-sub').textContent = narrative.water.secondary;
+    $('team-stat-water-sub').textContent = EcoPromptCore.technicalBeside(narrative.water);
     $('team-stat-carbon').textContent = narrative.carbon.primary;
-    $('team-stat-carbon-sub').textContent = narrative.carbon.secondary;
+    $('team-stat-carbon-sub').textContent = EcoPromptCore.technicalBeside(narrative.carbon);
 
     const gradeWrap = $('team-grade-bars');
     clearChildren(gradeWrap);
@@ -3594,6 +3923,7 @@
     initLibrary();
     initTeams();
     if (!applySharedLink()) updateCoach();
+    sharedLinkSettled = true;
   }
 
   function registerServiceWorker() {
@@ -3629,7 +3959,7 @@
     registerServiceWorker();
     $('retry-load').addEventListener('click', retryLoad);
     window.addEventListener('hashchange', () => {
-      if (state.engine) applySharedLink();
+      if (state.engine) applySharedLink({ fromHashChange: true });
     });
     boot();
   }

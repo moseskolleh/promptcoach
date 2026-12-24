@@ -3267,15 +3267,19 @@ function createConverters(equivalents) {
     const hi = convert(high);
     const secondary = joinRange(lo.secondary, hi.secondary);
     if (lo.primary === hi.primary) return { primary: lo.primary, secondary };
+    // No everyday unit holds both ends: the technical range, as a Compare
+    // column no unit fits reads, never two things ("between under a second
+    // of breathing and sending 4 short emails") nor a count past 1,000.
     const oneUnit = singleRangeLabel(low, high, convert.candidates());
-    return { primary: oneUnit || `between ${lo.primary} and ${hi.primary}`, secondary };
+    return { primary: oneUnit || secondary, secondary };
   }
 
   // A range in one everyday unit (pickRangeLabel). One that would count
   // 1,000 or more of it takes a larger step of a thing's ladder instead, as
   // a Compare column does ("34.4–15,403 seconds of an LED bulb" reads
-  // "0.57–257 minutes of an LED bulb"); when no step holds both ends, the
-  // one unit stays.
+  // "0.57–257 minutes of an LED bulb"); null when no step of any thing
+  // holds both ends ("4–1,975 drops of water" has none: teaspoons would
+  // start at 0.04).
   function singleRangeLabel(low, high, items) {
     const pick = pickRangeItem(low, high, items);
     if (pick && high / pick.item.perUnit < SHARED_UNIT_MAX_COUNT) return pick.label;
@@ -3284,7 +3288,7 @@ function createConverters(equivalents) {
       const label = step ? rangeLabel(step.item, low / step.item.perUnit, high / step.item.perUnit) : null;
       if (label) return label;
     }
-    return pick ? pick.label : null;
+    return null;
   }
 
   energy.candidates = energyCandidates;
@@ -3352,8 +3356,11 @@ function createConverters(equivalents) {
    * more. So a bigger number always means a bigger footprint. When no step
    * holds every row, another thing's ladder is tried; when none does, every
    * row shows its technical figure instead (the "≈ N×" beside each row
-   * carries the comparison); `everyday` says which. The secondary
-   * (technical) text is forImpact's. A null impact gives null.
+   * carries the comparison), all in one prefix (present.js
+   * columnFigureFormat: Wh, or kWh when every figure reaches it), and
+   * `everyday` says which. The secondary (technical) text is forImpact's,
+   * or in a technical column, in the column's prefix. A null impact gives
+   * null.
    * opts.unitFrom: other impacts to take the thing from, instead of the set
    * itself (the coach keeps the thing it showed while only the effort
    * changes); a row that can't be read in it reads technical.
@@ -3366,15 +3373,53 @@ function createConverters(equivalents) {
     const from = Array.isArray(opts.unitFrom) ? opts.unitFrom.map((x) => (x ? shownFigures(x) : null)) : null;
     for (const [key, convert] of Object.entries(METRICS)) {
       const unit = columnUnit(shown, key, convert, from);
+      // A technical column: one prefix for every figure it shows.
+      const fmt = unit ? null : presentation().columnFigureFormat(key, list.flatMap((impact) => (impact ? technicalValues(impact, key) : [])));
       shown.forEach((s, i) => {
         if (!s) return;
-        const secondary = singles[i][key].secondary;
-        out[i][key] = unit
-          ? { primary: inUnit(unit.item, s[key]), secondary, everyday: true }
-          : { primary: technical(s[key], secondary, convert), secondary, everyday: false };
+        if (unit) {
+          out[i][key] = { primary: inUnit(unit.item, s[key]), secondary: singles[i][key].secondary, everyday: true };
+          return;
+        }
+        const secondary = technicalSecondary(list[i], key, fmt);
+        out[i][key] = { primary: technical(s[key], secondary, fmt), secondary, everyday: false };
       });
     }
     return out;
+  }
+
+  // An impact's technical figures for one metric, as forImpact writes its
+  // secondary text: the range's ends (a floor's least), else the figure.
+  function technicalEnds(impact, key) {
+    const range = impact.energy.range;
+    if (!range) return { point: TECH_POINT[key](impact) };
+    const [low, high] = TECH_RANGE[key](impact);
+    return { low, high };
+  }
+
+  const TECH_POINT = {
+    energy: (i) => i.energy.wh,
+    water: (i) => i.water.ml,
+    carbon: (i) => i.carbon.gCO2e
+  };
+  const TECH_RANGE = {
+    energy: (i) => [i.energy.range.lowWh, i.energy.range.highWh],
+    water: (i) => [i.water.range.lowMl, i.water.range.highMl],
+    carbon: (i) => [i.carbon.range.lowG, i.carbon.range.highG]
+  };
+
+  // Every technical figure a row may show for one metric: its secondary
+  // text's numbers and an estimate's "about" point.
+  function technicalValues(impact, key) {
+    const ends = technicalEnds(impact, key);
+    return ends.point !== undefined ? [ends.point] : [ends.low, ends.high, TECH_POINT[key](impact)].filter((v) => v !== null);
+  }
+
+  // forImpact's secondary text for one metric, in a column's prefix.
+  function technicalSecondary(impact, key, fmt) {
+    const ends = technicalEnds(impact, key);
+    if (ends.point !== undefined) return fmt(ends.point);
+    return presentation().joinRange(fmt(ends.low), ends.high === null ? null : fmt(ends.high));
   }
 
   const METRICS = { energy, water, carbon };
@@ -3532,9 +3577,10 @@ function createConverters(equivalents) {
     return text;
   }
 
-  // No everyday unit fits the set: the technical figure, worded as the row's kind.
-  function technical(f, secondary, convert) {
-    return f.kind === 'about' ? `about ${convert(f.values[0]).secondary}` : secondary;
+  // No everyday unit fits the set: the technical figure in the column's
+  // prefix, worded as the row's kind.
+  function technical(f, secondary, fmt) {
+    return f.kind === 'about' ? `about ${fmt(f.values[0])}` : secondary;
   }
 
   /**
@@ -3548,6 +3594,7 @@ function createConverters(equivalents) {
     const e = r ? energyRange(r.lowWh, r.highWh) : energy(totals.energyWh);
     const w = r ? waterRange(r.lowMl, r.highMl) : water(totals.waterMl);
     const c = r ? carbonRange(r.lowG, r.highG) : carbon(totals.carbonG);
+    const { withTechnical } = presentation();
     return {
       energy: e,
       water: w,
@@ -3555,9 +3602,9 @@ function createConverters(equivalents) {
       sentence:
         `${opts && opts.team ? 'Your team\'s' : 'Your'} ${presentation().formatCount(totals.queries)} ${plural(totals.queries, 'query', 'queries')}` +
         (periodLabel ? ` ${periodLabel}` : '') +
-        ` used the energy of ${e.primary} (${e.secondary}), ` +
-        `the water of ${w.primary} (${w.secondary}), ` +
-        `and emitted as much CO₂ as ${c.primary} (${c.secondary}).`
+        ` used the energy of ${withTechnical(e)}, ` +
+        `the water of ${withTechnical(w)}, ` +
+        `and emitted as much CO₂ as ${withTechnical(c)}.`
     };
   }
 
@@ -5015,6 +5062,49 @@ function formatWhRange(lowWh, highWh) {
   return joinRange(formatWh(lowWh), highWh === null ? null : formatWh(highWh));
 }
 
+/**
+ * An everyday figure with its technical one, "4 minutes of an LED bulb
+ * (0.667 Wh)", or the technical figure alone where no everyday unit held
+ * it and the two are the same text.
+ */
+function withTechnical(rel) {
+  return rel.secondary && rel.secondary !== rel.primary ? `${rel.primary} (${rel.secondary})` : rel.primary;
+}
+
+/** The technical figure to set beside an everyday one: '' when the primary already is it. */
+function technicalBeside(rel) {
+  return rel.secondary && rel.secondary !== rel.primary ? rel.secondary : '';
+}
+
+/** figure(), and past 999 three significant figures with separators: 2,440, 12,300. */
+function wideFigure(value) {
+  const a = Math.abs(value);
+  if (a < 999.5) return figure(value);
+  const step = 10 ** (Math.floor(Math.log10(a)) - 2);
+  return formatCount(Math.round(value / step) * step);
+}
+
+// Each metric's technical unit and the one a thousand of it makes.
+const TECHNICAL_UNITS = Object.freeze({ energy: ['Wh', 'kWh'], water: ['mL', 'L'], carbon: ['g CO₂e', 'kg CO₂e'] });
+
+/**
+ * One prefix for technical figures shown together, such as a Compare column
+ * no everyday unit fits: the larger unit when every figure reaches a
+ * thousand of the smaller ("1.20–2.44 kWh" over "3.10 kWh"), else the
+ * smaller one, past 999 in three significant figures ("37.5–563 Wh" over
+ * "65.3–2,440 Wh"). So down the column a bigger number is a bigger amount,
+ * never "563 Wh" above "2.44 kWh". Returns a formatter for one figure of
+ * that metric ('energy', 'water' or 'carbon').
+ */
+function columnFigureFormat(metric, values) {
+  const units = TECHNICAL_UNITS[metric];
+  if (!units) throw new Error(`columnFigureFormat: unknown metric ${metric}`);
+  const [unit, bigUnit] = units;
+  const shown = (values || []).filter((v) => Number.isFinite(v) && v > 0);
+  const big = shown.length > 0 && shown.every((v) => v >= 999.5);
+  return big ? (v) => `${wideFigure(v / 1000)} ${bigUnit}` : (v) => `${wideFigure(v)} ${unit}`;
+}
+
 // ---------------------------------------------------------------------------
 // Labelling an impact (PLAN.md Step 8)
 // ---------------------------------------------------------------------------
@@ -5470,17 +5560,22 @@ function describeReceipt({ observed, estimated = null, capped = null, outTokensO
  * between overlapping estimates nor a switch for "probably less".
  *
  * @param inputs the coach's inputs, as for impactRequest
+ * @param accept optional test a candidate model must pass (Compare's first
+ *   view leaves out models whose range spans three grades)
  * @returns {{model: object, claim: object}|null}
  */
-function greenerModel(engine, inputs, minPercent = SWITCH_MIN_PERCENT) {
-  const ids = engine.listModels().filter((m) => m.sizeClass !== 'Nano').map((m) => m.id);
+function greenerModel(engine, inputs, minPercent = SWITCH_MIN_PERCENT, accept = null) {
+  const ids = engine.listModels()
+    .filter((m) => m.sizeClass !== 'Nano' && (!accept || m.id === inputs.modelId || accept(m)))
+    .map((m) => m.id);
   if (!ids.includes(inputs.modelId)) ids.push(inputs.modelId);
   // Each model is priced at the effort a switch would leave it on
   // (effortFor): the level picked when it offers that level, else its own
   // default. So the saving claimed is the one the user gets. A pick of the
   // current model's default carries nothing over, as no pick wouldn't,
   // unless the surface keeps a wanted level apart from the model's
-  // (inputs.carriedEffort: the popup keeps its saved level across models).
+  // (inputs.carriedEffort: the web, the popup and the pill keep the level
+  // the user picked, or the saved setting, across models).
   const carried = inputs.carriedEffort !== undefined
     ? inputs.carriedEffort
     : effortFor(engine.getModel(inputs.modelId), inputs.effort);
@@ -5513,6 +5608,37 @@ const GENERIC_EFFORT_LABELS = Object.freeze({ none: 'Off', low: 'Low', standard:
 function effortLabel(model, level) {
   const option = model ? effortOptions(model).find((o) => o.level === level) : null;
   return option ? option.label : (GENERIC_EFFORT_LABELS[level] || String(level));
+}
+
+// Labels that name an amount of effort, so copy says "High effort". Any
+// other label is a provider's named mode ("Instant", "Fast", "Expert",
+// "Thinking") and reads alone, as on the web's segments and the popup.
+const EFFORT_WORDS = new Set(['Minimal', 'Light', 'Low', 'Medium', 'Standard', 'High', 'Extra high', 'Max']);
+
+/**
+ * An effort label (effortLabel, effortOptions) as copy names it: "High
+ * effort", a named mode alone ("Fast", "Instant"), and a generic Off as
+ * "Thinking off".
+ */
+function effortPhrase(label, level) {
+  if (level === 'none') return label === 'Off' ? 'Thinking off' : label;
+  return EFFORT_WORDS.has(label) ? `${label} effort` : label;
+}
+
+/**
+ * A level picked for one model as Compare names it for all of them: the
+ * shared level in generic words ("Low effort", "Max effort", "Thinking
+ * off"), then the coach model's own word for it where that differs ("Low
+ * effort (Fast on Grok 4.7)"). Compare prices every other row at that
+ * model's own Low, not at a mode called Fast, so the line must not read as
+ * if only Grok's mode were meant.
+ */
+function sharedEffortPhrase(model, level) {
+  const key = presentCalculator().effortLevel(level) || level;
+  const generic = GENERIC_EFFORT_LABELS[key] || String(level);
+  const phrase = effortPhrase(generic, key);
+  const own = model ? effortLabel(model, key) : generic;
+  return own === generic ? phrase : `${phrase} (${own} on ${model.name})`;
 }
 
 /**
@@ -5583,7 +5709,15 @@ function effortProblem(model, level) {
   const options = effortOptions(model);
   if (options.some((o) => o.level === key)) return null;
   if (!options.length) return `${model.name} has no reasoning-effort setting; leave the effort out`;
-  const offered = options.map((o) => `${o.level} (${o.label}${o.isDefault ? ', default' : ''})`).join(', ');
+  // A model that can switch thinking off but names no default decides for
+  // itself when no level is given (the web's Auto): none of its levels is
+  // what leaving the effort out prices, so none is called the default.
+  const decidesItself = model.thinking === 'optional' && !model.defaultEffort;
+  const offered = options.map((o) => `${o.level} (${o.label}${o.isDefault && !decidesItself ? ', default' : ''})`).join(', ');
+  if (decidesItself) {
+    const upTo = options.find((o) => o.isDefault);
+    return `${model.name} has no reasoning effort "${level}"; it offers ${offered}, or leave the effort out for Auto (it decides whether to think${upTo ? `, up to ${upTo.label}` : ''})`;
+  }
   return `${model.name} has no reasoning effort "${level}"; it offers ${offered}`;
 }
 
@@ -5686,7 +5820,7 @@ function effortSuggestion(engine, inputs, current = null) {
   const genericOff = target === 'none' && targetLabel === 'Off';
   const name = target === 'none'
     ? (genericOff ? 'Turning thinking off' : `${targetLabel} (no thinking)`)
-    : `${targetLabel} effort`;
+    : effortPhrase(targetLabel, target);
   return {
     targetEffort: target,
     targetLabel,
@@ -6505,9 +6639,10 @@ function drawRecapCard(canvas, {
 
   const cards = [
     { label: 'QUERIES', p: formatCount(queries), s: 'tracked locally', accent: '#10B981' },
-    { label: 'ENERGY', p: energyPrimary || '0 Wh', s: energySecondary || '', accent: '#F59E0B' },
-    { label: 'WATER', p: waterPrimary || '0 mL', s: waterSecondary || '', accent: '#38BDF8' },
-    { label: 'CARBON', p: carbonPrimary || '0 g CO₂e', s: carbonSecondary || '', accent: '#A78BFA' }
+    // A technical figure already shown as the primary isn't repeated.
+    { label: 'ENERGY', p: energyPrimary || '0 Wh', s: technicalBeside({ primary: energyPrimary, secondary: energySecondary }), accent: '#F59E0B' },
+    { label: 'WATER', p: waterPrimary || '0 mL', s: technicalBeside({ primary: waterPrimary, secondary: waterSecondary }), accent: '#38BDF8' },
+    { label: 'CARBON', p: carbonPrimary || '0 g CO₂e', s: technicalBeside({ primary: carbonPrimary, secondary: carbonSecondary }), accent: '#A78BFA' }
   ];
 
   // The everyday figure takes up to three lines; the technical figures sit
@@ -6565,6 +6700,10 @@ const PresentModule = {
   formatRatio,
   joinRange,
   formatWhRange,
+  withTechnical,
+  technicalBeside,
+  wideFigure,
+  columnFigureFormat,
   METHOD_CHIPS,
   describeImpact,
   describeReceipt,
@@ -6594,6 +6733,9 @@ const PresentModule = {
   halveLengthBudget,
   greenerModel,
   effortOptions,
+  effortLabel,
+  effortPhrase,
+  sharedEffortPhrase,
   effortFor,
   compareOptionsFor,
   compareProviders,
@@ -6698,7 +6840,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * Cached input tokens are discounted by `cacheDiscount` (default 0.25), and
    * when exact `reasoningTokens` are reported by the API, decode is priced on
    * `outputTokens + reasoningTokens` with `reasoningEffort: 'none'` so hidden
-   * tokens are counted once rather than guessed!
+   * tokens are counted once rather than guessed. Otherwise
+   * `opts.options.reasoningEffort` is priced where the model offers it, else
+   * at the model's default (core effortFor), as the web and popup do.
    */
   function impactFromUsage(engine, response, opts = {}) {
     const usage = extractSdkUsage(response);
@@ -6710,8 +6854,15 @@ if (typeof module !== 'undefined' && module.exports) {
     const effectiveInput = usage.uncachedInputTokens + usage.cachedInputTokens * cacheDiscount;
     const exactReasoning = usage.reasoningTokens > 0;
     const given = opts.options || {};
-    const effort = exactReasoning ? 'none' : given.reasoningEffort;
     const Core = getCore();
+    // A level the model doesn't offer is priced at its default, as the web
+    // and the popup price it (effortFor), not raw: Claude Fable 5.2 has no
+    // "none", so "none" there would price a model it isn't. Its default
+    // reads as no pick, which prices the same.
+    const picked = given.reasoningEffort && typeof Core.effortFor === 'function'
+      ? Core.effortFor(engine.getModel(modelId), given.reasoningEffort) || undefined
+      : given.reasoningEffort;
+    const effort = exactReasoning ? 'none' : picked;
     const impact = engine.estimateImpact({
       modelId,
       inputTokens: effectiveInput,

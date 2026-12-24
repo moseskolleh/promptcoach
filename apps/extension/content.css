@@ -90,7 +90,14 @@
   box-shadow: var(--epc-shadow);
   cursor: pointer;
   white-space: nowrap;
+  /* Never wider than the screen: on a narrow phone the figure wraps
+     instead of running past the edge. */
+  max-width: calc(100vw - 16px);
   transition: border-color 0.2s ease, transform 0.15s ease, background-color 0.2s ease;
+}
+
+.epc-pill > * {
+  flex-shrink: 0;
 }
 
 .epc-pill:hover {
@@ -124,8 +131,8 @@
   border: 1px solid var(--epc-divider-strong);
 }
 
-/* Each grade in its hue; a range ("D–E") blends its two ends. Instant
-   (0 Wh, no grade) stays green on the page's own colours. */
+/* Each grade in its hue; a range ("D–E") blends its two ends. A prompt
+   this device answers (0 Wh) reads A, as the card's badge does. */
 .epc-pill [data-grade="A"], .epc-card [data-grade="A"] { --g-from: var(--grade-a); --g-to: var(--grade-a); }
 .epc-pill [data-grade="B"], .epc-card [data-grade="B"] { --g-from: var(--grade-b); --g-to: var(--grade-b); }
 .epc-pill [data-grade="C"], .epc-card [data-grade="C"] { --g-from: var(--grade-c); --g-to: var(--grade-c); }
@@ -137,13 +144,7 @@
 .epc-pill [data-grade-high="D"], .epc-card [data-grade-high="D"] { --g-to: var(--grade-d); }
 .epc-pill [data-grade-high="E"], .epc-card [data-grade-high="E"] { --g-to: var(--grade-e); }
 
-.epc-pill-grade[data-grade="0"] {
-  background: var(--epc-green-soft);
-  color: var(--epc-green);
-  border-color: var(--epc-border-strong);
-}
-
-.epc-pill-grade[data-grade]:not([data-grade="0"]):not([data-grade=""]) {
+.epc-pill-grade[data-grade]:not([data-grade=""]) {
   background: linear-gradient(135deg, var(--g-from), var(--g-to));
   color: var(--grade-ink);
   border-color: transparent;
@@ -157,6 +158,9 @@
 }
 
 .epc-pill-text {
+  flex-shrink: 1;
+  min-width: 0;
+  white-space: normal;
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;

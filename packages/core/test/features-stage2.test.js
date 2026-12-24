@@ -316,6 +316,29 @@ test('Step 36: SDK withFootprint & impactFromUsage handle OpenAI + Anthropic exa
   assert.equal(wrappedAnthropic.ecopromptSession.calls(), 0);
 });
 
+test('SDK impactFromUsage prices a reasoningEffort the model does not offer at its default, as the web does', () => {
+  const { engine } = core.createDefaultEngine();
+  // No reasoning tokens reported: the effort given is priced, where offered.
+  const response = (model) => ({ id: 'msg-2', model, usage: { input_tokens: 100, output_tokens: 300 } });
+  const at = (modelId, reasoningEffort) => core.impactFromUsage(engine, response(modelId), { options: reasoningEffort ? { reasoningEffort } : {} }).impact.energy;
+  let unoffered = 0;
+  for (const m of engine.listModels()) {
+    const model = engine.getModel(m.id);
+    const offered = new Set(core.effortOptions(model).map((o) => o.level));
+    for (const level of Object.keys(core.EFFORT_LEVELS)) {
+      const kept = core.effortFor(model, level);
+      const want = engine.estimateImpact(core.impactRequest({ modelId: m.id, inTokens: 100, outTokens: 300, effort: kept || undefined })).energy;
+      assert.deepStrictEqual(at(m.id, level), want, `${m.id} at ${level}`);
+      if (!offered.has(level)) unoffered += 1;
+    }
+  }
+  assert.ok(unoffered > 50, `${unoffered} unoffered pairs checked`);
+  // Claude Fable 5.2 has no "none": it is priced at its default, not with thinking off.
+  assert.deepStrictEqual(at('claude-fable-5-2', 'none'), at('claude-fable-5-2', null));
+  // A level the model offers is still priced as asked.
+  assert.notDeepStrictEqual(at('claude-fable-5-2', 'low'), at('claude-fable-5-2', null));
+});
+
 test('Step 37: MCP server handles JSON-RPC tools in-memory and over spawned stdio (newline & Content-Length)', async () => {
   const mcp = createMcpHandler();
   const init = mcp.handleRpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });

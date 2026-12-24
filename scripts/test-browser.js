@@ -30,6 +30,23 @@ const MIME = {
   '.woff2': 'font/woff2'
 };
 
+// In-page: the WCAG contrast of each shown element a selector matches,
+// its text colour against the first solid background behind it.
+const CONTRAST_OF = `((selector) => {
+  const rgb = (c) => (c.match(/[\\d.]+/g) || []).map(Number);
+  const lum = ([r, g, b]) => [r, g, b].map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  return [...document.querySelectorAll(selector)].filter((el) => el.getClientRects().length).map((el) => {
+    let bg = null;
+    for (let n = el; n && !bg; n = n.parentElement) {
+      const c = rgb(getComputedStyle(n).backgroundColor);
+      if (c.length === 3 || (c.length === 4 && c[3] === 1)) bg = c.slice(0, 3);
+    }
+    const [a, b] = [lum(rgb(getComputedStyle(el).color)), lum(bg || [255, 255, 255])];
+    return { selector, text: el.textContent.trim().slice(0, 30), ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
+  });
+})`;
+
 function findChrome() {
   for (const bin of [process.env.CHROME_BIN, 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].filter(Boolean)) {
     try {
@@ -167,6 +184,10 @@ function startStaticServer() {
       if (rel === '/demo' || rel.startsWith('/demo/')) {
         base = path.join(root, 'apps', 'demo');
         rel = rel.slice('/demo'.length) || '/';
+      } else if (rel.startsWith('/ext/')) {
+        // The extension's own pages (the popup), opened with a chrome.* stub.
+        base = extDir;
+        rel = rel.slice('/ext'.length);
       }
       if (rel.endsWith('/')) rel += 'index.html';
       const target = path.normalize(path.join(base, rel));
@@ -279,11 +300,13 @@ async function launchChrome(chromeBin) {
     });
   }
 
-  async function newPage(url) {
+  async function newPage(url, { init = null } = {}) {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     await send('Page.enable', {}, sessionId);
     await send('Runtime.enable', {}, sessionId);
+    // A script that runs before the page's own (a chrome.* stub for the popup).
+    if (init) await send('Page.addScriptToEvaluateOnNewDocument', { source: init }, sessionId);
     const loaded = once('Page.loadEventFired', sessionId);
     await send('Page.navigate', { url }, sessionId);
     await loaded;
@@ -324,7 +347,22 @@ async function launchChrome(chromeBin) {
       await viewport(width, height, mobile);
     }
 
-    return { evalJs, waitFor, close, emulate, viewport };
+    /** Reload the page, as the browser's own Reload does, and wait for it to load. */
+    async function reload() {
+      const reloaded = once('Page.loadEventFired', sessionId);
+      await send('Page.reload', {}, sessionId);
+      await reloaded;
+    }
+
+    /** Chrome's computed accessible name for the first element a selector matches. */
+    async function axName(selector) {
+      const { root } = await send('DOM.getDocument', { depth: 0 }, sessionId);
+      const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector }, sessionId);
+      const { nodes } = await send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false }, sessionId);
+      return nodes[0] && nodes[0].name ? nodes[0].name.value : null;
+    }
+
+    return { evalJs, waitFor, close, emulate, viewport, reload, axName };
   }
 
   async function close() {
@@ -343,6 +381,34 @@ async function launchChrome(chromeBin) {
   }
 
   return { newPage, close };
+}
+
+/**
+ * A chrome.* stub for opening the popup as a page: storage areas seeded
+ * from `sync` and `session`, no tabs, no messages.
+ */
+function popupChromeStub({ sync = {}, session = {} } = {}) {
+  return `(() => {
+    const area = (data) => ({
+      get(keys, cb) {
+        let out = {};
+        if (keys === null || keys === undefined) out = { ...data };
+        else if (typeof keys === 'string') { if (keys in data) out[keys] = data[keys]; }
+        else if (Array.isArray(keys)) { for (const k of keys) if (k in data) out[k] = data[k]; }
+        else out = { ...keys, ...data };
+        if (cb) setTimeout(() => cb(JSON.parse(JSON.stringify(out))), 0);
+        return Promise.resolve(JSON.parse(JSON.stringify(out)));
+      },
+      set(items, cb) { Object.assign(data, JSON.parse(JSON.stringify(items))); if (cb) setTimeout(cb, 0); return Promise.resolve(); },
+      remove(keys, cb) { for (const k of [].concat(keys)) delete data[k]; if (cb) setTimeout(cb, 0); return Promise.resolve(); }
+    });
+    const ev = { addListener() {}, removeListener() {} };
+    window.chrome = {
+      storage: { sync: area(${JSON.stringify(sync)}), local: area({}), session: area(${JSON.stringify(session)}), onChanged: ev },
+      runtime: { sendMessage(m, cb) { if (cb) cb({}); }, onMessage: ev, lastError: null, getURL: (x) => x, openOptionsPage() {} },
+      tabs: { query(q, cb) { if (cb) cb([]); return Promise.resolve([]); }, create() {}, sendMessage() {} }
+    };
+  })();`;
 }
 
 /** Build the extension injection payload (CSS + in-page chrome stub + real extension scripts). */
@@ -630,6 +696,12 @@ async function main() {
       try {
         await gemini.evalJs(payload);
         await gemini.waitFor('document.querySelector(".epc-pill") && getComputedStyle(document.querySelector(".epc-pill")).display !== "none"');
+        // The mode switch's name says what it shows ("Auto"), as each skin's does.
+        const modeSwitch = await gemini.evalJs(`(() => {
+          const b = document.querySelector('.demo-model-switcher');
+          return { name: b.getAttribute('aria-label'), text: b.textContent.trim() };
+        })()`);
+        assert.ok(modeSwitch.name.includes(modeSwitch.text), `${modeSwitch.name} / ${modeSwitch.text}`);
 
         // Step 25: Instant 0 Wh local answer in the pill + Copy & clear!
         await gemini.evalJs(`(() => {
@@ -637,9 +709,15 @@ async function main() {
           c.value = 'How many km is 26.2 miles?';
           c.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
-        await gemini.waitFor('document.querySelector(".epc-pill-grade").textContent === "0"');
+        await gemini.waitFor('document.querySelector(".epc-pill-text").textContent.includes("no AI needed")');
         const instantPill = await gemini.evalJs('document.querySelector(".epc-pill-text").textContent');
         assert.strictEqual(instantPill, '= 42.16 km · no AI needed · 0 Wh');
+        // The pill's disc shows the grade 0 Wh gets, as the card's badge does.
+        const instantDisc = await gemini.evalJs(`(() => {
+          const g = document.querySelector('.epc-pill-grade');
+          return { text: g.textContent, grade: g.dataset.grade };
+        })()`);
+        assert.deepStrictEqual(instantDisc, { text: 'A', grade: 'A' });
 
         await gemini.evalJs('document.querySelector(".epc-pill").click()');
         await gemini.waitFor('document.querySelector(".epc-instant") !== null');
@@ -693,8 +771,70 @@ async function main() {
           return document.querySelector('[data-demo-composer]').value;
         })()`);
         assert.strictEqual(undone, original);
+
+        // On a 320 px phone the pill stays 8 px inside the screen (the
+        // figure wraps), and its name is what it shows, then the brand, with
+        // no space before the comma. With nothing typed, its name is plain.
+        await gemini.viewport(320, 640, true);
+        await gemini.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.value = '';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await gemini.waitFor('document.querySelector(".epc-pill-text").textContent === "EcoPrompt"');
+        assert.strictEqual(await gemini.axName('.epc-pill'), 'EcoPrompt Coach, no estimate yet');
+        await gemini.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.value = 'Explain how a heat pump works in detail';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await gemini.waitFor('/minutes|seconds|hours|%/.test(document.querySelector(".epc-pill-text").textContent)');
+        await new Promise((r) => setTimeout(r, 300));
+        const narrowPill = await gemini.evalJs(`(() => {
+          const pill = document.querySelector('.epc-pill');
+          const r = pill.getBoundingClientRect();
+          return {
+            left: r.left, right: r.right, vw: innerWidth,
+            shown: [...pill.children].filter((c) => c.getAttribute('aria-hidden') !== 'true' && !c.hidden).map((c) => c.textContent).join(' ')
+          };
+        })()`);
+        const pillName = await gemini.axName('.epc-pill');
+        assert.ok(narrowPill.left >= 8 && narrowPill.right <= narrowPill.vw - 8, `pill at ${narrowPill.left}–${narrowPill.right} of ${narrowPill.vw}`);
+        assert.match(narrowPill.shown, /^[A-E](–[A-E])? .+ est\.$/);
+        assert.strictEqual(pillName, `${narrowPill.shown}, EcoPrompt Coach`);
+        assert.doesNotMatch(pillName, / ,/);
       } finally {
         await gemini.close();
+      }
+
+      // Each skin's own text reads at 4.5:1 or more at desktop width, where
+      // the skin switcher shows: the muted grey, the current skin's link
+      // (on the accent) and the active "Eco-pill" badge (the accent as ink).
+      for (const skin of ['chatgpt', 'claude', 'gemini', 'grok', 'meta']) {
+        const skinPage = await browser.newPage(`http://127.0.0.1:${port}/demo/${skin}.html`);
+        try {
+          await skinPage.viewport(1280, 900);
+          await skinPage.evalJs(payload);
+          await skinPage.waitFor('document.querySelector(".demo-ext-pill[data-active=\\"true\\"]") !== null');
+          const ink = await skinPage.evalJs(`['.demo-model-tag', '.demo-greeting p', '.demo-disclaimer', '.demo-skin-link', '.demo-ext-pill', '.demo-drawer-sub', '.demo-topbar a']
+            .flatMap((sel) => ${CONTRAST_OF}(sel))`);
+          assert.ok(ink.some((c) => c.selector === '.demo-skin-link'), `${skin}: the skin switcher shows`);
+          for (const c of ink) assert.ok(c.ratio >= 4.5, `${skin}: ${c.selector} "${c.text}" at ${c.ratio.toFixed(2)}:1`);
+          // The page keeps its one h1 after the greeting goes with the
+          // first message.
+          await skinPage.evalJs(`(() => {
+            const c = document.querySelector('[data-demo-composer]');
+            if (c.tagName === 'TEXTAREA') c.value = 'Hello there'; else c.textContent = 'Hello there';
+            c.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('[data-demo-send]').click();
+          })()`);
+          await skinPage.waitFor('document.querySelector("[data-demo-greeting]") === null && document.querySelector(".demo-msg") !== null');
+          const h1s = await skinPage.evalJs(`[...document.querySelectorAll('h1')].map((h) => h.textContent)`);
+          const brandName = await skinPage.evalJs(`document.querySelector('.demo-brand').textContent`);
+          assert.deepStrictEqual(h1s, [`${brandName} mock chat`], `${skin}: one h1 after a reply`);
+        } finally {
+          await skinPage.close();
+        }
       }
 
       const claude = await browser.newPage(`http://127.0.0.1:${port}/demo/claude.html`);
@@ -770,6 +910,33 @@ async function main() {
       } finally {
         await claude.close();
       }
+
+      // meta.ai's Instant on Muse Spark 1.3, a model the catalog estimates
+      // with thinking always on: the pill prices its default, as the web
+      // and popup would, and the card says what it priced.
+      const meta = await browser.newPage(`http://127.0.0.1:${port}/demo/meta.html`);
+      try {
+        await meta.evalJs(payload);
+        await meta.waitFor('document.querySelector(".epc-pill") && getComputedStyle(document.querySelector(".epc-pill")).display !== "none"');
+        await meta.evalJs(`(() => {
+          const c = document.querySelector('[data-demo-composer]');
+          c.textContent = 'Explain how a heat pump works';
+          c.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await meta.waitFor('document.querySelector(".epc-pill-grade").textContent !== "–"');
+        await meta.evalJs('document.querySelector(".epc-pill").click()');
+        await meta.waitFor('document.querySelector(".epc-card-title") !== null');
+        const read = `(() => ({ title: document.querySelector('.epc-card-title').textContent, grade: document.querySelector('.epc-card-grade').textContent, pill: document.querySelector('.epc-pill-text').textContent }))()`;
+        const instant = await meta.evalJs(read);
+        await meta.evalJs('document.querySelector("[data-testid=model-mode-picker]").click()');
+        await meta.waitFor('/Thinking/.test(document.querySelector("[data-testid=model-mode-picker]").textContent) && !/Instant read/.test(document.querySelector(".epc-card-title").textContent)');
+        const thinking = await meta.evalJs(read);
+        assert.match(instant.title, /^Muse Spark 1\.3 \(mode detected on page\) · Instant read on page, priced with thinking \(errs high\) · /);
+        assert.strictEqual(instant.grade, thinking.grade, 'Instant prices as Muse Spark 1.3 is estimated: with thinking');
+        assert.strictEqual(instant.pill, thinking.pill);
+      } finally {
+        await meta.close();
+      }
     });
 
     await run('Web app: Coach + PWA Share Target + A11y + Simulated-run spread + PNG Recap + SVG Eco-Labels + Team Rollup', async () => {
@@ -790,11 +957,137 @@ async function main() {
           await broken.evalJs('document.getElementById("retry-load").click()');
           await broken.waitFor('document.getElementById("model-select").options.length > 10 && !document.documentElement.classList.contains("engine-missing")');
           assert.strictEqual(await broken.evalJs('document.getElementById("app-error").classList.contains("hidden")'), true);
+          // It starts where a normal load does: on the default model.
+          assert.strictEqual(await broken.evalJs('document.getElementById("model-select").value'), core.DEFAULT_MODEL_ID);
         } finally {
           await broken.close();
         }
       } finally {
         bundleMissing = false;
+      }
+
+      // A shared link survives a reload (or a phone restoring the tab): it
+      // stays in the address bar and opens again.
+      const sharedHash = '#share?p=' + encodeURIComponent('Explain black holes') + '&m=claude-opus-5-6&e=high';
+      const shared = await browser.newPage(`http://127.0.0.1:${port}/index.html${sharedHash}`);
+      try {
+        const opened = `(() => ({
+          prompt: document.getElementById('prompt-input').value,
+          model: document.getElementById('model-select').value,
+          effort: (document.querySelector('#reasoning-control [aria-checked="true"]') || {}).dataset.effort,
+          hash: location.hash
+        }))()`;
+        const ready = 'document.getElementById("prompt-input").value === "Explain black holes"';
+        await shared.waitFor(ready);
+        const want = { prompt: 'Explain black holes', model: 'claude-opus-5-6', effort: 'high', hash: sharedHash };
+        assert.deepStrictEqual(await shared.evalJs(opened), want);
+        await shared.reload();
+        await shared.waitFor(ready);
+        assert.deepStrictEqual(await shared.evalJs(opened), want, 'a reload opens the link again');
+        // Once the prompt is edited the address says #coach, so copying it
+        // never shares the link's original as the edit; the entry keeps the
+        // link, so a reload still opens it.
+        const edited = await shared.evalJs(`new Promise((resolve) => {
+          const input = document.getElementById('prompt-input');
+          input.value = 'My edited prompt';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          setTimeout(() => resolve({ hash: location.hash, kept: history.state && history.state.openedShare }), 500);
+        })`);
+        assert.deepStrictEqual(edited, { hash: '#coach', kept: sharedHash });
+        await shared.reload();
+        await shared.waitFor(ready);
+        assert.deepStrictEqual(await shared.evalJs(opened), want, 'a reload of the edited entry opens the link again');
+        // A new effort counts as an edit too; pasting the same link again
+        // then opens it.
+        const pasted = await shared.evalJs(`new Promise((resolve) => {
+          document.querySelector('#reasoning-control button[data-effort="low"]').click();
+          setTimeout(() => {
+            const before = location.hash;
+            location.href = ${JSON.stringify(sharedHash)};
+            setTimeout(() => resolve({
+              before,
+              prompt: document.getElementById('prompt-input').value,
+              effort: (document.querySelector('#reasoning-control [aria-checked="true"]') || {}).dataset.effort,
+              hash: location.hash
+            }), 400);
+          }, 300);
+        })`);
+        assert.deepStrictEqual(pasted, { before: '#coach', prompt: 'Explain black holes', effort: 'high', hash: sharedHash });
+      } finally {
+        await shared.close();
+      }
+
+      // A level carried from another model travels with the link: High
+      // tapped on Claude Opus 5.6, then Claude Fable 5.2 (where High is the
+      // default) and a prompt. The receiver's Compare effort line, model
+      // tip and its saving are the sender's.
+      const readCarry = `(() => ({
+        model: document.getElementById('model-select').value,
+        effort: (document.querySelector('#reasoning-control [aria-checked="true"]') || {}).dataset.effort,
+        context: document.getElementById('compare-context-env').textContent,
+        tip: [...document.querySelectorAll('#tips-list .tip-action')].map((b) => b.textContent).find((t) => /Switch to /.test(t)) || null
+      }))()`;
+      const sender = await browser.newPage(`http://127.0.0.1:${port}/index.html#coach`);
+      let carryLink;
+      let sent;
+      try {
+        await sender.waitFor('document.getElementById("model-select").options.length > 5');
+        carryLink = await sender.evalJs(`new Promise((resolve) => {
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } });
+          const sel = document.getElementById('model-select');
+          const pick = (id) => { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+          pick('claude-opus-5-6');
+          document.querySelector('#reasoning-control button[data-effort="high"]').click();
+          pick('claude-fable-5-2');
+          const input = document.getElementById('prompt-input');
+          input.value = 'What is the capital of France and why is it historically important?';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          setTimeout(() => {
+            document.getElementById('share-link-btn').click();
+            setTimeout(() => resolve(window.__copied), 200);
+          }, 400);
+        })`);
+        sent = await sender.evalJs(readCarry);
+        // A saved prompt keeps the carried level too: saved, then the coach
+        // moved elsewhere, then opened from the library, it reads as saved.
+        const reopened = await sender.evalJs(`new Promise((resolve) => {
+          document.getElementById('save-library-btn').click();
+          document.getElementById('save-title-input').value = 'Carried High';
+          document.getElementById('save-modal-confirm').click();
+          const sel = document.getElementById('model-select');
+          sel.value = 'gpt-6.2-sol';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          document.querySelector('#reasoning-control button[data-default="true"]').click();
+          const card = [...document.querySelectorAll('.library-item')].find((c) => c.querySelector('.library-item-title').textContent === 'Carried High');
+          [...card.querySelectorAll('button')].find((b) => b.textContent === 'Open in coach').click();
+          setTimeout(() => resolve(${readCarry}), 400);
+        })`);
+        assert.deepStrictEqual(reopened, sent, 'a saved prompt reopens with the Compare and tip it was saved with');
+      } finally {
+        await sender.close();
+      }
+      assert.match(sent.context, /High effort where offered, else each model's default$/);
+      assert.match(sent.tip || '', /^🔁 Switch to .+ \(at least \d+% less\)$/);
+      assert.match(carryLink, /#share\?.*&c=high/);
+      assert.doesNotMatch(carryLink, /[?&]e=/, "High is Fable's default: e stays out, as before");
+      const receiver = await browser.newPage(carryLink);
+      try {
+        await receiver.waitFor('document.getElementById("prompt-input").value.startsWith("What is the capital")');
+        await new Promise((r) => setTimeout(r, 300));
+        assert.deepStrictEqual(await receiver.evalJs(readCarry), sent, 'the receiver sees what the sender saw');
+      } finally {
+        await receiver.close();
+      }
+      // A link with only e opens as it always has: High on Fable is its
+      // default, so nothing is carried.
+      const oldLink = await browser.newPage(`http://127.0.0.1:${port}/index.html#share?p=${encodeURIComponent('Explain black holes')}&m=claude-fable-5-2&e=high`);
+      try {
+        await oldLink.waitFor('document.getElementById("prompt-input").value === "Explain black holes"');
+        const old = await oldLink.evalJs(readCarry);
+        assert.strictEqual(old.effort, 'high');
+        assert.match(old.context, /each model at its default effort$/);
+      } finally {
+        await oldLink.close();
       }
 
       // Step 38: PWA Share Target GET query params pre-fill Coach!
@@ -952,6 +1245,9 @@ async function main() {
           const pick = (id) => { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); };
           const read = () => document.getElementById('grade-letter').textContent + ' | ' + document.getElementById('grade-detail').textContent;
           const checked = () => document.querySelector('#reasoning-control [aria-checked="true"]');
+          // A level picked earlier carries across models (the carry rule):
+          // tapping the default clears it, so the next model starts unpicked.
+          document.querySelector('#reasoning-control button[data-default="true"]').click();
           pick(window.EcoPromptCore.DEFAULT_MODEL_ID);
           const def = document.querySelector('#reasoning-control button[data-default="true"]');
           const out = { label: def.textContent, defaultChecked: checked() === def, before: read() };
@@ -1065,6 +1361,97 @@ async function main() {
         if (effortSwitch.why && effortSwitch.checkedEffort !== 'auto') {
           assert.ok(effortSwitch.why.startsWith(`Reasoning effort ${effortSwitch.checkedLabel}`), `${effortSwitch.why} vs ${effortSwitch.checkedLabel}`);
         }
+
+        // The carry rule, from the model select: a picked level stays where
+        // the new model offers it, else the new model is at its default, and
+        // the pick outlives a model without it. The select's grades and
+        // Compare price every model the same way. Tapping a default clears it.
+        const carry = await page.evalJs(`new Promise((resolve) => {
+          const sel = document.getElementById('model-select');
+          const pick = (id) => { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+          const on = () => document.querySelector('#reasoning-control [aria-checked="true"]').dataset.effort;
+          const label = (id) => [...sel.options].find((o) => o.value === id).textContent;
+          const core = window.EcoPromptCore;
+          const engine = core.createBundledEngine().engine;
+          const grade = (id, effort) => core.quickGrades(engine, [{ id }], { effort })[id].gradeText;
+          const out = {};
+          pick('claude-opus-5-6');
+          document.querySelector('#reasoning-control button[data-effort="max"]').click();
+          pick('claude-haiku-5-5');
+          out.haiku = on();
+          pick('gemma-4-26b-a4b');
+          out.gemma = on();
+          out.gemmaDefault = document.querySelector('#reasoning-control button[data-default="true"]').dataset.effort;
+          out.context = document.getElementById('compare-context-env').textContent;
+          out.sonnetLabel = label('claude-sonnet-5-6');
+          out.sonnetAtMax = 'Claude Sonnet 5.6 · ' + grade('claude-sonnet-5-6', 'max');
+          out.gemmaLabel = label('gemma-4-26b-a4b');
+          out.gemmaAtDefault = 'Gemma 4 26B-A4B · ' + grade('gemma-4-26b-a4b', undefined);
+          pick('claude-sonnet-5-6');
+          out.sonnet = on();
+          document.querySelector('#reasoning-control button[data-default="true"]').click();
+          out.contextCleared = document.getElementById('compare-context-env').textContent;
+          pick('claude-opus-5-6');
+          out.opusAfterClear = on();
+          // Space or Enter on a segment (here: focus, then activate) can
+          // rebuild the control; focus stays on the segment now checked.
+          const focusTap = (level) => {
+            const b = document.querySelector('#reasoning-control button[data-effort="' + level + '"]');
+            b.focus();
+            b.click();
+            const a = document.activeElement;
+            return !!a && !!a.closest('#reasoning-control') && a.getAttribute('aria-checked') === 'true';
+          };
+          out.defaultFocus = focusTap(out.opusAfterClear);
+          // Tapping the segment already checked is no new pick: High picked
+          // on Opus, then Claude Fable 5.2 (High is its default) with High
+          // tapped again, still carries High to Haiku.
+          document.querySelector('#reasoning-control button[data-effort="high"]').click();
+          pick('claude-fable-5-2');
+          out.fableChecked = on();
+          document.querySelector('#reasoning-control button[data-effort="high"]').click();
+          out.fableContext = document.getElementById('compare-context-env').textContent;
+          pick('claude-haiku-5-5');
+          out.haikuAfterRetap = on();
+          // A default that only stands in for the carried level clears it:
+          // Max picked on Opus, carried to Grok 4.7 (no Max), where Expert,
+          // its default, is checked; tapping Expert drops the pick.
+          pick('claude-opus-5-6');
+          document.querySelector('#reasoning-control button[data-effort="max"]').click();
+          pick('grok-4.7');
+          out.grokStandIn = on();
+          out.grokStandInContext = document.getElementById('compare-context-env').textContent;
+          out.standInFocus = focusTap(out.grokStandIn);
+          out.grokStandInCleared = document.getElementById('compare-context-env').textContent;
+          pick('claude-opus-5-6');
+          out.opusAfterStandIn = on();
+          // Grok's Fast is its Low: Compare names the shared level, the
+          // one the other rows are priced at, and Grok's word for it.
+          pick('grok-4.7');
+          document.querySelector('#reasoning-control button[data-effort="low"]').click();
+          out.grokContext = document.getElementById('compare-context-env').textContent;
+          document.querySelector('#reasoning-control button[data-default="true"]').click();
+          pick(core.DEFAULT_MODEL_ID);
+          setTimeout(() => resolve(out), 50);
+        })`);
+        assert.strictEqual(carry.haiku, 'max', 'Haiku offers Max: the pick stays');
+        assert.strictEqual(carry.gemma, carry.gemmaDefault, 'Gemma has no Max: its default');
+        assert.strictEqual(carry.sonnet, 'max', 'the pick outlives a model without it');
+        assert.match(carry.context, /Max effort where offered, else each model's default$/);
+        assert.strictEqual(carry.sonnetLabel, carry.sonnetAtMax, "the select's grade is the one picking the model gives");
+        assert.strictEqual(carry.gemmaLabel, carry.gemmaAtDefault);
+        assert.match(carry.contextCleared, /each model at its default effort$/);
+        assert.strictEqual(carry.opusAfterClear, 'standard', "tapping a default clears the pick: Opus at its default");
+        assert.strictEqual(carry.defaultFocus, true, 'activating the checked default keeps focus on the control');
+        assert.strictEqual(carry.standInFocus, true, 'activating a stand-in default keeps focus on the control');
+        assert.strictEqual(carry.fableChecked, 'high');
+        assert.match(carry.fableContext, /High effort where offered, else each model's default$/, 'tapping the checked segment keeps the pick');
+        assert.strictEqual(carry.haikuAfterRetap, 'high');
+        assert.strictEqual(carry.grokStandIn, 'high', "Grok has no Max: its default, Expert, stands in");
+        assert.match(carry.grokStandInContext, /Max effort where offered, else each model's default$/);
+        assert.match(carry.grokStandInCleared, /each model at its default effort$/, 'tapping a stand-in default clears the carried pick');
+        assert.strictEqual(carry.opusAfterStandIn, 'standard', 'the cleared pick does not come back on Opus');
+        assert.match(carry.grokContext, /· Low effort \(Fast on Grok 4\.7\) where offered, else each model's default$/);
 
         // The headline leads with the likeliest figure and keeps the full
         // range under it; the A–E strip fills the grades the estimate spans
@@ -1226,8 +1613,10 @@ async function main() {
 
         const heatPrompt = await page.evalJs('document.getElementById("prompt-input").value');
         // "Compare with <successor>" says Compare no longer follows the
-        // coach; an opened shared link becomes #coach, so Back doesn't put
-        // its prompt over the user's edits, and opening it again does.
+        // coach; an opened shared link stays in the address bar until the
+        // prompt is edited, Back to it doesn't put its prompt over the
+        // user's edits (the address then says #coach), and opening it again
+        // does.
         const shareLink = '#share?p=' + encodeURIComponent('Please explain photosynthesis') + '&m=claude-opus-5-5';
         const shareBack = await page.evalJs(`new Promise((resolve) => {
           const input = document.getElementById('prompt-input');
@@ -1259,18 +1648,36 @@ async function main() {
         })`);
         assert.strictEqual(shareBack.opened, 'Please explain photosynthesis');
         assert.strictEqual(shareBack.model, 'claude-opus-5-5');
-        assert.strictEqual(shareBack.openedHash, '#coach');
+        assert.strictEqual(shareBack.openedHash, shareLink, 'the opened link stays in the address bar');
         assert.ok(shareBack.successorShown, 'an older model offers its successor');
         assert.notStrictEqual(shareBack.status, 'Synced with Coach prompt');
         assert.strictEqual(shareBack.resetShown, true);
-        assert.strictEqual(shareBack.hash, '#coach');
+        assert.strictEqual(shareBack.hash, '#coach', 'the edited entry no longer names the link');
         assert.strictEqual(shareBack.kept, true, 'Back keeps the edited prompt');
         // Opening the same link again (pasting it in this tab) opens it.
         const reopened = await page.evalJs(`new Promise((resolve) => {
-          location.hash = ${JSON.stringify(shareLink)};
-          setTimeout(() => resolve({ prompt: document.getElementById('prompt-input').value, model: document.getElementById('model-select').value }), 400);
+          location.hash = '#library';
+          setTimeout(() => {
+            location.hash = ${JSON.stringify(shareLink)};
+            setTimeout(() => resolve({ prompt: document.getElementById('prompt-input').value, model: document.getElementById('model-select').value }), 400);
+          }, 200);
         })`);
         assert.deepStrictEqual(reopened, { prompt: 'Please explain photosynthesis', model: 'claude-opus-5-5' });
+        // Two links, then Back to the first: each entry keeps its own mark,
+        // so the edit made after the second stays, and the address says
+        // #coach, not the first link the page no longer shows.
+        const twoLinks = await page.evalJs(`new Promise((resolve) => {
+          const input = document.getElementById('prompt-input');
+          location.hash = '#share?p=' + encodeURIComponent('Second shared prompt about rivers') + '&m=claude-haiku-5-5';
+          setTimeout(() => {
+            const second = input.value;
+            input.value = 'Edited after the second link';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            history.back();
+            setTimeout(() => resolve({ second, after: input.value, hash: location.hash }), 400);
+          }, 400);
+        })`);
+        assert.deepStrictEqual(twoLinks, { second: 'Second shared prompt about rivers', after: 'Edited after the second link', hash: '#coach' });
         // Back to the heat pump prompt at High, which the next checks use.
         await page.evalJs(`(() => {
           const sel = document.getElementById('model-select');
@@ -1411,6 +1818,25 @@ async function main() {
         await page.waitFor('document.getElementById("sticky-pill").classList.contains("hidden")');
         await page.evalJs('document.activeElement.blur()');
         await page.waitFor('!document.getElementById("sticky-pill").classList.contains("hidden")');
+
+        // On a phone, "Compare this prompt" lands on what Compare found (the
+        // savings line, else the rows), not on its controls a screen above;
+        // the address still reads #compare.
+        const landed = await page.evalJs(`new Promise((resolve) => {
+          const input = document.getElementById('prompt-input');
+          input.value = 'Explain how a heat pump works';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          setTimeout(() => {
+            document.getElementById('compare-prompt-btn').click();
+            setTimeout(() => {
+              const banner = document.getElementById('savings-banner');
+              const target = banner.classList.contains('hidden') ? document.getElementById('compare-results') : banner;
+              resolve({ hash: location.hash, top: Math.round(target.getBoundingClientRect().top), vh: innerHeight });
+            }, 1500);
+          }, 400);
+        })`);
+        assert.strictEqual(landed.hash, '#compare');
+        assert.ok(landed.top >= 60 && landed.top <= 120, `findings at ${landed.top}px of ${landed.vh}`);
 
         // The hero's prompt field: empty, it lands on the coach's prompt,
         // ready to type; with a prompt, the coach grades it.
@@ -1561,6 +1987,214 @@ async function main() {
         const followed = await page.evalJs(readCompare);
         assert.ok(followed.ids.includes('claude-opus-5-6'));
         assert.ok(!followed.ids.includes(first.coach), 'the old coach model left with the coach');
+        assert.deepStrictEqual(followed.units, [1, 1, 1]);
+
+        // The coach's model tip and Compare's first view name the same
+        // switch: where the set with the tip's model keeps an everyday
+        // unit, that model is in it, and so is the right-size banner's.
+        const tipAgrees = await page.evalJs(`new Promise((resolve) => {
+          const cases = [];
+          for (const m of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-2']) {
+            for (const p of ['What is the capital of France and why is it historically important?', 'Explain photosynthesis simply', 'List five tips for better sleep']) cases.push([m, p]);
+          }
+          // Where the tip's model would put more of Compare in Wh, mL and g
+          // than a narrower pick, or where its peer decides that.
+          cases.push(['claude-opus-5-6', 'Debug this Python: def f(x): return x*2 print(f(3))']);
+          cases.push(['claude-fable-5-2', 'Plan a 7-day trip to Japan with daily itinerary and budget.']);
+          cases.push(['grok-4.7', 'What is the capital of France and why is it historically important?']);
+          const out = [];
+          const next = () => {
+            if (!cases.length) return resolve(out);
+            const [m, p] = cases.shift();
+            const sel = document.getElementById('model-select');
+            sel.value = m;
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+            const input = document.getElementById('prompt-input');
+            input.value = p;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            setTimeout(() => {
+              const tipBtn = [...document.querySelectorAll('.tip-action')].map((b) => b.textContent).find((t) => /Switch to /.test(t));
+              const rs = document.getElementById('web-rightsize');
+              const rsBtn = rs.classList.contains('hidden') ? null : document.getElementById('web-rightsize-btn').textContent;
+              const named = [tipBtn, rsBtn].filter((t) => t && /Switch to /.test(t)).map((t) => t.replace(/^.*Switch to /, '').replace(/ \\(.*$/, ''));
+              const rows = [...document.querySelectorAll('.compare-table tbody tr')];
+              const cells = [2, 3, 4].map((col) => rows.map((r) => r.children[col].firstChild.textContent));
+              const note = document.getElementById('compare-tip-note');
+              out.push({
+                m, p, named,
+                names: rows.map((r) => r.querySelector('.cell-model').textContent.replace(/\\s*Your model$/i, '').trim()),
+                everyday: cells.filter((c) => !c.every((t) => /(Wh|mL|L|CO₂e)$/.test(t))).length,
+                note: !note || note.classList.contains('hidden') ? null : document.getElementById('compare-tip-note-text').textContent
+              });
+              next();
+            }, 400);
+          };
+          next();
+        })`);
+        const ordinary = tipAgrees.slice(0, 9);
+        for (const v of ordinary) {
+          assert.ok(v.named.length > 0, `${v.m} · ${v.p}: a model tip`);
+          assert.ok(v.everyday > 0, `${v.m} · ${v.p}: Compare keeps an everyday unit`);
+          for (const name of v.named) assert.ok(v.names.some((n) => n.startsWith(name)), `${v.m} · ${v.p}: ${name} in ${v.names.join(', ')}`);
+          assert.strictEqual(v.note, null, `${v.m} · ${v.p}: no note while the tip's model is shown`);
+        }
+        // Wherever the tip's model is left out, the line under Compare names
+        // it; otherwise there is no line.
+        for (const v of tipAgrees) {
+          for (const name of v.named) {
+            if (v.names.some((n) => n.startsWith(name))) assert.strictEqual(v.note, null, `${v.m} · ${v.p}`);
+            else assert.ok((v.note || '').startsWith(`${name}, the coach's tip, isn't shown: `), `${v.m} · ${v.p}: ${name} missing from ${v.names.join(', ')} with note ${v.note}`);
+          }
+        }
+        const [opusDebug, fableTrip, grokCapital] = tipAgrees.slice(9);
+        // The tip's model stays, and the peer is the one that keeps every
+        // column in everyday units.
+        assert.ok(opusDebug.names.some((n) => n.startsWith(opusDebug.named[0])), opusDebug.names.join(', '));
+        assert.strictEqual(opusDebug.everyday, 3, `${opusDebug.names.join(', ')}: every column in everyday units`);
+        // Claude Haiku 5.5's range there would leave columns in Wh, mL and
+        // g beside Fable; the narrow pick keeps all three everyday.
+        assert.deepStrictEqual(fableTrip.named, ['Claude Haiku 5.5']);
+        assert.strictEqual(fableTrip.everyday, 3, fableTrip.names.join(', '));
+        assert.strictEqual(fableTrip.note, "Claude Haiku 5.5, the coach's tip, isn't shown: its range is too wide to read beside these in everyday units. The coach offers it because you can switch without leaving Anthropic.");
+        assert.deepStrictEqual(grokCapital.named, ['Gemma 4 26B-A4B']);
+        assert.ok(grokCapital.note, grokCapital.names.join(', '));
+        assert.match(grokCapital.note, /The coach offers it because its estimate is the lowest\.$/, 'Gemma is not xAI\'s: the lowest estimate');
+
+        // "Add it" puts the tip's model in Compare: the line goes, focus
+        // stays on the results above it, what was below the line stays put
+        // on screen, and a toast says so.
+        const addTip = await page.evalJs(`new Promise((resolve) => {
+          const btn = document.getElementById('compare-tip-add');
+          const out = { label: btn.textContent, describedBy: document.getElementById(btn.getAttribute('aria-describedby')).textContent };
+          btn.focus({ preventScroll: true });
+          const chartTop = () => document.getElementById('compare-chart').getBoundingClientRect().top;
+          const top = chartTop();
+          btn.click();
+          setTimeout(() => {
+            out.names = [...document.querySelectorAll('.compare-table tbody tr')].map((r) => r.querySelector('.cell-model').textContent.replace(/\\s*Your model$/i, '').trim());
+            out.noteHidden = document.getElementById('compare-tip-note').classList.contains('hidden');
+            out.focus = document.activeElement === document.getElementById('compare-results');
+            out.chartMoved = Math.abs(chartTop() - top);
+            out.picker = document.getElementById('compare-picker-names').textContent;
+            out.toast = document.getElementById('toast').textContent;
+            out.status = document.getElementById('compare-sync-status').textContent;
+            document.getElementById('compare-sync-reset').click();
+            setTimeout(() => {
+              out.afterSync = document.getElementById('compare-tip-note').classList.contains('hidden') ? null : document.getElementById('compare-tip-note-text').textContent;
+              resolve(out);
+            }, 300);
+          }, 300);
+        })`);
+        assert.strictEqual(addTip.label, 'Add it');
+        assert.ok(addTip.describedBy.startsWith('Gemma 4 26B-A4B, the coach'), addTip.describedBy);
+        assert.strictEqual(addTip.names.length, 4);
+        assert.ok(addTip.names.includes('Gemma 4 26B-A4B'), addTip.names.join(', '));
+        assert.ok(addTip.noteHidden && addTip.focus, JSON.stringify(addTip));
+        assert.ok(addTip.chartMoved < 2, `the chart below moved ${addTip.chartMoved}px on screen`);
+        assert.match(addTip.picker, /Gemma 4 26B-A4B/);
+        assert.strictEqual(addTip.toast, 'Added Gemma 4 26B-A4B to Compare');
+        assert.strictEqual(addTip.status, 'Your models · Coach prompt lengths');
+        assert.ok((addTip.afterSync || '').startsWith('Gemma 4 26B-A4B'), 'Sync to Coach brings the first view, and its line, back');
+
+        // With no prompt, Compare's greener model is priced at the level
+        // the user picked, as its row shows it: Max picked on Claude Opus
+        // 5.6 and carried to Grok 4.7 (which has no Max), the greener row
+        // is clearly below Grok, so the banner claims a saving.
+        const noPrompt = await page.evalJs(`new Promise((resolve) => {
+          const sel = document.getElementById('model-select');
+          const pick = (id) => { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+          const input = document.getElementById('prompt-input');
+          const before = input.value;
+          input.value = '';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          pick('claude-opus-5-6');
+          document.querySelector('#reasoning-control button[data-effort="max"]').click();
+          pick('grok-4.7');
+          setTimeout(() => {
+            const out = {
+              context: document.getElementById('compare-context-env').textContent,
+              names: [...document.querySelectorAll('.compare-table tbody tr')].map((r) => r.querySelector('.cell-model').textContent),
+              banner: document.getElementById('savings-banner').classList.contains('hidden') ? null : document.getElementById('savings-text').textContent
+            };
+            pick('claude-opus-5-6');
+            document.querySelector('#reasoning-control button[data-default="true"]').click();
+            input.value = before;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            setTimeout(() => resolve(out), 400);
+          }, 400);
+        })`);
+        assert.match(noPrompt.context, /Max effort where offered/);
+        assert.ok(noPrompt.names.some((n) => n.startsWith('Grok 4.7')), noPrompt.names.join(', '));
+        assert.match(noPrompt.banner || '', /^Switching from .+ saves (at least )?\d+%/, `${noPrompt.banner} (${noPrompt.names.join(', ')})`);
+
+        // The first view on the default model keeps an everyday unit for an
+        // ordinary prompt (a greener model whose range would stretch every
+        // column past every unit gives way to the next).
+        const everydayFirst = await page.evalJs(`new Promise((resolve) => {
+          const sel = document.getElementById('model-select');
+          sel.value = window.EcoPromptCore.DEFAULT_MODEL_ID;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          const input = document.getElementById('prompt-input');
+          const prompts = ['Explain photosynthesis simply', 'What is the capital of Australia?', 'What is 2+2?', 'List five tips for better sleep'];
+          const out = [];
+          const next = () => {
+            if (!prompts.length) {
+              input.value = ${JSON.stringify('Summarize the key findings of the attached report in 5 bullet points.')};
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+              setTimeout(() => resolve(out), 400);
+              return;
+            }
+            input.value = prompts.shift();
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            setTimeout(() => {
+              const rows = [...document.querySelectorAll('.compare-table tbody tr')];
+              const cells = [2, 3, 4].map((col) => rows.map((r) => r.children[col].firstChild.textContent));
+              out.push({ prompt: input.value, everyday: cells.filter((c) => !c.every((t) => /(Wh|mL|L|CO₂e)$/.test(t))).length, cells: cells.map((c) => c.join(' / ')) });
+              next();
+            }, 400);
+          };
+          next();
+        })`);
+        for (const v of everydayFirst) assert.ok(v.everyday > 0, `${v.prompt}: ${v.cells.join(' | ')}`);
+
+        // A preset whose columns fall back to technical figures keeps one
+        // prefix per column: never "563 Wh" above "2.44 kWh".
+        await page.evalJs(`document.querySelector('#compare-presets button[data-compare-preset="small-vs-large"]').click()`);
+        await new Promise((r) => setTimeout(r, 300));
+        const frontier = await page.evalJs(readCompare);
+        assert.deepStrictEqual(frontier.units, [1, 1, 1], 'one unit, or one prefix, per column');
+        // So do the figures beside the chart's bars.
+        const chartUnits = await page.evalJs(`[...new Set([...document.querySelectorAll('#compare-chart .chart-value')].map((t) => t.textContent.replace(/[\\d.,–≥ ]+/g, '#')))]`);
+        assert.strictEqual(chartUnits.length, 1, chartUnits.join(' | '));
+        // The floating grade steps aside while the chart passes under it
+        // (desktop), so it never covers the last bar or the axis labels.
+        const pillOver = (dy) => page.evalJs(`new Promise((resolve) => {
+          const chart = document.getElementById('compare-chart');
+          window.scrollBy(0, chart.getBoundingClientRect().bottom - innerHeight + ${dy});
+          setTimeout(() => {
+            const pill = document.getElementById('sticky-pill');
+            const p = pill.getBoundingClientRect();
+            const c = chart.getBoundingClientRect();
+            resolve({
+              shown: !pill.classList.contains('hidden'),
+              visible: getComputedStyle(pill).visibility === 'visible',
+              overlaps: c.left < p.right && c.right > p.left && c.top < p.bottom && c.bottom > p.top
+            });
+          }, 300);
+        })`);
+        const flush = await pillOver(0);
+        assert.strictEqual(flush.shown, true);
+        assert.deepStrictEqual([flush.overlaps, flush.visible], [true, false], 'over the chart: out of sight');
+        const past = await pillOver(400);
+        assert.deepStrictEqual([past.overlaps, past.visible], [false, true], 'past the chart: back');
+        await page.evalJs(`document.getElementById('compare-sync-reset').click()`);
+        await page.waitFor('document.getElementById("compare-sync-status").textContent === "Synced with Coach prompt"');
+        await page.evalJs(`(() => {
+          const sel = document.getElementById('model-select');
+          sel.value = 'claude-opus-5-6';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await page.waitFor('[...document.querySelectorAll(".compare-table .your-tag")].length === 1 && document.querySelector(".compare-table .your-tag").parentNode.textContent.includes("Claude Opus 5.6")');
 
         // The user picks: Compare keeps their set through coach changes,
         // says so, and "Sync to Coach" brings the coach's model back.
@@ -1680,6 +2314,32 @@ async function main() {
         })()`);
         assert.match(fewer.text, /^Show all \d+ models$/);
         assert.ok(fewer.top >= 0 && fewer.bottom <= fewer.vh, `button at ${fewer.top}–${fewer.bottom} of ${fewer.vh}`);
+        // Sorted by the long query, each card's grade is the long query's,
+        // as its bar and a phone row's range are.
+        const longSort = await page.evalJs(`(() => {
+          const C = window.EcoPromptCore;
+          const { engine } = C.createBundledEngine();
+          const byName = new Map(engine.listModels().map((m) => [m.name, m.id]));
+          const sort = document.getElementById('explorer-sort');
+          sort.value = 'long-asc';
+          sort.dispatchEvent(new Event('change', { bubbles: true }));
+          const out = [...document.querySelectorAll('#explorer-grid .explorer-card')].map((c) => {
+            const name = c.querySelector('.explorer-name').textContent;
+            const d = C.describeImpact(engine.estimateImpact({ modelId: byName.get(name), inputTokens: 10000, outputTokens: 1500 }));
+            const pill = c.querySelector('.grade-pill');
+            const range = c.querySelector('.explorer-row-range');
+            return { name, pill: pill.textContent, label: pill.getAttribute('aria-label'), want: d.gradeText, range: range ? range.textContent : null, wantRange: d.rangeText || null };
+          });
+          sort.value = 'short-asc';
+          sort.dispatchEvent(new Event('change', { bubbles: true }));
+          return out;
+        })()`);
+        assert.ok(longSort.length > 0);
+        for (const r of longSort) {
+          assert.strictEqual(r.pill, r.want, `${r.name}: ${r.pill} vs ${r.want}`);
+          assert.match(r.label, / at a long query$/);
+          if (r.range && r.wantRange) assert.strictEqual(r.range, r.wantRange, r.name);
+        }
         // Grouped by provider, with a heading per provider.
         const grouped = await page.evalJs(`(() => {
           const sort = document.getElementById('explorer-sort');
@@ -1691,6 +2351,122 @@ async function main() {
         assert.strictEqual(grouped.headings, grouped.providers);
       } finally {
         await page.close();
+      }
+    });
+
+    await run('Extension popup: Compare names the effort it prices; a mode reads alone', async () => {
+      // A saved setting of Max on Claude Opus 5.6: Compare prices each model
+      // at Max where offered, else its default, and says so, as the web does.
+      const popup = await browser.newPage(`http://127.0.0.1:${port}/ext/popup.html`, {
+        init: popupChromeStub({ sync: { eco_settings: { reasoningEffort: 'max', defaultModel: 'claude-opus-5-6' } } })
+      });
+      try {
+        await popup.waitFor('document.getElementById("model-select").options.length > 10');
+        const read = await popup.evalJs(`new Promise((resolve) => {
+          const input = document.getElementById('prompt-input');
+          input.value = 'Write a detailed essay about the French revolution';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          setTimeout(() => {
+            document.querySelector('.tab[data-tab="compare"]').click();
+            const out = { model: document.getElementById('model-select').value, atMax: document.getElementById('compare-context').textContent };
+            const effort = document.getElementById('effort-select');
+            effort.value = '';
+            effort.dispatchEvent(new Event('change', { bubbles: true }));
+            document.querySelector('.tab[data-tab="coach"]').click();
+            document.querySelector('.tab[data-tab="compare"]').click();
+            out.atDefault = document.getElementById('compare-context').textContent;
+            resolve(out);
+          }, 600);
+        })`);
+        assert.strictEqual(read.model, 'claude-opus-5-6');
+        assert.match(read.atMax, /^Synced to Coach: .* Max effort where offered, else each model's default\.$/);
+        assert.match(read.atDefault, /Each model at its default effort\.$/);
+        // Grok's levels are its app's modes: the select and the effort tip
+        // say "Fast", never "Fast effort".
+        const grok = await popup.evalJs(`new Promise((resolve) => {
+          document.querySelector('.tab[data-tab="coach"]').click();
+          const sel = document.getElementById('model-select');
+          sel.value = 'grok-4.7';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          setTimeout(() => resolve({
+            options: [...document.getElementById('effort-select').options].map((o) => o.textContent),
+            tips: [...document.querySelectorAll('.tip-desc')].map((t) => t.textContent).join(' | ')
+          }), 300);
+        })`);
+        assert.deepStrictEqual(grok.options, ['Expert · default', 'Fast']);
+        assert.match(grok.tips, /Fast caps this at /);
+        assert.doesNotMatch(grok.tips, /Fast effort/);
+        // Fast is Grok's Low: Compare names the shared level the other rows
+        // are priced at, with Grok's word for it.
+        const grokFast = await popup.evalJs(`new Promise((resolve) => {
+          const effort = document.getElementById('effort-select');
+          effort.value = 'low';
+          effort.dispatchEvent(new Event('change', { bubbles: true }));
+          document.querySelector('.tab[data-tab="compare"]').click();
+          setTimeout(() => resolve(document.getElementById('compare-context').textContent), 300);
+        })`);
+        assert.match(grokFast, / Low effort \(Fast on Grok 4\.7\) where offered, else each model's default\.$/);
+      } finally {
+        await popup.close();
+      }
+
+      // Compare's pair is the coach's model and the model the Coach tab's
+      // tip offers (core greenerModel), not always Claude Haiku 5.5. It
+      // follows the coach until a model is ticked; Reset pair brings it back.
+      const tipPopup = await browser.newPage(`http://127.0.0.1:${port}/ext/popup.html`, {
+        init: popupChromeStub({
+          sync: { eco_settings: { defaultModel: 'grok-4.7' } },
+          session: { eco_popup_state: { prompt: 'What is the capital of France and why is it historically important?' } }
+        })
+      });
+      try {
+        await tipPopup.waitFor('document.getElementById("model-select").options.length > 10');
+        const pair = await tipPopup.evalJs(`new Promise((resolve) => {
+          const tipName = () => ([...document.querySelectorAll('#top-tip-list button, #tips-list button')].map((b) => b.textContent).find((t) => /Switch to /.test(t)) || '').replace(/^.*Switch to /, '').replace(/ \\(.*$/, '');
+          const rows = () => [...document.querySelectorAll('.cmp-name')].map((n) => n.textContent);
+          const tab = (name) => document.querySelector('.tab[data-tab="' + name + '"]').click();
+          setTimeout(() => {
+            const out = { tip: tipName() };
+            tab('compare');
+            out.rows = rows();
+            out.banner = document.getElementById('savings-banner').textContent;
+            // A new prompt in the Coach tab: the pair follows its tip.
+            tab('coach');
+            const input = document.getElementById('prompt-input');
+            input.value = 'Plan a 7-day trip to Japan with daily itinerary and budget.';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            setTimeout(() => {
+              out.tip2 = tipName();
+              tab('compare');
+              out.rows2 = rows();
+              // A model ticked by hand stays through a coach change.
+              const box = document.querySelector('#model-checklist input[value="claude-sonnet-5-6"]');
+              box.checked = true;
+              box.dispatchEvent(new Event('change', { bubbles: true }));
+              tab('coach');
+              const sel = document.getElementById('model-select');
+              sel.value = 'claude-opus-5-6';
+              sel.dispatchEvent(new Event('change', { bubbles: true }));
+              tab('compare');
+              out.edited = rows();
+              document.getElementById('compare-reset-btn').click();
+              out.reset = rows();
+              tab('coach');
+              out.tip3 = tipName();
+              resolve(out);
+            }, 600);
+          }, 600);
+        })`);
+        assert.strictEqual(pair.tip, 'Gemma 4 26B-A4B');
+        assert.deepStrictEqual([...pair.rows].sort(), ['Gemma 4 26B-A4B', 'Grok 4.7'], pair.rows.join(', '));
+        assert.match(pair.banner, /switching from Grok 4\.7 to Gemma 4 26B-A4B/);
+        assert.ok(pair.tip2, 'a model tip for the trip plan');
+        assert.deepStrictEqual([...pair.rows2].sort(), [pair.tip2, 'Grok 4.7'].sort(), pair.rows2.join(', '));
+        assert.deepStrictEqual([...pair.edited].sort(), [pair.tip2, 'Claude Sonnet 5.6', 'Grok 4.7'].sort(), 'a hand-picked set stays');
+        assert.ok(pair.tip3, 'a model tip on Opus');
+        assert.deepStrictEqual([...pair.reset].sort(), ['Claude Opus 5.6', pair.tip3].sort(), 'Reset pair: the coach model and its tip');
+      } finally {
+        await tipPopup.close();
       }
     });
 
@@ -1760,6 +2536,12 @@ async function main() {
           return document.documentElement.getAttribute('data-theme');
         })()`);
         assert.strictEqual(hubToggled, 'dark');
+        // Links inside the callout's sentence are underlined, not told apart
+        // by colour alone (axe link-in-text-block), whichever text it shows.
+        await hub.waitFor('document.querySelector("[data-hub-ext-callout]").dataset.extState !== "checking"');
+        const calloutLinks = await hub.evalJs(`[...document.querySelectorAll('.hub-callout-body a')].map((a) => getComputedStyle(a).textDecorationLine)`);
+        assert.ok(calloutLinks.length >= 1);
+        assert.ok(calloutLinks.every((d) => d.includes('underline')), calloutLinks.join(', '));
       } finally {
         await hub.close();
       }

@@ -24,7 +24,6 @@
   const DEFAULT_SETTINGS = globalThis.EcoPromptDefaults;
   // Effort labels that read as a level ("High effort"); any other label is
   // a provider's named mode and reads alone ("Instant", "Expert").
-  const EFFORT_WORDS = new Set(['Minimal', 'Light', 'Low', 'Medium', 'Standard', 'High', 'Extra high', 'Max']);
   const SettingsHelper = globalThis.EcoPromptSettings;
   const Days = globalThis.EcoPromptDays;
   const History = globalThis.EcoPromptHistory;
@@ -43,6 +42,9 @@
     inputTokens: 100,
     outputTokens: 300,
     compareIds: [],
+    // True once the user ticks or unticks a model in Compare; until then
+    // the pair follows the coach (defaultComparePair).
+    compareEdited: false,
     // The effort level the user wants ('' for each model's default), kept
     // apart from the select: the select shows what the current model makes
     // of it (core effortFor), so a level one model offers only as its
@@ -115,7 +117,8 @@
           prompt: state.prompt,
           modelId: $('model-select').value,
           effort: state.wantedEffort,
-          compareIds: state.compareIds
+          compareIds: state.compareIds,
+          compareEdited: state.compareEdited
         }
       });
     } catch (_e) {
@@ -221,11 +224,9 @@
     const decides = !!(model && model.thinking === 'optional' && !model.defaultEffort);
     const def = options.find((o) => o.isDefault);
     // "High effort", but a provider's named mode reads alone ("Instant",
-    // "Fast", "Expert", "Thinking"), as on the web's segments.
-    const text = (o) => {
-      if (o.level === 'none') return o.label === 'Off' ? 'Thinking off' : o.label;
-      return EFFORT_WORDS.has(o.label) ? `${o.label} effort` : o.label;
-    };
+    // "Fast", "Expert", "Thinking"), as on the web's segments and in the
+    // coach's effort tip (core effortPhrase).
+    const text = (o) => Core.effortPhrase(o.label, o.level);
     select.textContent = '';
     const add = (value, label) => {
       const opt = document.createElement('option');
@@ -386,7 +387,8 @@
 
     const c = state.conv.forImpact(impact);
     $('energy-primary').textContent = c.energy.primary;
-    $('energy-secondary').textContent = c.energy.secondary;
+    // A technical figure that is already the primary isn't said twice.
+    $('energy-secondary').textContent = Core.technicalBeside(c.energy);
     const conf = impact.energy.confidence;
     const range = $('energy-range');
     if (desc.estimated) {
@@ -399,9 +401,9 @@
         : 'Benchmark uncertainty range';
     }
     $('water-primary').textContent = c.water.primary;
-    $('water-secondary').textContent = c.water.secondary;
+    $('water-secondary').textContent = Core.technicalBeside(c.water);
     $('carbon-primary').textContent = c.carbon.primary;
-    $('carbon-secondary').textContent = c.carbon.secondary;
+    $('carbon-secondary').textContent = Core.technicalBeside(c.carbon);
 
     const rightSize = Core.rightSizeSuggestion
       ? Core.rightSizeSuggestion({
@@ -572,10 +574,42 @@
   // Compare tab
   // --------------------------------------------------------------------------
 
+  /**
+   * Compare's pair until the user picks models: the coach's model and the
+   * model the Coach tab's tip offers for this prompt (core greenerModel,
+   * with the Coach tab's own inputs), so the two name the same switch, as
+   * the web's Compare does. With no prompt, the greener model at a short
+   * query, as on the web. Where no model is clearly greener, the first
+   * Small model (Claude Haiku 5.5).
+   */
   function defaultComparePair() {
     const currentId = $('model-select').value;
+    const text = state.prompt.trim();
+    const analysis = text ? Core.analyzePrompt(text) : null;
+    const q = Core.QUICK_QUERY;
+    const tip = currentId && state.engine.getModel(currentId)
+      ? Core.greenerModel(state.engine, {
+        modelId: currentId,
+        inTokens: analysis ? analysis.tokens : q.inTokens,
+        outTokens: analysis ? analysis.outputEstimate.estimated : q.outTokens,
+        ...(analysis ? { taskMultiplier: analysis.energyMultiplier } : {}),
+        ...popupInputs()
+      })
+      : null;
     const small = state.models.find((m) => m.sizeClass === 'Small' && m.id !== currentId) || state.models[0];
-    return [...new Set([currentId, small.id].filter(Boolean))];
+    return [...new Set([currentId, tip ? tip.model.id : small.id].filter(Boolean))];
+  }
+
+  /** Until the user picks models, Compare's pair follows the coach's model, prompt and effort. */
+  function followCoachPair() {
+    if (state.compareEdited) return;
+    const pair = defaultComparePair();
+    if (pair.join('|') === state.compareIds.join('|')) return;
+    state.compareIds = pair;
+    document.querySelectorAll('#model-checklist .check-row input').forEach((box) => {
+      box.checked = pair.includes(box.value);
+    });
+    enforceCheckLimit();
   }
 
   function populateChecklist() {
@@ -649,6 +683,7 @@
     } else {
       state.compareIds = state.compareIds.filter((id) => id !== box.value);
     }
+    state.compareEdited = true;
     enforceCheckLimit();
     renderCompare();
     saveSession();
@@ -672,15 +707,24 @@
   }
 
   function renderCompare() {
+    followCoachPair();
     if (document.activeElement !== $('compare-in')) {
       $('compare-in').value = state.inputTokens;
     }
     if (document.activeElement !== $('compare-out')) {
       $('compare-out').value = state.outputTokens;
     }
+    // Which effort the rows are priced at, in the web's words: the wanted
+    // level where a model offers it, else each model's default; the shared
+    // level, with this model's own word where it differs (core
+    // sharedEffortPhrase).
+    const wanted = state.wantedEffort;
+    const effortNote = wanted
+      ? `${Core.sharedEffortPhrase(state.engine.getModel($('model-select').value), wanted)} where offered, else each model's default.`
+      : "Each model at its default effort.";
     $('compare-context').textContent = state.analysis
-      ? `Synced to Coach: ${state.analysis.tokens} in, ~${state.analysis.outputEstimate.estimated} out (${state.analysis.taskType}).`
-      : 'Adjust token counts below, or draft a prompt in the Coach tab.';
+      ? `Synced to Coach: ${state.analysis.tokens} in, ~${state.analysis.outputEstimate.estimated} out (${state.analysis.taskType}). ${effortNote}`
+      : `Adjust token counts below, or draft a prompt in the Coach tab. ${effortNote}`;
 
     const banner = $('savings-banner');
     const tableWrap = $('compare-table-wrap');
@@ -849,11 +893,11 @@
     const t = state.conv.forTotals(totalsForCards, periodLabel);
     $('totals-sentence').textContent = t.sentence;
     $('stat-energy').textContent = t.energy.primary;
-    $('stat-energy-sub').textContent = t.energy.secondary;
+    $('stat-energy-sub').textContent = Core.technicalBeside(t.energy);
     $('stat-water').textContent = t.water.primary;
-    $('stat-water-sub').textContent = t.water.secondary;
+    $('stat-water-sub').textContent = Core.technicalBeside(t.water);
     $('stat-carbon').textContent = t.carbon.primary;
-    $('stat-carbon-sub').textContent = t.carbon.secondary;
+    $('stat-carbon-sub').textContent = Core.technicalBeside(t.carbon);
 
     const savings = renderSavingsAndGoal(ledger, weekTotals.energyWh);
     renderBrevityCard(rows);
@@ -1221,8 +1265,9 @@
     const kept = Array.isArray(session.compareIds)
       ? [...new Set(session.compareIds.map((id) => state.engine.currentSuccessor(id)).filter(Boolean))]
       : [];
-    if (kept.length) {
+    if (kept.length && session.compareEdited) {
       state.compareIds = kept.slice(0, 4);
+      state.compareEdited = true;
       populateChecklist();
     } else {
       state.compareIds = defaultComparePair();
@@ -1295,6 +1340,7 @@
     $('compare-in').addEventListener('input', onTokensInput);
     $('compare-out').addEventListener('input', onTokensInput);
     $('compare-reset-btn').addEventListener('click', () => {
+      state.compareEdited = false;
       state.compareIds = defaultComparePair();
       populateChecklist();
       renderCompare();

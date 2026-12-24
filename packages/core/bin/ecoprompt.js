@@ -45,6 +45,14 @@ function usage() {
     'Usage:',
     '  ecoprompt "<prompt>" [--model <id>] [--effort <level>] [--region <key>] [--out <tokens>] [--context <tokens>] [--compare] [--explain] [--json]',
     '',
+    'Effort:',
+    '  --effort <level>  none, low, standard (or medium), high, xhigh or max; --model must offer it.',
+    '                    The model tip and --compare price each other model at that level where it',
+    '                    offers it, else at its own default. A level given here is always carried,',
+    '                    even when it is the model\'s default: a command line has no default already',
+    '                    picked. (On the web and in the popup, leaving the default picked prices',
+    '                    every other model at its own default.)',
+    '',
     'Examples:',
     '  ecoprompt "Explain how photosynthesis works" --model gpt-6-luna',
     '  ecoprompt "How many km is 26.2 miles?"',
@@ -107,6 +115,9 @@ function runCli(argv = process.argv.slice(2)) {
     : null;
 
   // Ranked by the saving each makes on this prompt, as every surface ranks them.
+  // A model tip prices the switch as --compare prices that model: at the
+  // level asked where the model offers it, else its own default (the carry
+  // rule), even when the level asked is this model's default.
   const tips = core.coachTips(analysis, {
     engine,
     modelId: opts.modelId,
@@ -114,6 +125,7 @@ function runCli(argv = process.argv.slice(2)) {
     outTokens,
     taskMultiplier: analysis.energyMultiplier,
     effort: opts.effort,
+    carriedEffort: opts.effort || null,
     region: opts.region,
     outputPinned: Number.isFinite(opts.outTokens) && opts.outTokens > 0
   }, prompt);
@@ -157,9 +169,9 @@ function runCli(argv = process.argv.slice(2)) {
   lines.push(
     `🌱 ${impact.model.name} · Grade ${desc.gradeText}${desc.chipText ? ` (${desc.chipText})` : ''}`,
     `   Tokens: ${analysis.tokens} in / ~${outTokens} out · Task: ${analysis.taskType}`,
-    `   ⚡ Energy: ${rel.energy.primary} (${rel.energy.secondary})`,
-    `   💧 Water:  ${rel.water.primary} (${rel.water.secondary})`,
-    `   🌍 Carbon: ${rel.carbon.primary} (${rel.carbon.secondary})`
+    `   ⚡ Energy: ${core.withTechnical(rel.energy)}`,
+    `   💧 Water:  ${core.withTechnical(rel.water)}`,
+    `   🌍 Carbon: ${core.withTechnical(rel.carbon)}`
   );
 
   if (turn) {

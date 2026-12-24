@@ -755,6 +755,18 @@ export function formatRatio(numerator: number, denominator: number): string | nu
 /** Two formatted ends as one range, sharing their unit; a null high end is a floor ("≥ …"). */
 export function joinRange(lowText: string, highText: string | null | undefined): string;
 export function formatWhRange(lowWh: number, highWh: number | null): string;
+/** "4 minutes of an LED bulb (0.667 Wh)", or the technical figure alone when it is already the primary. */
+export function withTechnical(rel: { primary: string; secondary: string }): string;
+/** The technical figure to show beside an everyday one: '' when the primary already is it. */
+export function technicalBeside(rel: { primary: string; secondary: string }): string;
+/** A technical figure (three significant figures), past 999 with separators: "2,440". */
+export function wideFigure(value: number): string;
+/**
+ * One prefix for technical figures shown together (a Compare column no
+ * everyday unit fits): kWh / L / kg only when every figure reaches it, else
+ * Wh / mL / g. Returns a formatter for one figure of that metric.
+ */
+export function columnFigureFormat(metric: 'energy' | 'water' | 'carbon', values: number[]): (value: number) => string;
 export const METHOD_CHIPS: Record<EstimateMethod, string>;
 
 export interface ReceiptDescription {
@@ -846,7 +858,9 @@ export function halveLengthBudget(text: string): string;
 export function greenerModel(
   engine: ImpactEngine,
   inputs: QueryInputs & { modelId: string; inTokens: number; outTokens: number },
-  minPercent?: number
+  minPercent?: number,
+  /** A test every candidate model must pass; the current model always counts. */
+  accept?: ((model: ModelSummary) => boolean) | null
 ): { model: ModelSummary; claim: SavingClaim } | null;
 
 export type TipAction =
@@ -908,6 +922,12 @@ export interface ImpactExplanation {
 /** A model's reasoning-effort choices in its provider's words, cheapest first. */
 export interface EffortOption { level: string; label: string; isDefault: boolean }
 export function effortOptions(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined): EffortOption[];
+/** An effort level as the model's provider names it ("Medium" for OpenAI's standard), else its generic name ("Max"). */
+export function effortLabel(model: { isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string): string;
+/** An effort label as copy names it: "High effort", a named mode alone ("Fast", "Instant"), a generic Off as "Thinking off". */
+export function effortPhrase(label: string, level: string): string;
+/** A level as Compare names it for every model: the shared level ("Low effort"), with the coach model's own word where it differs ("Low effort (Fast on Grok 4.7)"). */
+export function sharedEffortPhrase(model: { name: string; isReasoning?: boolean; thinking?: string; defaultEffort?: string | null; effortVocab?: string | null } | null | undefined, level: string): string;
 /** Two provider names in the order every model list uses: A to Z, case ignored. */
 export function compareProviders(a: string, b: string): number;
 /** Models grouped by provider, providers A to Z (case ignored), each group in catalog order. */
@@ -1071,6 +1091,11 @@ export interface SdkUsage {
 }
 export function extractSdkUsage(response: unknown): SdkUsage | null;
 export function resolveCatalogModelId(engine: ImpactEngine, rawModel?: string | null, fallbackModelId?: string): string;
+/**
+ * An Impact from an SDK response's exact usage. Reported reasoning tokens are
+ * counted once, as output; otherwise options.reasoningEffort is priced where
+ * the model offers it, else at its default (effortFor).
+ */
 export function impactFromUsage(
   engine: ImpactEngine,
   response: unknown,
@@ -1107,7 +1132,7 @@ export type RightSizeSuggestion =
   | { kind: 'effort'; targetEffort: string; targetLabel: string; actionLabel: string; claim: SavingClaim | null; topCutPercent: number; headline: string }
   | { kind: 'model'; model: ModelSummary; claim: SavingClaim; headline: string };
 export function rightSizeSuggestion(
-  ctx: QueryInputs & { engine: ImpactEngine; modelId: string; inTokens: number; outTokens: number; taskTypeRaw?: TaskTypeKey; /** The prompt needs no model (needsNoModel): no suggestion. */ noModel?: boolean }
+  ctx: QueryInputs & { engine: ImpactEngine; modelId: string; inTokens: number; outTokens: number; taskTypeRaw?: TaskType; /** The prompt needs no model (needsNoModel): no suggestion. */ noModel?: boolean }
 ): RightSizeSuggestion | null;
 
 // ------------------------------------------------------------- calibration.js

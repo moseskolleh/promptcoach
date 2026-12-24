@@ -223,10 +223,80 @@ test('MCP and the CLI refuse an effort the model does not offer, naming the ones
   }
   assert.strictEqual(core.effortProblem(engine.getModel('gpt-6.2-sol'), 'medium'), null);
   assert.strictEqual(core.effortProblem(fable, null), null);
+  // A model that decides for itself (no catalog default) prices Auto when
+  // the effort is left out, so no level is called its default.
+  const gemma = engine.getModel('gemma-4-31b');
+  assert.strictEqual(core.effortProblem(gemma, 'max'),
+    'Gemma 4 31B has no reasoning effort "max"; it offers none (Off), low (Low), standard (Standard), high (High), or leave the effort out for Auto (it decides whether to think, up to Standard)');
+  for (const m of engine.listModels()) {
+    const model = engine.getModel(m.id);
+    if (model.thinking !== 'optional' || model.defaultEffort) continue;
+    const text = core.effortProblem(model, 'bogus-level') || core.effortProblem(model, core.effortOptions(model).some((o) => o.level === 'max') ? 'none' : 'max');
+    if (text) assert.doesNotMatch(text, /, default\)/, m.id);
+  }
   // compare_models takes any level: each model at it where offered, else its default.
   const cmp = mcp.callTool('compare_models', { inputTokens: 100, outputTokens: 300, modelIds: [fable.id, 'gpt-6.2-sol'], reasoningEffort: 'none' });
   const fableRow = cmp.results.find((r) => r.modelId === fable.id);
   assert.strictEqual(fableRow.whText, core.describeImpact(engine.estimateImpact(core.impactRequest({ modelId: fable.id, inTokens: 100, outTokens: 300 }))).whText);
+});
+
+test("the CLI's and MCP's model tip prices the switch as their Compare prices that model, at the level asked", () => {
+  // --effort high on Claude Fable 5.2 (its default): --compare lists Claude
+  // Haiku 5.5 at High, so the tip's saving is Haiku at High too, not Haiku
+  // at its own default.
+  const cli = require('../bin/ecoprompt.js');
+  const { createMcpHandler } = require('../../mcp/src/server.js');
+  const mcp = createMcpHandler();
+  const prompt = 'What is the capital of France and why is it historically important?';
+  const analysis = core.analyzePrompt(prompt);
+  const modelTip = (tips) => tips.find((t) => t.action && t.action.kind === 'model') || null;
+  let checked = 0;
+  for (const modelId of ['claude-fable-5-2', 'claude-opus-5-6', 'gpt-6.2-sol', 'gpt-6.3-astra', 'grok-4.7']) {
+    for (const effort of [null, ...core.effortOptions(engine.getModel(modelId)).map((o) => o.level)]) {
+      const label = `${modelId} at ${effort || 'no level'}`;
+      const json = JSON.parse(cli.runCli([prompt, '--model', modelId, '--compare', '--json', ...(effort ? ['--effort', effort] : [])]).output);
+      const tip = modelTip(json.tips);
+      const viaMcp = modelTip(mcp.callTool('coach_prompt', { prompt, modelId, ...(effort ? { reasoningEffort: effort } : {}) }).tips);
+      assert.deepStrictEqual(viaMcp, tip, label);
+      if (!tip) continue;
+      // The pair as --compare prices it (and compare_models, which takes
+      // the same level): each model at the level where it offers it.
+      const cmp = engine.compareModels({
+        modelIds: [modelId, tip.action.modelId],
+        inputTokens: analysis.tokens,
+        outputTokens: analysis.outputEstimate.estimated,
+        optionsFor: core.compareOptionsFor({ taskMultiplier: analysis.energyMultiplier, effort })
+      });
+      const row = (id) => cmp.results.find((r) => r.model.id === id);
+      assert.strictEqual(tip.savingPercent, core.savingClaim(row(tip.action.modelId), row(modelId)).percentage, label);
+      const listed = json.comparison.results.find((r) => r.id === tip.action.modelId);
+      assert.strictEqual(listed.whText, core.describeImpact(row(tip.action.modelId)).whText, label);
+      checked += 1;
+    }
+  }
+  assert.ok(checked >= 10, `${checked} tips checked`);
+  const fableAt = (extra) => modelTip(JSON.parse(cli.runCli([prompt, '--model', 'claude-fable-5-2', '--json', ...extra]).output).tips);
+  const atHigh = fableAt(['--effort', 'high']);
+  const atDefault = fableAt([]);
+  assert.strictEqual(atHigh.action.modelId, 'claude-haiku-5-5');
+  assert.strictEqual(atDefault.action.modelId, 'claude-haiku-5-5');
+  assert.ok(atHigh.savingPercent < atDefault.savingPercent, `Haiku kept at High saves less (${atHigh.savingPercent}% vs ${atDefault.savingPercent}%)`);
+  assert.match(cli.runCli([prompt, '--model', 'claude-fable-5-2', '--effort', 'high']).output, new RegExp(`Claude Haiku 5\\.5 uses at least ${atHigh.savingPercent}% less`));
+});
+
+test('the CLI help and the MCP coach_prompt schema say a level given is carried even when it is the model default', () => {
+  // Unlike the web's and the popup's default segment or option, an
+  // explicit --effort / reasoningEffort is a pick: Fable at High (its
+  // default) prices Haiku at High in the tip. The help says so.
+  const cli = require('../bin/ecoprompt.js');
+  const { createMcpHandler } = require('../../mcp/src/server.js');
+  const help = cli.runCli(['--help']);
+  assert.strictEqual(help.code, 0);
+  assert.match(help.output, /--effort <level>/);
+  assert.match(help.output, /always carried,\s+even when it is the model's default/);
+  assert.match(help.output, /On the web and in the popup, leaving the default picked prices\s+every other model at its own default/);
+  const tool = createMcpHandler().TOOLS.find((t) => t.name === 'coach_prompt');
+  assert.match(tool.inputSchema.properties.reasoningEffort.description, /always carried, even when it is this model's default/);
 });
 
 test('every model list orders providers A to Z, case ignored, each in catalog order', () => {
@@ -277,6 +347,35 @@ test('a model switch is priced at the effort it leaves the new model on', () => 
   // Tapping the default and picking nothing offer the same switch.
   const sol = { ...ctx, modelId: 'gpt-6.2-sol', effort: undefined };
   assert.deepStrictEqual(core.greenerModel(engine, { ...sol, effort: 'none' }), core.greenerModel(engine, sol));
+});
+
+test('a kept level (carriedEffort) prices a switch as the surface will price the new model', () => {
+  // The pill prices every model at the saved setting where it offers it;
+  // the popup and the web keep the picked level the same way. Claude Fable
+  // 5.2's default is High, so a setting of High prices it as no pick, but
+  // after a switch to Claude Haiku 5.5 the setting puts Haiku at High too.
+  const analysis = core.analyzePrompt('Write a detailed essay about the French revolution');
+  const base = { engine, inTokens: analysis.tokens, outTokens: analysis.outputEstimate.estimated, taskMultiplier: analysis.energyMultiplier };
+  let checked = 0;
+  for (const setting of ['none', 'low', 'standard', 'high', 'xhigh', 'max']) {
+    const kept = (id) => core.effortFor(engine.getModel(id), setting) || undefined;
+    for (const modelId of ['claude-fable-5-2', 'claude-opus-5-6', 'gpt-6.2-sol', 'gpt-6.3-astra', 'grok-4.7', 'gemini-helium']) {
+      const ctx = { ...base, modelId, effort: kept(modelId), carriedEffort: setting };
+      const greener = core.greenerModel(engine, ctx);
+      if (!greener) continue;
+      const before = engine.estimateImpact(core.impactRequest(ctx));
+      const after = engine.estimateImpact(core.impactRequest({ ...ctx, modelId: greener.model.id, effort: kept(greener.model.id) }));
+      assert.deepStrictEqual(greener.claim, core.savingClaim(after, before), `${modelId} at ${setting} → ${greener.model.id}`);
+      checked += 1;
+    }
+  }
+  assert.ok(checked >= 10, `${checked} switches checked`);
+  const fable = { ...base, modelId: 'claude-fable-5-2', effort: core.effortFor(engine.getModel('claude-fable-5-2'), 'high') || undefined };
+  const kept = core.greenerModel(engine, { ...fable, carriedEffort: 'high' });
+  const dropped = core.greenerModel(engine, fable);
+  assert.strictEqual(kept.model.id, 'claude-haiku-5-5');
+  assert.strictEqual(dropped.model.id, 'claude-haiku-5-5');
+  assert.ok(kept.claim.percentage < dropped.claim.percentage, 'Haiku kept at High saves less than Haiku at its default');
 });
 
 test("Compare prices each model at the effort it offers, as the coach's model tip does", () => {
@@ -470,6 +569,41 @@ test('the effort rule both ways: offered exactly when thinking is >= 30% or the 
     }
   }
   assert.ok(offered > 10, `offered on ${offered} cases`);
+});
+
+test("the effort tip names a level as the effort control does: \"Low effort\", but a named mode alone (\"Fast\")", () => {
+  const analysis = core.analyzePrompt('Write a detailed essay about the French revolution');
+  const tip = (modelId, effort) => core.effortSuggestion(engine, {
+    modelId, inTokens: analysis.tokens, outTokens: analysis.outputEstimate.estimated, taskMultiplier: analysis.energyMultiplier, effort
+  });
+  // Grok's levels are its app's modes: "Fast", never "Fast effort".
+  assert.match(tip('grok-4.7', 'high').sentence, /^Fast caps this at /);
+  assert.strictEqual(tip('grok-4.7', 'high').actionLabel, 'Use Fast');
+  assert.match(tip('claude-opus-5-6', 'max').sentence, /^Low effort caps this at /);
+  assert.match(tip('gpt-6.2-sol', 'max').sentence, /^Instant \(no thinking\) caps this at /);
+  assert.strictEqual(core.effortPhrase('High', 'high'), 'High effort');
+  assert.strictEqual(core.effortPhrase('Expert', 'high'), 'Expert');
+  assert.strictEqual(core.effortPhrase('Thinking', 'standard'), 'Thinking');
+  assert.strictEqual(core.effortPhrase('Off', 'none'), 'Thinking off');
+  assert.strictEqual(core.effortPhrase('Instant', 'none'), 'Instant');
+  // Compare names a carried level for every model: the shared level, and
+  // the coach model's own word for it where that differs.
+  assert.strictEqual(core.sharedEffortPhrase(engine.getModel('grok-4.7'), 'low'), 'Low effort (Fast on Grok 4.7)');
+  assert.strictEqual(core.sharedEffortPhrase(engine.getModel('gpt-6.2-sol'), 'low'), 'Low effort (Light on GPT-6.2 Sol)');
+  assert.strictEqual(core.sharedEffortPhrase(engine.getModel('claude-opus-5-6'), 'max'), 'Max effort');
+  assert.strictEqual(core.sharedEffortPhrase(engine.getModel('gemma-4-26b-a4b'), 'none'), 'Thinking off');
+  assert.strictEqual(core.sharedEffortPhrase(null, 'high'), 'High effort');
+  for (const m of engine.listModels()) {
+    for (const o of core.effortOptions(engine.getModel(m.id))) {
+      assert.match(core.sharedEffortPhrase(engine.getModel(m.id), o.level), /^(Thinking off|(Low|Standard|High|Extra high|Max) effort)( \(.+ on .+\))?$/, `${m.id} ${o.level}`);
+    }
+  }
+  // Every level any model offers reads either way, never "Fast effort".
+  for (const m of engine.listModels()) {
+    for (const o of core.effortOptions(engine.getModel(m.id))) {
+      assert.doesNotMatch(core.effortPhrase(o.label, o.level), /^(Fast|Expert|Thinking|Instant|Non-think|Deepthink) effort$/i, `${m.id} ${o.level}`);
+    }
+  }
 });
 
 test('the output-budget tip says where the energy goes when thinking outweighs the answer; minor rows are marked', () => {

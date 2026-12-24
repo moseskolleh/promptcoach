@@ -5,6 +5,52 @@ the ones in [PLAN.md](PLAN.md).
 
 ## Unreleased
 
+### Site and extension: round three, last pass (2026-12-24)
+
+Two checks of the second pass found nine low problems, two of them side effects of that pass, and a final check three more. All are fixed here; translation prompts on GPT-6.2 Sol stay as recorded below.
+
+- **Compare's first view reads in everyday units again, and says when it leaves out the tip's model.** Its frontier peer is the one that leaves the most columns in everyday units. The tip's model stays unless a narrower pick keeps more columns in everyday units; then one line under the results names it, says why ("its range is too wide to read beside these in everyday units") and why the coach offers it, as Compare's banner can then name a bigger saving ("you can switch without leaving Anthropic", or its estimate is the lowest), with an "Add it" button. Over 8 coach models and 8 prompts, first views with all three columns in everyday units went from 27 back to 44 (26 to 44 on a second set); the tip's model is in Compare for 27 of 40 tips, and the line names it for the other 13.
+- **The popup's Compare pair is the coach's model and the model its tip offers**, with Claude Haiku 5.5 only where no model is clearly greener. It follows the Coach tab until you pick models.
+- **Shared links and saved prompts keep a level carried from another model**, so High picked on Claude Opus 5.6 and carried to Claude Fable 5.2 opens with the sender's Compare, model tip and saving. Links and saved prompts without it open as before.
+- **Smaller fixes.**
+  - Tapping a default segment that only stands in for a carried level (Expert for Max on Grok 4.7) clears the level again; tapping the carried level itself still keeps it. Space or Enter on a segment keeps focus on the control.
+  - In-page pill: its name has no space before the comma ("…est., EcoPrompt Coach"), and before any typing it is "EcoPrompt Coach, no estimate yet".
+  - Demo skins keep a visually hidden h1 after a reply.
+  - The CLI's `--help` and the MCP server's `coach_prompt` description say that an effort given is carried even when it is the model's default.
+
+### Site and extension: round three, second pass (2026-12-24)
+
+A second check of round three found two medium and nine low problems. One (translation prompts on GPT-6.2 Sol whose Compare still reads in Wh, mL and g) is left: no greener model below Sol's Instant keeps an everyday unit beside the frontier peer. The rest are fixed here.
+
+- **The coach's model tip and Compare agree.** Compare's first view takes the model the tip (and the right-size banner) offers whenever the set still keeps an everyday unit; a narrower one stands in only when every column would read technical.
+- **The CLI and MCP price a model tip at the level asked**, as their Compare does, so `--effort high` on Claude Fable 5.2 says Claude Haiku 5.5 uses "at least 41% less", the saving between the two Compare rows, not 75%. Every surface now carries a picked level the same way, with one difference: the CLI and MCP carry a level given even when it is the model's default (a command line has no default already picked), while on the web and in the popup leaving the default picked carries nothing. The CLI's `--help` and the MCP tool's description say so. The SDK prices a level a model doesn't offer at its default, as the web and popup do.
+- **Shared links:** once you change what a link opened (prompt, model, effort, grid or length), the address bar says `#coach`, so copying it never shares the original as your edit, and pasting the same link again opens it. A reload still opens the link.
+- **Smaller fixes.**
+  - Compare's effort line names the shared level: "Low effort (Fast on Grok 4.7) where offered", not "Fast", on the web and in the popup.
+  - Tapping the effort segment that is already checked keeps a level carried from another model.
+  - With no prompt, Compare picks its greener model at the carried level.
+  - In-page pill: its accessible name is what it shows, then "EcoPrompt Coach"; on a 320 px screen it stays inside the edges and its figure wraps.
+  - Demo skins: the Claude and ChatGPT skins' own text and links pass 4.5:1, and the Gemini skin's mode switch is named for what it shows.
+
+### Site and extension: the UX audit, round three (2026-12-24)
+
+Two final checkers (one in a browser at six layouts, one in the code and the numbers) found four medium and eleven low problems left after round two. One (the "Try again" load starting on Claude Fable 5.2) was already fixed; the rest are fixed here.
+
+- **One carry rule for a model switch, on every surface.** Switching model keeps the level you picked where the new model offers it, else the new model's default, and a pick outlives a model that lacks it. The web's model select now does this (it reset the effort), as its tips, the Explorer's Coach button, the popup and the in-page pill do. A tip's saving is priced the way the switch will be: the pill's model tip carries the saved setting. The web's model list and Compare price every model that way too.
+- **Shared links survive a reload.** An opened `#share?` link stays in the address bar, so a reload (or a phone restoring the tab) opens it again; Back to it after the save toast's View still keeps your edits.
+- **Compare's first view keeps everyday units.** Its greener model is no longer one whose range spans three grades, and a set that would read in Wh, mL and g only tries the next greener model. Columns that must read technical keep one prefix (never "563 Wh" above "2.44 kWh"), in the table, the popup and beside the chart's bars.
+- **Coach figures** read as the technical range rather than counting past 1,000 ("4–1,975 drops") or mixing two things ("between under a second of breathing and sending 4 short emails"), and that figure isn't repeated beside itself.
+- **Smaller fixes.**
+  - Explorer: under the long sort, each grade is the long query's.
+  - The popup's Compare says which effort it prices.
+  - Phones: "Compare this prompt" and "Compare with" a newer model land on the results.
+  - Desktop: the floating grade steps aside while Compare's chart passes under it.
+  - In-page pill: a mode read off the page goes through the same effort rule (meta.ai's Instant on Muse Spark 1.3 is priced with thinking, and the card says so), and a prompt the device answers reads A on the pill as on the card.
+  - A provider's named mode reads alone in the effort tip ("Fast", not "Fast effort").
+  - The CLI and MCP server don't call a level the default for a model that decides for itself (Auto).
+  - Demo hub: links in the callout's sentence are underlined.
+  - `index.d.ts` passes `tsc --strict`.
+
 ### Site and extension: the UX audit, round two (2026-12-23)
 
 Two independent reviews of the live site (a first-time visitor's journey, and interaction on phones and desktops) found about 25 problems. Parallel agents implemented the fixes. Three checkers then re-examined every finding, in code, in a browser at four layouts, and in the numbers. A fixer closed what they found, and two final checkers confirmed it.

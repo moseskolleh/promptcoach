@@ -292,6 +292,48 @@
   }
 
   /**
+   * An effort read off the page as the model takes it (core effortFor), as
+   * the saved setting is: the level where the model offers it, else its own
+   * default. So the pill never prices a level the web and the popup don't
+   * offer for that model (meta.ai's Instant on Muse Spark 1.3, which the
+   * catalog estimates with thinking always on).
+   */
+  function pageEffort(modelId) {
+    const model = engine && modelId ? engine.getModel(modelId) : null;
+    return (model && Core.effortFor(model, detectedEffort)) || undefined;
+  }
+
+  /** The effort a query is priced at: the page's (pageEffort), else the saved setting's. */
+  function pricedEffort(modelId) {
+    return detectedEffort ? pageEffort(modelId) : settingEffort(modelId);
+  }
+
+  /** Thinking as the page shows it: on for a thinking level it priced, off for none; else unknown. */
+  function pageThinkingOn(modelId) {
+    const level = detectedEffort ? pageEffort(modelId) : undefined;
+    return level ? level !== 'none' : undefined;
+  }
+
+  /**
+   * How the card names an effort read off the page. A level the model
+   * isn't estimated at says what is priced instead: "Instant read on
+   * page, priced with thinking (errs high)".
+   */
+  function pageEffortNote(modelId) {
+    if (!detectedEffort) return '';
+    const model = engine && modelId ? engine.getModel(modelId) : null;
+    const offered = model && Core.effortOptions(model).some((o) => o.level === detectedEffort);
+    const agents = detectedMultiAgent ? ', several agents' : '';
+    if (offered || !model || !model.isReasoning) return ` · ${EFFORT_NOTES[detectedEffort] || detectedEffort}${agents}`;
+    const vocab = model.effortVocab && Core.EFFORT_VOCABULARIES[model.effortVocab];
+    const word = vocab && Object.keys(vocab.labels).find((w) => vocab.labels[w] === detectedEffort);
+    const read = word ? `${word.charAt(0).toUpperCase()}${word.slice(1)} read on page` : `${EFFORT_NOTES[detectedEffort] || detectedEffort} read on page`;
+    if (detectedEffort === 'none') return ` · ${read}, priced with thinking (errs high)${agents}`;
+    const def = Core.effortOptions(model).find((o) => o.isDefault);
+    return ` · ${read}, priced at its default${def ? ` (${Core.effortPhrase(def.label, def.level)})` : ''}${agents}`;
+  }
+
+  /**
    * What a send is priced from: the history row keeps these, never the
    * text, so it can be re-scored later (PLAN.md Step 11).
    */
@@ -310,7 +352,7 @@
       multiAgent: detectedMultiAgent,
       // A thinking mode read off the page means thinking is on; none read
       // leaves it unknown (the model's default state).
-      thinkingOn: detectedEffort ? detectedEffort !== 'none' : undefined
+      thinkingOn: pageThinkingOn(modelId)
     };
     if (detectedFloorOnly) flags.floorOnly = true;
     if (outEst && outEst.uncalibrated) flags.outTokensRawEst = outEst.uncalibrated;
@@ -320,7 +362,7 @@
       modelSource,
       // An effort read off the page beats the saved setting; neither means
       // the model's own default.
-      effort: detectedEffort || settingEffort(modelId),
+      effort: pricedEffort(modelId),
       taskType: analysis.taskTypeRaw,
       inTokens: analysis.tokens + attachTokens,
       outTokensEst: outEst.estimated,
@@ -507,11 +549,33 @@
     return actions;
   }
 
+  /**
+   * The pill's accessible name: what it shows (the grade, the figure,
+   * "est."), then whose it is, "…streaming est., EcoPrompt Coach". It is
+   * set as a label because a name taken from the content joins the pill's
+   * parts (flex items) with spaces, which put one before the comma. It
+   * starts with the shown text, so a voice command can name the button by
+   * what a sighted user reads. With nothing to show yet, the name is plain:
+   * "EcoPrompt Coach, no estimate yet", not a bare dash and the brand twice.
+   */
+  function syncPillName() {
+    if (!pill) return;
+    const idle = pillGrade.classList.contains('is-idle');
+    if (idle && pillText.textContent === 'EcoPrompt') {
+      pill.setAttribute('aria-label', 'EcoPrompt Coach, no estimate yet');
+      return;
+    }
+    // The dash that stands for "no grade" isn't read.
+    const grade = idle && pillGrade.textContent === '–' ? '' : pillGrade.textContent;
+    const shown = [grade, pillText.textContent, pillEst.hidden ? '' : pillEst.textContent].filter(Boolean).join(' ');
+    pill.setAttribute('aria-label', `${shown}, EcoPrompt Coach`);
+  }
+
   function buildUi() {
     pill = document.createElement('button');
     pill.type = 'button';
     pill.className = 'epc-pill';
-    pill.setAttribute('aria-label', 'EcoPrompt Coach impact estimate');
+    // Named by syncPillName: what it shows, then whose it is.
     pill.setAttribute('aria-expanded', 'false');
     pillGrade = document.createElement('span');
     pillGrade.className = 'epc-pill-grade is-idle';
@@ -529,7 +593,11 @@
     chev.className = 'epc-pill-chevron';
     chev.setAttribute('aria-hidden', 'true');
     chev.textContent = '▾';
-    pill.append(pillGrade, pillText, pillEst, chev);
+    // Spaces between the parts, as the name has them (a flex container
+    // doesn't render them), so a check that reads the text as one string
+    // finds the label's words in it.
+    pill.append(pillGrade, ' ', pillText, ' ', pillEst, chev);
+    syncPillName();
     pill.addEventListener('click', toggleCard);
 
     card = document.createElement('div');
@@ -562,10 +630,14 @@
     const text = document.createElement('span');
     text.className = 'epc-metric-text';
     text.textContent = primary;
-    const sub = document.createElement('span');
-    sub.className = 'epc-metric-sub';
-    sub.textContent = secondary;
-    row.append(lab, text, sub);
+    row.append(lab, text);
+    // A technical figure that is already the primary isn't said twice.
+    if (secondary && secondary !== primary) {
+      const sub = document.createElement('span');
+      sub.className = 'epc-metric-sub';
+      sub.textContent = secondary;
+      row.appendChild(sub);
+    }
     return row;
   }
 
@@ -837,9 +909,7 @@
     }
     const title = document.createElement('span');
     title.className = 'epc-card-title';
-    const effortNote = detectedEffort
-      ? ` · ${EFFORT_NOTES[detectedEffort] || detectedEffort}${detectedMultiAgent ? ', several agents' : ''}`
-      : '';
+    const effortNote = pageEffortNote(modelId);
     const totalTokens = lastInputs ? lastInputs.inTokens : lastAnalysis.tokens;
     const srcNote = modelSource === 'newer'
       ? ` (${newerLabel || 'newer model'} isn't in catalog yet: showing at least ${lastImpact.model.name}'s low end)`
@@ -930,8 +1000,13 @@
       outTokens: lastInputs ? lastInputs.outTokensEst : lastAnalysis.outputEstimate.estimated,
       taskTypeRaw: lastAnalysis.taskTypeRaw,
       taskMultiplier: lastAnalysis.energyMultiplier,
-      effort: detectedEffort || settingEffort(modelId),
-      thinkingOn: detectedEffort ? detectedEffort !== 'none' : undefined,
+      effort: pricedEffort(modelId),
+      thinkingOn: pageThinkingOn(modelId),
+      // After a switch on the site, the pill prices the new model at the
+      // saved setting where it offers it (settingEffort), so a model tip
+      // prices the switch that way too (core greenerModel), as the popup
+      // carries its level. A mode read off the page is the site's own.
+      carriedEffort: detectedEffort ? undefined : (settings.reasoningEffort || null),
       multiAgent: detectedMultiAgent,
       floorOnly: detectedFloorOnly,
       region: settings.regionKey,
@@ -1079,6 +1154,21 @@
     else delete el.dataset.span;
   }
 
+  /**
+   * The pill for a prompt this device answers: the grade 0 Wh gets (A), as
+   * the card's badge and the web's grade bar show it, with the answer.
+   */
+  function paintInstantPill(instant) {
+    const zero = engine ? engine.gradeFor(0).grade : 'A';
+    pillGrade.classList.remove('is-idle');
+    pillGrade.textContent = zero;
+    setGradeAttrs(pillGrade, { gradeLow: zero });
+    pillGrade.title = `Eco-grade ${zero}: 0 Wh, answered on this device (no AI call needed)`;
+    pillText.textContent = instant.pillLabel;
+    pillEst.hidden = true;
+    syncPillName();
+  }
+
   function paintReceiptPill(receipt) {
     pill.classList.add('epc-pill-receipt');
     pillGrade.classList.remove('is-idle');
@@ -1088,6 +1178,7 @@
     pillText.textContent = `Receipt · ${receipt.pillText}`;
     pillEst.hidden = !receipt.estimated;
     pillEst.title = receipt.headline;
+    syncPillName();
   }
 
   function clearReceiptPill() {
@@ -1157,6 +1248,7 @@
         pillText.textContent = 'EcoPrompt';
         pillEst.hidden = true;
       }
+      syncPillName();
       if (cardOpen) renderCard();
       positionUi();
       return;
@@ -1168,12 +1260,7 @@
       lastImpact = null;
       lastTurnEstimate = null;
       if (lastInstant) {
-        pillGrade.classList.remove('is-idle');
-        pillGrade.textContent = '0';
-        setGradeAttrs(pillGrade, { gradeLow: '0' });
-        pillGrade.title = 'Instant local answer — 0 Wh (no AI call needed)';
-        pillText.textContent = lastInstant.pillLabel;
-        pillEst.hidden = true;
+        paintInstantPill(lastInstant);
       } else {
         pillGrade.classList.add('is-idle');
         pillGrade.textContent = '–';
@@ -1182,6 +1269,7 @@
         pillText.textContent = 'model not in catalog yet';
         pillEst.hidden = true;
       }
+      syncPillName();
       if (cardOpen) renderCard();
       positionUi();
       return;
@@ -1199,12 +1287,7 @@
       : null;
 
     if (lastInstant) {
-      pillGrade.classList.remove('is-idle');
-      pillGrade.textContent = '0';
-      setGradeAttrs(pillGrade, { gradeLow: '0' });
-      pillGrade.title = 'Instant local answer — 0 Wh (no AI call needed)';
-      pillText.textContent = lastInstant.pillLabel;
-      pillEst.hidden = true;
+      paintInstantPill(lastInstant);
     } else {
       // An estimate shows its range, in everyday units, and says it is one.
       const desc = Core.describeImpact(lastImpact);
@@ -1223,6 +1306,7 @@
       pillEst.hidden = !desc.estimated;
       pillEst.title = desc.chipText || '';
     }
+    syncPillName();
     if (cardOpen) renderCard();
     positionUi();
   }

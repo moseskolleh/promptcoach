@@ -19,7 +19,7 @@
     <!-- Gemini-style mode switch: the extension reads this label. Auto picks
          the model per prompt, so it names none. Click to cycle. -->
     <button type="button" class="demo-model-switcher gds-mode-switch" aria-haspopup="listbox"
-            aria-label="Model selector" title="Click to switch the simulated model — watch the pill re-estimate"
+            aria-label="Model selector, current model is Auto" title="Click to switch the simulated model — watch the pill re-estimate"
             data-demo-models="Auto|Helium|3.5 Flash-Lite|4 Argon">Auto</button>
     <span class="demo-spacer"></span>
     <button type="button" class="demo-drawer-btn" data-demo-drawer-toggle>Example prompts</button>
@@ -28,10 +28,12 @@
 
   <div class="demo-shell">
     <main class="demo-main">
+      <!-- The page's one h1, kept when the greeting goes with the first message. -->
+      <h1 class="visually-hidden">Lumina mock chat</h1>
       <div class="demo-thread" data-demo-thread>
         <div class="demo-thread-inner">
           <div class="demo-greeting" data-demo-greeting>
-            <h1>Hello, tester</h1>
+            <h2>Hello, tester</h2>
             <p>This is a mock chat for testing the EcoPrompt Coach extension.
                Type a prompt (or pick an example) and watch the eco-pill grade it
                as you type. Replies are canned — nothing reaches a real model.</p>
